@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tociva/billmesh/internal/auth"
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/products"
 )
 
@@ -296,14 +297,52 @@ func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, 
 	return appEvent(ctx, tx, "wallet", walletID, "payment.refunded", map[string]any{"payment_id": paymentID, "refund_id": refundID, "amount_minor": refundAmount, "credits_reversed": creditsToReverse})
 }
 func capturePayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID, paymentID string) error {
-	var purpose string
-	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider='razorpay' AND provider_order_id=$1 AND provider_environment=$2`, orderID, providerEnvironment).Scan(&purpose); err != nil {
+	var amount int64
+	var currency string
+	if err := tx.QueryRow(ctx, `SELECT amount_minor,currency FROM payments
+		WHERE provider='razorpay' AND provider_environment=$1 AND provider_merchant_account='legacy-unscoped'
+		AND COALESCE(provider_object_id,provider_order_id)=$2`, providerEnvironment, orderID).Scan(&amount, &currency); err != nil {
 		return err
 	}
-	if purpose == "subscription_transition" {
-		return captureSubscriptionPayment(ctx, tx, providerEnvironment, orderID, paymentID)
+	return applyProviderCapture(ctx, tx, checkout.ProviderObservation{
+		Identity: checkout.AdapterIdentity{
+			Provider: "razorpay", Environment: providerEnvironment, MerchantAccount: "legacy-unscoped",
+			ContractVersion: checkout.AdapterContractVersionV1,
+		},
+		Supported: true, ObjectReference: orderID, PaymentReference: paymentID,
+		Outcome: checkout.OutcomeCaptured, Money: checkout.Money{AmountMinor: amount, Currency: currency},
+		OccurredAt: time.Now().UTC(), Verification: checkout.VerificationProviderFetch,
+	})
+}
+
+func applyProviderCapture(ctx context.Context, tx pgx.Tx, observation checkout.ProviderObservation) error {
+	var purpose string
+	var amount int64
+	var currency string
+	if err := tx.QueryRow(ctx, `SELECT purpose,amount_minor,currency FROM payments
+		WHERE provider=$1 AND provider_environment=$2 AND provider_merchant_account=$3
+		AND COALESCE(provider_object_id,provider_order_id)=$4 FOR UPDATE`,
+		observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
+		observation.ObjectReference).Scan(&purpose, &amount, &currency); err != nil {
+		return err
 	}
-	return captureCreditPackPayment(ctx, tx, providerEnvironment, orderID, paymentID)
+	return checkout.ApplyCapturedObservation(ctx, checkout.PaymentExpectation{
+		Purpose: checkout.Purpose(purpose), Identity: observation.Identity,
+		Money:           checkout.Money{AmountMinor: amount, Currency: currency},
+		ObjectReference: observation.ObjectReference,
+	}, observation, transactionCaptureFulfiller{tx: tx})
+}
+
+type transactionCaptureFulfiller struct {
+	tx pgx.Tx
+}
+
+func (f transactionCaptureFulfiller) FulfillSubscriptionTransition(ctx context.Context, capture checkout.VerifiedCapture) error {
+	return captureSubscriptionPayment(ctx, f.tx, capture.Identity.Environment, capture.ObjectReference, capture.PaymentReference)
+}
+
+func (f transactionCaptureFulfiller) FulfillCreditPackPurchase(ctx context.Context, capture checkout.VerifiedCapture) error {
+	return captureCreditPackPayment(ctx, f.tx, capture.Identity.Environment, capture.ObjectReference, capture.PaymentReference)
 }
 
 func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID, paymentID string) error {

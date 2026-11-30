@@ -387,11 +387,11 @@ from a browser redirect.
 
 ### Tests first
 
-- [ ] Port existing Razorpay order, recovery, signature, webhook, reconciliation,
+- [x] Port existing Razorpay order, recovery, signature, webhook, reconciliation,
   refund, and fault-injection tests to the adapter conformance boundary.
-- [ ] Add hosted-page tests for Razorpay SDK launch data without exposing that
+- [x] Add hosted-page tests for Razorpay SDK launch data without exposing that
   data through the consumer API.
-- [ ] Add tests proving captured events fulfil both subscription and credit-pack
+- [x] Add tests proving captured events fulfil both subscription and credit-pack
   purposes through generic payment orchestration.
 - [ ] Add tests proving failed, duplicate, delayed, and out-of-order Razorpay
   events converge according to the approved state table.

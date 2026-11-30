@@ -16,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/tociva/billmesh/internal/checkout"
 )
 
 const (
@@ -419,7 +421,16 @@ func (a *API) persistAndApplyRazorpayEvent(ctx context.Context, event normalized
 
 		switch event.Type {
 		case "payment.captured", "order.paid":
-			err = capturePayment(ctx, tx, a.providerEnvironment, event.OrderID, event.PaymentID)
+			err = applyProviderCapture(ctx, tx, checkout.ProviderObservation{
+				Identity: checkout.AdapterIdentity{
+					Provider: "razorpay", Environment: a.providerEnvironment, MerchantAccount: "legacy-unscoped",
+					ContractVersion: checkout.AdapterContractVersionV1,
+				},
+				ProviderEventType: event.Type, Supported: true,
+				ObjectReference: event.OrderID, PaymentReference: event.PaymentID, EventReference: event.ID,
+				Outcome: checkout.OutcomeCaptured, Money: checkout.Money{AmountMinor: event.Amount, Currency: event.Currency},
+				OccurredAt: time.Now().UTC(), Verification: checkout.VerificationWebhookSignature,
+			})
 		case "payment.failed":
 			var paymentID, accountID uuid.UUID
 			err = tx.QueryRow(ctx, `UPDATE payments SET status='failed',provider_payment_id=COALESCE(NULLIF($2,''),provider_payment_id),
