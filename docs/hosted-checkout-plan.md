@@ -226,37 +226,37 @@ from a browser redirect.
 
 ### Interface and registry
 
-- [ ] Define a provider adapter interface for creating or recovering a provider
+- [x] Define a provider adapter interface for creating or recovering a provider
   payment object, preparing hosted-page launch data, parsing and verifying
   webhooks, fetching payment state, cancelling where supported, and refunding.
-- [ ] Define provider-neutral request and result types using integer minor units
+- [x] Define provider-neutral request and result types using integer minor units
   and normalized ISO currency codes.
-- [ ] Define normalized provider outcomes and stable failure categories.
-- [ ] Keep provider secrets and provider HTTP clients owned by the adapter, not
+- [x] Define normalized provider outcomes and stable failure categories.
+- [x] Keep provider secrets and provider HTTP clients owned by the adapter, not
   by generic checkout handlers.
-- [ ] Add a provider registry keyed by configured provider name and environment.
-- [ ] Add selection policy that can choose by application, environment,
+- [x] Add a provider registry keyed by configured provider name and environment.
+- [x] Add selection policy that can choose by application, environment,
   merchant, product, currency, feature, or rollout cohort without consumer input.
-- [ ] Reject browser or consumer attempts to choose or override a provider.
-- [ ] Persist the selected adapter identity before making provider-side
+- [x] Reject browser or consumer attempts to choose or override a provider.
+- [x] Persist the selected adapter identity before making provider-side
   mutations.
-- [ ] Make readiness report generic payment capability plus safe per-adapter
+- [x] Make readiness report generic payment capability plus safe per-adapter
   diagnostics for operators.
 
 ### Tests first
 
-- [ ] Add adapter conformance tests that every provider implementation must pass.
-- [ ] Add selection-policy tests for default, override, disabled, unsupported
+- [x] Add adapter conformance tests that every provider implementation must pass.
+- [x] Add selection-policy tests for default, override, disabled, unsupported
   currency, unhealthy provider, and rollout-cohort cases.
-- [ ] Add tests proving a configuration switch does not alter existing sessions.
-- [ ] Add tests proving provider credentials, raw errors, and launch payloads
+- [x] Add tests proving a configuration switch does not alter existing sessions.
+- [x] Add tests proving provider credentials, raw errors, and launch payloads
   never cross the consumer API boundary.
-- [ ] Add fault-injection tests for timeouts, rate limits, malformed responses,
+- [x] Add fault-injection tests for timeouts, rate limits, malformed responses,
   uncertain commits, authentication failure, and provider outage.
 
 ### Milestone exit gate
 
-- [ ] Run one fake adapter and two independently implemented adapter test doubles
+- [x] Run one fake adapter and two independently implemented adapter test doubles
   through the same conformance suite without changing consumer contracts.
 
 ## 5. Checkout token and redirect security
