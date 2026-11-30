@@ -77,6 +77,11 @@ func (a *Adapter) ParseAndVerifyWebhook(_ context.Context, request checkout.Webh
 		}
 		observation := a.paymentObservation(payment, checkout.VerificationWebhookSignature, eventID, occurredAt)
 		observation.ProviderEventType, observation.Supported = envelope.Event, true
+		if envelope.Event == "payment.failed" {
+			// A failed Razorpay payment attempt does not close its order; the
+			// customer can retry against the same provider object.
+			observation.Retryable = true
+		}
 		return observation, nil
 	case "order.paid":
 		payment, paidOrder := envelope.Payload.Payment.Entity, envelope.Payload.Order.Entity

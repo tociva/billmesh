@@ -2,7 +2,10 @@ package checkout
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -88,4 +91,178 @@ func ApplyCapturedObservation(ctx context.Context, expected PaymentExpectation, 
 	default:
 		return errors.New("unsupported payment purpose")
 	}
+}
+
+type EvidenceDisposition string
+
+const (
+	EvidenceApplied   EvidenceDisposition = "applied"
+	EvidenceDuplicate EvidenceDisposition = "duplicate"
+	EvidenceRedundant EvidenceDisposition = "redundant"
+	EvidenceStale     EvidenceDisposition = "stale"
+	EvidenceIgnored   EvidenceDisposition = "ignored"
+)
+
+// PaymentEvidenceState is the provider-neutral financial state derived from
+// verified observations. LateCapture flags evidence that arrived after a
+// terminal Billmesh state without discarding the financial fact of capture.
+type PaymentEvidenceState struct {
+	Outcome              PaymentOutcome
+	PaymentReference     string
+	LastEventReference   string
+	LastProviderTime     time.Time
+	TerminalProviderTime time.Time
+	LateCapture          bool
+}
+
+// EvidenceReducer applies the approved monotonic precedence table. Its event
+// identity map mirrors the durable provider-event uniqueness check used by the
+// database layer and also detects conflicting event-ID reuse.
+type EvidenceReducer struct {
+	expected PaymentExpectation
+	state    PaymentEvidenceState
+	events   map[string]string
+}
+
+func NewEvidenceReducer(expected PaymentExpectation) (*EvidenceReducer, error) {
+	if err := expected.Validate(); err != nil {
+		return nil, err
+	}
+	return &EvidenceReducer{
+		expected: expected,
+		state:    PaymentEvidenceState{Outcome: OutcomeCreated},
+		events:   make(map[string]string),
+	}, nil
+}
+
+func (r *EvidenceReducer) State() PaymentEvidenceState {
+	if r == nil {
+		return PaymentEvidenceState{}
+	}
+	return r.state
+}
+
+func (r *EvidenceReducer) Apply(observation ProviderObservation) (disposition EvidenceDisposition, err error) {
+	if r == nil {
+		return "", errors.New("evidence reducer is required")
+	}
+	if !observation.Supported {
+		return EvidenceIgnored, nil
+	}
+	if err := observation.Validate(r.expected.Identity, r.expected.Money); err != nil {
+		return "", err
+	}
+	if observation.ObjectReference != r.expected.ObjectReference {
+		return "", errors.New("provider observation object reference mismatch")
+	}
+	fingerprint := observationFingerprint(observation)
+	if observation.EventReference != "" {
+		if existing, found := r.events[observation.EventReference]; found {
+			if existing != fingerprint {
+				return "", errors.New("provider event identity was reused with conflicting evidence")
+			}
+			return EvidenceDuplicate, nil
+		}
+		defer func() {
+			if err == nil {
+				r.events[observation.EventReference] = fingerprint
+			}
+		}()
+	}
+
+	current := r.state.Outcome
+	switch observation.Outcome {
+	case OutcomeCaptured:
+		if strings.TrimSpace(observation.PaymentReference) == "" {
+			return "", errors.New("captured evidence requires a payment reference")
+		}
+		if current == OutcomeCaptured || current == OutcomePartiallyRefunded || current == OutcomeRefunded {
+			if r.state.PaymentReference != observation.PaymentReference {
+				return "", errors.New("multiple payment references claimed capture for one provider object")
+			}
+			return EvidenceRedundant, nil
+		}
+		late := current == OutcomeFailed || current == OutcomeCancelled || current == OutcomeExpired
+		r.state = PaymentEvidenceState{
+			Outcome: OutcomeCaptured, PaymentReference: observation.PaymentReference,
+			LastEventReference: observation.EventReference, LastProviderTime: observation.OccurredAt,
+			LateCapture: late,
+		}
+		return EvidenceApplied, nil
+
+	case OutcomeAuthorized, OutcomePending:
+		if current == OutcomeCaptured || current == OutcomePartiallyRefunded || current == OutcomeRefunded ||
+			current == OutcomeFailed || current == OutcomeCancelled || current == OutcomeExpired {
+			return EvidenceStale, nil
+		}
+		if current == OutcomeAuthorized && observation.Outcome == OutcomePending {
+			return EvidenceStale, nil
+		}
+		r.applyState(observation)
+		return EvidenceApplied, nil
+
+	case OutcomeFailed:
+		if observation.Retryable {
+			return EvidenceIgnored, nil
+		}
+		if current == OutcomeCaptured || current == OutcomePartiallyRefunded || current == OutcomeRefunded {
+			return EvidenceStale, nil
+		}
+		r.applyTerminalState(observation)
+		return EvidenceApplied, nil
+
+	case OutcomeCancelled, OutcomeExpired:
+		if current == OutcomeCaptured || current == OutcomePartiallyRefunded || current == OutcomeRefunded {
+			return EvidenceStale, nil
+		}
+		r.applyTerminalState(observation)
+		return EvidenceApplied, nil
+
+	case OutcomeCreated:
+		if current == OutcomeCreated {
+			return EvidenceRedundant, nil
+		}
+		return EvidenceStale, nil
+
+	case OutcomePartiallyRefunded, OutcomeRefunded:
+		if current != OutcomeCaptured && current != OutcomePartiallyRefunded && current != OutcomeRefunded {
+			return "", errors.New("refund evidence requires an accepted capture")
+		}
+		if r.state.PaymentReference != "" && observation.PaymentReference != r.state.PaymentReference {
+			return "", errors.New("refund evidence does not match captured payment")
+		}
+		r.applyState(observation)
+		return EvidenceApplied, nil
+
+	case OutcomeUnknown:
+		return EvidenceIgnored, nil
+	default:
+		return "", fmt.Errorf("unsupported provider outcome %q", observation.Outcome)
+	}
+}
+
+func (r *EvidenceReducer) applyState(observation ProviderObservation) {
+	r.state.Outcome = observation.Outcome
+	if observation.PaymentReference != "" {
+		r.state.PaymentReference = observation.PaymentReference
+	}
+	r.state.LastEventReference = observation.EventReference
+	r.state.LastProviderTime = observation.OccurredAt
+}
+
+func (r *EvidenceReducer) applyTerminalState(observation ProviderObservation) {
+	r.applyState(observation)
+	r.state.TerminalProviderTime = observation.OccurredAt
+}
+
+func observationFingerprint(observation ProviderObservation) string {
+	value := strings.Join([]string{
+		observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
+		observation.ProviderEventType, observation.ObjectReference, observation.PaymentReference,
+		observation.RefundReference, string(observation.Outcome),
+		fmt.Sprintf("%d", observation.Money.AmountMinor), observation.Money.Currency,
+		observation.OccurredAt.UTC().Format(time.RFC3339Nano), fmt.Sprintf("%t", observation.Retryable),
+	}, "\x00")
+	digest := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(digest[:])
 }
