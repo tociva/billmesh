@@ -101,6 +101,8 @@ importers:
 
   apps/admin: {}
 
+  apps/checkout: {}
+
   apps/console: {}
 
 packages:
