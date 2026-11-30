@@ -363,6 +363,80 @@ are not inferred from passing tests alone.
   ./...` and `NX_DAEMON=false pnpm nx build console --skip-nx-cache` — backend
   and console production builds completed successfully on 2026-11-25.
 
+### Deferred Console workspace-context architecture
+
+This work is intentionally deferred, but it is a blocking offline prerequisite
+for Phase 15. The Console must support direct login and multiple authorized
+applications/environments without trusting browser-supplied tenant context or
+requiring one IdNest client per application.
+
+#### Architecture decisions
+
+- [ ] Accept a standard identity-only OIDC access token for Console login and
+  keep application/environment authorization separate from authentication.
+- [ ] Select and document the trusted organization-membership source, including
+  its revocation, outage, and stale-data behavior; prefer IdNest membership data
+  and use an explicit Billmesh subject-to-organization mapping only if IdNest
+  cannot provide it.
+- [ ] Treat application, environment, organization, return URL, and workspace
+  hints from links, query parameters, browser storage, and frontend state as
+  untrusted until they are resolved and authorized server-side.
+
+#### Backend tests first
+
+- [ ] Add a test proving a valid identity-only Console token creates an
+  authenticated but unscoped encrypted BFF session without requiring `app` or
+  `environment` access-token claims.
+- [ ] Add tests proving protected catalogue, billing, account, order, payment,
+  and checkout APIs reject an unscoped Console session with a stable,
+  non-sensitive context-required response.
+- [ ] Add tests proving context discovery returns only organization,
+  application, and environment combinations authorized by trusted membership
+  data and existing Billmesh account links.
+- [ ] Add tests proving context selection requires the exact Console origin, a
+  valid CSRF token, an authenticated BFF session, and an allowed context.
+- [ ] Add cross-organization, cross-application, cross-environment, forged-hint,
+  stale-membership, and unknown-context rejection tests.
+- [ ] Add transaction and concurrency tests proving context selection/switching
+  is atomic and cannot mix identities, sessions, snapshots, or cached data.
+- [ ] Add tests proving token refresh preserves only a still-authorized selected
+  context, membership revocation clears or rejects it, and logout removes both
+  identity and context state.
+- [ ] Add tests proving checkout creation and confirmation use only the
+  server-selected context and that a context switch invalidates every
+  in-progress client checkout operation.
+
+#### Backend implementation
+
+- [ ] Verify the Console access token with the standard OIDC identity contract
+  while retaining issuer, audience, signature, expiry, issued-at, subject,
+  client-ID, nonce, and ID-token binding checks.
+- [ ] Model authenticated identity and selected workspace context as distinct
+  encrypted BFF-session state instead of copying untrusted token or browser
+  values into authorization claims.
+- [ ] Add CSRF-protected Console endpoints to discover allowed contexts and
+  select or switch the active context without exposing provider tokens.
+- [ ] Resolve allowed contexts server-side from trusted organization membership
+  and Billmesh account links; never authorize from an email domain or raw
+  browser-supplied identifier.
+- [ ] Overlay only the validated selected context onto downstream Console claims
+  and reject protected API dispatch until that context exists.
+- [ ] Audit context selection, switching, revocation, and denial using safe
+  identifiers, and revalidate authorization at the approved freshness boundary.
+
+#### Console tests and implementation
+
+- [ ] Add unit and component tests for direct Console login followed by an
+  accessible organization/application/environment selector populated only from
+  the server-provided context list.
+- [ ] Add route, checkout, and composed-journey tests proving billing UI and
+  Razorpay actions remain unavailable until a context is selected.
+- [ ] Add tests proving an optional Daybook deep link can suggest a context but
+  cannot select or authorize it without server validation.
+- [ ] Implement context switching so it clears catalogue, billing snapshot,
+  checkout, polling, idempotency, and error state before loading the newly
+  authorized workspace.
+
 ## 8. Reconciliation and recovery
 
 ### Tests first
@@ -718,7 +792,9 @@ journey cover server-owned pricing, idempotent order creation, duplicate-click
 protection, dismissal, provider failure, retry, and post-capture confirmation
 with mocked Razorpay Checkout. This does not complete any staging checkbox;
 each item below remains open until it is exercised with separately generated
-Test Mode credentials in the staging environment.
+Test Mode credentials in the staging environment. The deferred Console
+workspace-context architecture in Phase 7 is also a blocking offline
+prerequisite and must be completed before these staging journeys begin.
 
 - [ ] Create a credit-pack order and complete a successful Test Mode payment.
 - [ ] Verify the Razorpay order is paid and payment is captured.
@@ -811,12 +887,13 @@ contract and contains none of `BILLMESH_ENVIRONMENT`, `RAZORPAY_BASE_URL`,
 `RAZORPAY_ACCOUNT_ID`; this is a safe pre-credential state, not a deployable
 configuration.
 
-After reconciling the six evidenced working-agreement controls, 52 checkboxes
+After reconciling the six evidenced working-agreement controls, 72 checkboxes
 remain open:
 
 - three process controls requiring retained red/green and command evidence;
 - two Phase 1 human decisions for tax/invoice responsibility and named owners;
 - one Phase 3 real environment configuration action;
+- twenty Phase 7 deferred Console workspace-context items;
 - ten Phase 13 merchant, Test Mode Dashboard, webhook, route, and inventory
   actions;
 - seventeen Phase 15 Test Mode acceptance journeys;

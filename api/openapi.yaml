@@ -2319,9 +2319,12 @@ components:
         operation: { type: string, enum: [activate, upgrade, downgrade, change, reactivate, renew] }
         effective: { type: string, enum: [immediate, period_end] }
         effective_at: { type: [string, "null"], format: date-time }
-        status: { type: string, enum: [requires_payment, processing, completed, failed, expired, cancelled] }
+        status: { $ref: "#/components/schemas/PayableStatus" }
         billing_policy_version: { type: integer, format: int64, minimum: 1 }
-        failure_code: { type: [string, "null"] }
+        failure_code:
+          oneOf:
+            - { $ref: "#/components/schemas/PayableFailureCode" }
+            - { type: "null" }
         payment_id: { type: [string, "null"], format: uuid }
         revision: { type: integer, format: int64, minimum: 1 }
         snapshot_url: { type: string, format: uri-reference }
@@ -2332,27 +2335,27 @@ components:
     Checkout:
       type: object
       additionalProperties: false
-      required: [provider, presentation, checkout_url, client_config, expires_at, success_url, cancel_url]
+      required: [presentation, url, expires_at, success_url, cancel_url]
       properties:
-        provider: { type: string, const: razorpay }
-        presentation: { type: string, enum: [inline, modal, provider_hosted] }
-        checkout_url: { type: [string, "null"], format: uri }
-        client_config:
-          oneOf:
-            - { $ref: "#/components/schemas/CheckoutClientConfig" }
-            - { type: "null" }
-        expires_at: { type: [string, "null"], format: date-time }
-        success_url: { type: [string, "null"], format: uri }
-        cancel_url: { type: [string, "null"], format: uri }
-    CheckoutClientConfig:
-      type: object
-      additionalProperties: false
-      required: [public_key, order_id, amount_minor, currency]
-      properties:
-        public_key: { type: string, minLength: 1, description: Public provider key; never a provider secret. }
-        order_id: { type: string, minLength: 1 }
-        amount_minor: { type: integer, format: int64, minimum: 0 }
-        currency: { type: string, pattern: "^[A-Z]{3}$" }
+        presentation: { type: string, const: redirect }
+        url: { type: string, format: uri, pattern: "^https://checkout\\.billme\\.sh/session/" }
+        expires_at: { type: string, format: date-time }
+        success_url: { type: string, format: uri }
+        cancel_url: { type: string, format: uri }
+    PayableStatus:
+      type: string
+      enum: [requires_payment, processing, completed, failed, cancelled, expired]
+    PayableFailureCode:
+      type: string
+      enum:
+        - checkout_unavailable
+        - checkout_expired
+        - checkout_cancelled
+        - payment_failed
+        - payment_processing_timeout
+        - payment_verification_failed
+        - provider_unavailable
+        - provider_invalid_response
     CheckoutConfirmationResult:
       type: object
       additionalProperties: false
@@ -2600,6 +2603,24 @@ components:
         credit_pack_id: { $ref: "#/components/schemas/UUID" }
         credits: { type: integer, format: int64 }
         checkout: { $ref: "#/components/schemas/Checkout" }
+    CreditPackPurchase:
+      type: object
+      additionalProperties: false
+      required: [id, credit_pack_id, credits, status, failure_code, revision, checkout]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        credit_pack_id: { $ref: "#/components/schemas/UUID" }
+        credits: { type: integer, format: int64, minimum: 1 }
+        status: { $ref: "#/components/schemas/PayableStatus" }
+        failure_code:
+          oneOf:
+            - { $ref: "#/components/schemas/PayableFailureCode" }
+            - { type: "null" }
+        revision: { type: integer, format: int64, minimum: 1 }
+        checkout:
+          oneOf:
+            - { $ref: "#/components/schemas/Checkout" }
+            - { type: "null" }
     PaymentWebhook:
       type: object
       required: [entity, account_id, event, payload]

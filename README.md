@@ -22,6 +22,9 @@ Billmesh is a modular Go billing service for Daybook and Taskmesh. PostgreSQL is
 | [IdNest delegated access](docs/idnest-auth-development.md) | Identity and backend engineers | Browser clients, service actors, token contract, trust registry, and acceptance checks |
 | [Webhook contract](docs/webhook-contract.md) | Integration engineers | Version 2 signing, delivery semantics, retries, rotation, and receiver requirements |
 | [API error codes](docs/api-error-codes.md) | API consumers | Stable machine-readable errors and expected HTTP statuses |
+| [Hosted checkout plan](docs/hosted-checkout-plan.md) | Payment, application, security, and operations teams | Provider-neutral hosted checkout for subscriptions, credit packs, and future paid flows |
+| [Hosted checkout architecture](docs/hosted-checkout-architecture.md) | Payment, application, security, finance, and operations teams | Resource model, state machines, provider normalization, race precedence, and recovery policy |
+| [Hosted checkout API contract](docs/hosted-checkout-api-contract.md) | Application and SDK teams | Redirect-only response, resource lifecycle, idempotency, polling, retries, and compatibility |
 | [Development deployment runbook](docs/deployment.md) | Release engineers and operators | AWS/ECR setup, Kubernetes access, GitHub environments, build, deployment, and rollback |
 | [Razorpay operations](docs/razorpay-operations.md) | Payment and operations engineers | Environment isolation, credential handling, rotation, readiness, and reconciliation |
 | [Razorpay Dashboard setup](docs/runbooks/razorpay-dashboard-setup.md) | Payment and release operators | Test Mode keys, capture policy, webhook registration, route verification, and secured inventory |
