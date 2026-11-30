@@ -55,7 +55,7 @@ func TestPhaseOnePaidTransitionUsesOneTimeOrderWithoutRecurringMandate(t *testin
 		Scan(&paymentPurpose, &paymentStatus, &providerOrderID, &renewal, &recurringMandate); err != nil {
 		t.Fatal(err)
 	}
-	if paymentPurpose != "subscription" || paymentStatus != "created" || providerOrderID != transition.Checkout.ClientConfig.OrderID || renewal != "manual" || recurringMandate {
+	if paymentPurpose != "subscription_transition" || paymentStatus != "created" || providerOrderID != transition.Checkout.ClientConfig.OrderID || renewal != "manual" || recurringMandate {
 		t.Fatalf("phase-one boundary: purpose=%s status=%s order=%s renewal=%s recurring_mandate=%t",
 			paymentPurpose, paymentStatus, providerOrderID, renewal, recurringMandate)
 	}

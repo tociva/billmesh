@@ -189,7 +189,7 @@ func refundPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, providerRe
 		}
 		return err
 	}
-	if purpose == "subscription" {
+	if purpose == "subscription_transition" {
 		return refundSubscriptionPayment(ctx, tx, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
 	}
 	return refundCreditPackPayment(ctx, tx, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
@@ -300,7 +300,7 @@ func capturePayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID
 	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider='razorpay' AND provider_order_id=$1 AND provider_environment=$2`, orderID, providerEnvironment).Scan(&purpose); err != nil {
 		return err
 	}
-	if purpose == "subscription" {
+	if purpose == "subscription_transition" {
 		return captureSubscriptionPayment(ctx, tx, providerEnvironment, orderID, paymentID)
 	}
 	return captureCreditPackPayment(ctx, tx, providerEnvironment, orderID, paymentID)
@@ -360,7 +360,7 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, providerEnvironm
 	var existingPaymentID *string
 	var amount int64
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.transition_id,p.status,p.provider_payment_id,p.amount_minor,p.currency
-		FROM payments p WHERE p.provider='razorpay' AND p.provider_order_id=$1 AND p.provider_environment=$2 AND p.purpose='subscription' FOR UPDATE`, orderID, providerEnvironment).
+		FROM payments p WHERE p.provider='razorpay' AND p.provider_order_id=$1 AND p.provider_environment=$2 AND p.purpose='subscription_transition' FOR UPDATE`, orderID, providerEnvironment).
 		Scan(&paymentID, &accountID, &transitionID, &currentStatus, &existingPaymentID, &amount, &currency); err != nil {
 		return err
 	}

@@ -594,7 +594,7 @@ func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accoun
 		AND total_minor=$2 AND currency=$3`, paymentID, amount, currency).Scan(&invoiceCount); err != nil {
 		return err
 	}
-	if purpose == "subscription" {
+	if purpose == "subscription_transition" {
 		err = w.pool.QueryRow(ctx, `SELECT count(*) FROM subscription_transitions WHERE payment_id=$1 AND status IN ('completed','processing')`, paymentID).Scan(&fulfillmentCount)
 		ledgerCount = 1
 	} else {
