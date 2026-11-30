@@ -8,15 +8,17 @@
   "scripts": {
     "start:console": "nx serve console",
     "start:admin": "nx serve admin",
+    "start:checkout": "nx serve checkout",
     "github:sync-environment": "node scripts/github/sync-environment.mjs",
     "build": "nx run-many -t build --parallel=2",
     "test": "nx run-many -t test",
-    "test:checkout": "nx test console",
+    "test:console": "nx test console",
+    "test:checkout": "nx test checkout",
     "lint": "eslint \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "pnpm run format:check && pnpm run lint && pnpm run test && pnpm run build",
-    "quality:checkout": "pnpm run format:check && pnpm run lint && pnpm run test:checkout && pnpm exec nx build console"
+    "quality:checkout": "pnpm run format:check && pnpm run lint && pnpm run test:checkout && pnpm exec nx build checkout"
   },
   "dependencies": {
     "@angular/common": "21.2.10",
