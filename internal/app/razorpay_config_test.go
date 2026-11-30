@@ -33,8 +33,9 @@ func TestConfigureRazorpayAppliesValidatedProviderValues(t *testing.T) {
 	if !api.paymentProviderConfigured() {
 		t.Fatal("validated payment provider was not configured")
 	}
-	if api.providerBaseURL != provider.BaseURL || api.providerPublicKey != provider.KeyID || api.providerSecret != provider.KeySecret ||
-		api.providerEnvironment != provider.Environment || api.webhookSecret != provider.WebhookSecret || api.providerAccountID != provider.AccountID {
+	if api.provider == nil || api.provider.PublicKey() != provider.KeyID || api.provider.Environment() != provider.Environment ||
+		api.providerEnvironment != provider.Environment || !api.provider.WebhookConfigured() || api.provider.AccountID() != provider.AccountID ||
+		api.provider.Identity().MerchantAccount != provider.AccountID {
 		t.Fatal("API did not receive the validated Razorpay configuration")
 	}
 }

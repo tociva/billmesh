@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tociva/billmesh/internal/config"
 )
 
 func TestRazorpayWebhookSignatureUsesExactRawBodyAndStrictEncoding(t *testing.T) {
@@ -85,7 +87,10 @@ func TestParseRazorpayWebhookExtractsSupportedEntitiesAndAcceptsUnsupportedEvent
 
 func TestRazorpayWebhookRejectsUnsafeTransportAndParserInputsBeforePersistence(t *testing.T) {
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(ioDiscard{}, nil)))
-	api.webhookSecret = "webhook-secret"
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "test", BaseURL: "https://provider.invalid",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret",
+	})
 	malformed := []byte(`{"entity":`)
 
 	tests := []struct {

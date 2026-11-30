@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tociva/billmesh/internal/config"
 )
 
 func TestRazorpayOrderAmountUsesStoredCurrencySubunits(t *testing.T) {
@@ -95,9 +97,10 @@ func TestCreateRazorpayOrderSendsApprovedWireContract(t *testing.T) {
 	defer provider.Close()
 
 	api := NewAPI(nil, nil, nil)
-	api.providerBaseURL = provider.URL
-	api.providerPublicKey = "rzp_test_billmesh"
-	api.providerSecret = "provider-secret"
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "development", BaseURL: provider.URL,
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret",
+	})
 	order, err := api.createRazorpayOrderOnce(context.Background(), expected)
 	if err != nil {
 		t.Fatal(err)
@@ -190,10 +193,11 @@ func TestCreateOrRecoverRazorpayOrderAfterProviderTimeout(t *testing.T) {
 	defer provider.Close()
 
 	api := NewAPI(nil, nil, nil)
-	api.providerBaseURL = provider.URL
-	api.providerPublicKey = "rzp_test_billmesh"
-	api.providerSecret = "provider-secret"
 	api.client = &http.Client{Timeout: 10 * time.Millisecond}
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "development", BaseURL: provider.URL,
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret",
+	})
 	order, err := api.createOrRecoverRazorpayOrder(context.Background(), expected)
 	if err != nil {
 		t.Fatal(err)

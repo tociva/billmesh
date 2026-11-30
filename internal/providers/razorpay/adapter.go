@@ -65,9 +65,10 @@ func (config Config) LogValue() slog.Value {
 // Adapter implements the provider-neutral checkout contract for Razorpay.
 // Provider-specific wire structures and errors never escape this package.
 type Adapter struct {
-	config Config
-	client *http.Client
-	now    func() time.Time
+	config          Config
+	client          *http.Client
+	now             func() time.Time
+	requestObserver func(string, *http.Response, error, time.Duration)
 }
 
 var _ checkout.ProviderAdapter = (*Adapter)(nil)
@@ -80,6 +81,32 @@ func New(config Config, client *http.Client) *Adapter {
 		client = &http.Client{Timeout: 5 * time.Second}
 	}
 	return &Adapter{config: config, client: client, now: func() time.Time { return time.Now().UTC() }}
+}
+
+func (a *Adapter) Environment() string { return a.config.Environment }
+func (a *Adapter) PublicKey() string   { return a.config.KeyID }
+func (a *Adapter) CheckoutURL() string { return a.config.CheckoutURL }
+func (a *Adapter) AccountID() string   { return a.config.AccountID }
+
+func (a *Adapter) WebhookConfigured() bool { return a.config.WebhookSecret != "" }
+
+func (a *Adapter) SetRequestObserver(observer func(string, *http.Response, error, time.Duration)) {
+	a.requestObserver = observer
+}
+
+// Do owns provider URL construction, authentication, and network execution.
+// Callers may temporarily decode legacy response shapes while those operations
+// are migrated behind the typed adapter methods.
+func (a *Adapter) Do(ctx context.Context, operation, method, path string, body io.Reader) (*http.Response, error) {
+	return a.request(ctx, method, path, body, operation)
+}
+
+func (a *Adapter) VerifyCheckoutSignature(orderID, paymentID, signature string) bool {
+	return VerifyCheckoutSignature(orderID, paymentID, signature, a.config.KeySecret)
+}
+
+func (a *Adapter) VerifyWebhookSignature(raw []byte, signature string, now time.Time) bool {
+	return verifyWebhookSignature(raw, signature, a.config, now)
 }
 
 func (a *Adapter) Identity() checkout.AdapterIdentity {
@@ -477,7 +504,11 @@ func (a *Adapter) request(ctx context.Context, method, path string, body io.Read
 		request.Header.Set("Content-Type", "application/json")
 	}
 	request.SetBasicAuth(a.config.KeyID, a.config.KeySecret)
+	started := time.Now()
 	response, err := a.client.Do(request)
+	if a.requestObserver != nil {
+		a.requestObserver(operation, response, err, time.Since(started))
+	}
 	if err != nil {
 		code := checkout.ProviderFailureUnavailable
 		var networkError net.Error

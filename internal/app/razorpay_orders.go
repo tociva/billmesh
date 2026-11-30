@@ -216,7 +216,7 @@ func (a *API) createOrRecoverRazorpayOrder(ctx context.Context, expected razorpa
 }
 
 func (a *API) createRazorpayOrderOnce(ctx context.Context, expected razorpayOrderExpectation) (razorpayOrder, error) {
-	if a.providerBaseURL == "" || a.providerPublicKey == "" || a.providerSecret == "" {
+	if a.provider == nil || !a.paymentProviderConfigured() {
 		return razorpayOrder{}, errProviderOrderUnavailable
 	}
 	amount, currency, err := razorpayOrderAmount(expected.Amount, expected.Currency)
@@ -227,17 +227,11 @@ func (a *API) createRazorpayOrderOnce(ctx context.Context, expected razorpayOrde
 	if err != nil {
 		return razorpayOrder{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, a.providerBaseURL+"/v1/orders", bytes.NewReader(payload))
-	if err != nil {
-		return razorpayOrder{}, err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.SetBasicAuth(a.providerPublicKey, a.providerSecret)
 	started := time.Now()
 	if a.metrics != nil {
 		a.metrics.orderCreate("attempt", 0)
 	}
-	response, err := a.doRazorpayRequest("create_order", request)
+	response, err := a.provider.Do(ctx, "create_order", http.MethodPost, "/v1/orders", bytes.NewReader(payload))
 	if err != nil {
 		if a.metrics != nil {
 			a.metrics.orderCreate("ambiguous", time.Since(started))
@@ -282,12 +276,7 @@ func (a *API) recoverRazorpayOrder(ctx context.Context, expected razorpayOrderEx
 			"count": []string{strconv.Itoa(razorpayRecoveryCount)},
 			"skip":  []string{strconv.Itoa(page * razorpayRecoveryCount)},
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.providerBaseURL+"/v1/orders?"+query.Encode(), nil)
-		if err != nil {
-			return razorpayOrder{}, err
-		}
-		request.SetBasicAuth(a.providerPublicKey, a.providerSecret)
-		response, err := a.doRazorpayRequest("recover_order", request)
+		response, err := a.provider.Do(ctx, "recover_order", http.MethodGet, "/v1/orders?"+query.Encode(), nil)
 		if err != nil {
 			return razorpayOrder{}, err
 		}

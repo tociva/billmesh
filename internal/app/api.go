@@ -25,32 +25,26 @@ import (
 	"github.com/tociva/billmesh/internal/config"
 	"github.com/tociva/billmesh/internal/httpresponse"
 	"github.com/tociva/billmesh/internal/products"
+	razorpayprovider "github.com/tociva/billmesh/internal/providers/razorpay"
 	"github.com/tociva/billmesh/internal/wallets"
 )
 
 type API struct {
-	pool                           *pgxpool.Pool
-	wallets                        *wallets.Service
-	auth                           auth.TokenVerifier
-	log                            *slog.Logger
-	client                         *http.Client
-	providerBaseURL                string
-	providerPublicKey              string
-	providerSecret                 string
-	providerEnvironment            string
-	providerCheckoutURL            string
-	webhookSecret                  string
-	webhookPreviousSecret          string
-	webhookPreviousSecretExpiresAt *time.Time
-	providerAccountID              string
-	sseMu                          sync.Mutex
-	sseActive                      map[uuid.UUID]int
-	authFailures                   *failureWindow
-	mutations                      *keyedBuckets
-	webhookRequests                *keyedBuckets
-	webhookSlots                   chan struct{}
-	metrics                        *paymentMetrics
-	browser                        browserAuth
+	pool                *pgxpool.Pool
+	wallets             *wallets.Service
+	auth                auth.TokenVerifier
+	log                 *slog.Logger
+	client              *http.Client
+	provider            *razorpayprovider.Adapter
+	providerEnvironment string
+	sseMu               sync.Mutex
+	sseActive           map[uuid.UUID]int
+	authFailures        *failureWindow
+	mutations           *keyedBuckets
+	webhookRequests     *keyedBuckets
+	webhookSlots        chan struct{}
+	metrics             *paymentMetrics
+	browser             browserAuth
 }
 
 type browserAuth interface {
@@ -81,15 +75,23 @@ func NewAPI(pool *pgxpool.Pool, verifier auth.TokenVerifier, log *slog.Logger) *
 func (a *API) MetricsHandler() http.Handler { return a.metrics.handler() }
 
 func (a *API) ConfigureRazorpay(provider config.RazorpayConfig) {
-	a.providerBaseURL = provider.BaseURL
-	a.providerPublicKey = provider.KeyID
-	a.providerSecret = provider.KeySecret
+	a.provider = newRazorpayProvider(provider, a.client)
+	a.provider.SetRequestObserver(func(operation string, response *http.Response, err error, duration time.Duration) {
+		if a.metrics != nil {
+			a.metrics.providerCall(operation, response, err, duration)
+		}
+	})
 	a.providerEnvironment = provider.Environment
-	a.providerCheckoutURL = provider.CheckoutURL
-	a.webhookSecret = provider.WebhookSecret
-	a.webhookPreviousSecret = provider.PreviousWebhookSecret
-	a.webhookPreviousSecretExpiresAt = provider.PreviousWebhookSecretExpiresAt
-	a.providerAccountID = provider.AccountID
+}
+
+func newRazorpayProvider(provider config.RazorpayConfig, client *http.Client) *razorpayprovider.Adapter {
+	return razorpayprovider.New(razorpayprovider.Config{
+		Enabled: provider.Enabled, Environment: provider.Environment, BaseURL: provider.BaseURL,
+		KeyID: provider.KeyID, KeySecret: provider.KeySecret, CheckoutURL: provider.CheckoutURL,
+		WebhookSecret: provider.WebhookSecret, AccountID: provider.AccountID,
+		PreviousWebhookSecret:          provider.PreviousWebhookSecret,
+		PreviousWebhookSecretExpiresAt: provider.PreviousWebhookSecretExpiresAt,
+	}, client)
 }
 
 func (a *API) ConfigureBrowserAuth(browser browserAuth) {
@@ -97,7 +99,7 @@ func (a *API) ConfigureBrowserAuth(browser browserAuth) {
 }
 
 func (a *API) paymentProviderConfigured() bool {
-	return a.providerBaseURL != "" && a.providerPublicKey != "" && a.providerSecret != ""
+	return a.provider != nil && a.provider.Readiness(context.Background()).Healthy
 }
 
 func (a *API) Handler() http.Handler {
@@ -212,7 +214,7 @@ func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) readinessPayload() map[string]any {
 	paymentCapability := "disabled"
-	if a.paymentProviderConfigured() && a.webhookSecret != "" {
+	if a.paymentProviderConfigured() && a.provider.WebhookConfigured() {
 		paymentCapability = "enabled"
 	}
 	return map[string]any{

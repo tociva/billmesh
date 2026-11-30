@@ -151,24 +151,6 @@ func (m *paymentMetrics) providerCall(operation string, response *http.Response,
 	m.observe("billmesh_razorpay_provider_api_duration_seconds", metricLabels{"operation": operation, "outcome": outcome}, duration)
 }
 
-func (a *API) doRazorpayRequest(operation string, request *http.Request) (*http.Response, error) {
-	started := time.Now()
-	response, err := a.client.Do(request)
-	if a.metrics != nil {
-		a.metrics.providerCall(operation, response, err, time.Since(started))
-	}
-	return response, err
-}
-
-func (w *Worker) doRazorpayRequest(operation string, request *http.Request) (*http.Response, error) {
-	started := time.Now()
-	response, err := w.client.Do(request)
-	if w.metrics != nil {
-		w.metrics.providerCall(operation, response, err, time.Since(started))
-	}
-	return response, err
-}
-
 func (m *paymentMetrics) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/metrics" {

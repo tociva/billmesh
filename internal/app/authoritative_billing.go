@@ -329,7 +329,7 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "payment checkout is not configured")
 		return
 	}
-	if requiresPayment && plan.BillingPolicy.Checkout.Presentation == "provider_hosted" && a.providerCheckoutURL == "" {
+	if requiresPayment && plan.BillingPolicy.Checkout.Presentation == "provider_hosted" && (a.provider == nil || a.provider.CheckoutURL() == "") {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "provider-hosted checkout is not configured")
 		return
 	}
@@ -654,10 +654,10 @@ func (a *API) writeTransition(w http.ResponseWriter, r *http.Request, id uuid.UU
 	if paymentID != nil {
 		checkout := &checkoutResponse{Provider: "razorpay", Presentation: policy.Checkout.Presentation, ExpiresAt: checkoutExpiryPtr, SuccessURL: successURL, CancelURL: cancelURL}
 		if policy.Checkout.Presentation == "provider_hosted" && providerOrderID != nil {
-			value := a.providerCheckoutURL + "?order_id=" + url.QueryEscape(*providerOrderID)
+			value := a.provider.CheckoutURL() + "?order_id=" + url.QueryEscape(*providerOrderID)
 			checkout.CheckoutURL = &value
 		} else if providerOrderID != nil {
-			checkout.ClientConfig = &checkoutClientConfig{PublicKey: a.providerPublicKey, OrderID: *providerOrderID, AmountMinor: price, Currency: currency}
+			checkout.ClientConfig = &checkoutClientConfig{PublicKey: a.provider.PublicKey(), OrderID: *providerOrderID, AmountMinor: price, Currency: currency}
 		}
 		result.Checkout = checkout
 	}

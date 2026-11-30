@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/tociva/billmesh/internal/config"
 )
 
 func TestFetchCapturedProviderPaymentSelectsOnlyExactCapture(t *testing.T) {
@@ -171,10 +173,12 @@ func TestOperatorResolutionNoteValidation(t *testing.T) {
 }
 
 func reconciliationTestWorker(server *httptest.Server) *Worker {
-	return &Worker{
-		client: server.Client(), providerBaseURL: server.URL,
-		providerKey: "key", providerSecret: "secret", providerEnvironment: "test",
-	}
+	worker := &Worker{client: server.Client(), providerEnvironment: "test"}
+	worker.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "test", BaseURL: server.URL,
+		KeyID: "key", KeySecret: "secret", WebhookSecret: "webhook-secret",
+	})
+	return worker
 }
 
 func writeTestJSON(w http.ResponseWriter, body string) {

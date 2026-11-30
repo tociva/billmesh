@@ -110,7 +110,7 @@ func (w *Worker) reconcileProviderPayments(ctx context.Context) error {
 }
 
 func (w *Worker) providerConfigured() bool {
-	return w.providerBaseURL != "" && w.providerKey != "" && w.providerSecret != ""
+	return w.provider != nil && w.provider.Readiness(context.Background()).Healthy
 }
 
 func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconciliationCandidate, error) {
@@ -289,12 +289,7 @@ func providerStatusError(status int) error {
 }
 
 func (w *Worker) fetchCapturedProviderPayment(ctx context.Context, orderID string, expectedAmount int64, expectedCurrency string) (string, bool, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, w.providerBaseURL+"/v1/orders/"+url.PathEscape(orderID)+"/payments", nil)
-	if err != nil {
-		return "", false, err
-	}
-	request.SetBasicAuth(w.providerKey, w.providerSecret)
-	response, err := w.doRazorpayRequest("list_order_payments", request)
+	response, err := w.provider.Do(ctx, "list_order_payments", http.MethodGet, "/v1/orders/"+url.PathEscape(orderID)+"/payments", nil)
 	if err != nil {
 		return "", false, &providerReconciliationError{code: "transport", cause: err}
 	}
@@ -435,12 +430,7 @@ func (w *Worker) fetchProviderOrders(ctx context.Context, from, to time.Time) ([
 			"from": {strconv.FormatInt(from.Unix(), 10)}, "to": {strconv.FormatInt(to.Unix(), 10)},
 			"count": {strconv.Itoa(razorpayRecoveryCount)}, "skip": {strconv.Itoa(page * razorpayRecoveryCount)},
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, w.providerBaseURL+"/v1/orders?"+query.Encode(), nil)
-		if err != nil {
-			return nil, err
-		}
-		request.SetBasicAuth(w.providerKey, w.providerSecret)
-		response, err := w.doRazorpayRequest("list_orders", request)
+		response, err := w.provider.Do(ctx, "list_orders", http.MethodGet, "/v1/orders?"+query.Encode(), nil)
 		if err != nil {
 			return nil, &providerReconciliationError{code: "transport", cause: err}
 		}
@@ -657,12 +647,7 @@ func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accoun
 }
 
 func (w *Worker) fetchProviderPayment(ctx context.Context, paymentID string) (providerPayment, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, w.providerBaseURL+"/v1/payments/"+url.PathEscape(paymentID), nil)
-	if err != nil {
-		return providerPayment{}, err
-	}
-	request.SetBasicAuth(w.providerKey, w.providerSecret)
-	response, err := w.doRazorpayRequest("fetch_payment", request)
+	response, err := w.provider.Do(ctx, "fetch_payment", http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID), nil)
 	if err != nil {
 		return providerPayment{}, &providerReconciliationError{code: "transport", cause: err}
 	}
@@ -680,13 +665,8 @@ func (w *Worker) fetchProviderPayment(ctx context.Context, paymentID string) (pr
 func (w *Worker) fetchProviderRefunds(ctx context.Context, paymentID string) ([]providerRefund, error) {
 	refunds := make([]providerRefund, 0)
 	for page := 0; page < razorpayRecoveryPages; page++ {
-		endpoint := w.providerBaseURL + "/v1/payments/" + url.PathEscape(paymentID) + "/refunds?count=100&skip=" + strconv.Itoa(page*100)
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return nil, err
-		}
-		request.SetBasicAuth(w.providerKey, w.providerSecret)
-		response, err := w.doRazorpayRequest("list_refunds", request)
+		endpoint := "/v1/payments/" + url.PathEscape(paymentID) + "/refunds?count=100&skip=" + strconv.Itoa(page*100)
+		response, err := w.provider.Do(ctx, "list_refunds", http.MethodGet, endpoint, nil)
 		if err != nil {
 			return nil, &providerReconciliationError{code: "transport", cause: err}
 		}

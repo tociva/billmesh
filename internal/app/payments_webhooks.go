@@ -128,7 +128,7 @@ func (a *API) createPaymentOrder(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "payment checkout is not configured")
 		return
 	}
-	if policy.Checkout.Presentation == "provider_hosted" && a.providerCheckoutURL == "" {
+	if policy.Checkout.Presentation == "provider_hosted" && (a.provider == nil || a.provider.CheckoutURL() == "") {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "provider-hosted checkout is not configured")
 		return
 	}
@@ -174,10 +174,10 @@ func (a *API) writeCreditPackOrder(w http.ResponseWriter, r *http.Request, payme
 	}
 	checkout := checkoutResponse{Provider: "razorpay", Presentation: policy.Checkout.Presentation, ExpiresAt: expiresAt}
 	if policy.Checkout.Presentation == "provider_hosted" {
-		value := a.providerCheckoutURL + "?order_id=" + url.QueryEscape(orderID)
+		value := a.provider.CheckoutURL() + "?order_id=" + url.QueryEscape(orderID)
 		checkout.CheckoutURL = &value
 	} else {
-		checkout.ClientConfig = &checkoutClientConfig{PublicKey: a.providerPublicKey, OrderID: orderID, AmountMinor: amount, Currency: currency}
+		checkout.ClientConfig = &checkoutClientConfig{PublicKey: a.provider.PublicKey(), OrderID: orderID, AmountMinor: amount, Currency: currency}
 	}
 	writeJSON(w, statusCode, paymentOrderResponse{PaymentID: paymentID, CreditPackID: packID, Credits: credits, Checkout: checkout})
 }

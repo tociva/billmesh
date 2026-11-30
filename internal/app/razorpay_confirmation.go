@@ -101,7 +101,7 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusBadRequest, "checkout_order_mismatch", "checkout order does not match the stored payment")
 		return
 	}
-	if !verifyRazorpayCheckoutSignature(orderID, input.RazorpayPaymentID, input.RazorpaySignature, a.providerSecret) {
+	if a.provider == nil || !a.provider.VerifyCheckoutSignature(orderID, input.RazorpayPaymentID, input.RazorpaySignature) {
 		writeCodedError(w, http.StatusUnauthorized, "checkout_signature_invalid", "Razorpay checkout signature is invalid")
 		return
 	}
@@ -165,15 +165,10 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) fetchRazorpayPayment(ctx context.Context, paymentID string) (razorpayProviderPayment, error) {
-	if a.providerBaseURL == "" || a.providerPublicKey == "" || a.providerSecret == "" {
+	if a.provider == nil || !a.paymentProviderConfigured() {
 		return razorpayProviderPayment{}, errProviderOrderUnavailable
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.providerBaseURL+"/v1/payments/"+url.PathEscape(paymentID), nil)
-	if err != nil {
-		return razorpayProviderPayment{}, err
-	}
-	request.SetBasicAuth(a.providerPublicKey, a.providerSecret)
-	response, err := a.doRazorpayRequest("fetch_payment", request)
+	response, err := a.provider.Do(ctx, "fetch_payment", http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID), nil)
 	if err != nil {
 		return razorpayProviderPayment{}, err
 	}

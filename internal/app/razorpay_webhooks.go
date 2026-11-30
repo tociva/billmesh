@@ -143,11 +143,11 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid webhook body")
 		return
 	}
-	if a.webhookSecret == "" {
+	if a.provider == nil || !a.provider.WebhookConfigured() {
 		writeError(w, http.StatusServiceUnavailable, "webhook secret is not configured")
 		return
 	}
-	if !verifyRazorpayWebhookSignature(raw, signature, a.webhookSecret, a.webhookPreviousSecret, a.webhookPreviousSecretExpiresAt, time.Now().UTC()) {
+	if !a.provider.VerifyWebhookSignature(raw, signature, time.Now().UTC()) {
 		writeError(w, http.StatusUnauthorized, "invalid webhook signature")
 		outcome = "signature_failure"
 		return
@@ -159,7 +159,7 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	event, err := parseRazorpayWebhook(eventID, raw, a.providerAccountID)
+	event, err := parseRazorpayWebhook(eventID, raw, a.provider.AccountID())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
