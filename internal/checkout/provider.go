@@ -337,6 +337,8 @@ type RefundRequest struct {
 // persisted adapter pin and expected money before it may affect Billmesh state.
 type ProviderObservation struct {
 	Identity             AdapterIdentity
+	ProviderEventType    string
+	Supported            bool
 	ObjectReference      string
 	PaymentReference     string
 	EventReference       string

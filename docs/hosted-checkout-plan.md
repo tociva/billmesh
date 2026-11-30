@@ -324,59 +324,59 @@ from a browser redirect.
 
 ### Application foundation
 
-- [ ] Add a dedicated checkout web application and deployment target for
+- [x] Add a dedicated checkout web application and deployment target for
   `checkout.billme.sh` in the `billmesh-web` workspace.
-- [ ] Keep the hosted app independent from Console and Admin authentication and
+- [x] Keep the hosted app independent from Console and Admin authentication and
   authorize it only through the opaque checkout token.
-- [ ] Add local and test origins, TLS routing, runtime configuration, CSP, and
+- [x] Add local and test origins, TLS routing, runtime configuration, CSP, and
   health checks for the checkout application.
-- [ ] Define the backend endpoints used by the hosted page to read the display
+- [x] Define the backend endpoints used by the hosted page to read the display
   model, start provider checkout, cancel safely, and refresh status.
-- [ ] Prevent the hosted page from receiving provider secrets or unrelated
+- [x] Prevent the hosted page from receiving provider secrets or unrelated
   account, catalogue, or billing data.
 
 ### Display and accessibility
 
-- [ ] Render the snapshotted merchant brand, product, plan or pack, amount, and
+- [x] Render the snapshotted merchant brand, product, plan or pack, amount, and
   currency from Billmesh-owned session data.
-- [ ] Define validated branding fields, asset-host policy, fallbacks, size
+- [x] Define validated branding fields, asset-host policy, fallbacks, size
   limits, and HTML/CSS sanitization rules.
-- [ ] Render accessible states for loading, requires payment, provider launch,
+- [x] Render accessible states for loading, requires payment, provider launch,
   processing, completed, failed, cancelled, and expired.
-- [ ] Provide clear recovery guidance without leaking provider error text.
-- [ ] Preserve keyboard navigation, focus management, screen-reader status
+- [x] Provide clear recovery guidance without leaking provider error text.
+- [x] Preserve keyboard navigation, focus management, screen-reader status
   announcements, reduced-motion behavior, and responsive layouts.
-- [ ] Localize money formatting without converting integer minor units through
+- [x] Localize money formatting without converting integer minor units through
   floating-point calculations.
 
 ### Provider launch and return
 
-- [ ] Request provider-specific launch data only after the server revalidates
+- [x] Request provider-specific launch data only after the server revalidates
   token, session state, expiry, and selected adapter.
-- [ ] Load provider SDKs only inside the Billmesh checkout application and only
+- [x] Load provider SDKs only inside the Billmesh checkout application and only
   for the selected adapter.
-- [ ] Treat provider success, dismissal, and failure callbacks as UX signals and
+- [x] Treat provider success, dismissal, and failure callbacks as UX signals and
   refresh Billmesh state before displaying an authoritative outcome.
-- [ ] Redirect to the registered success URL when Billmesh reports completion.
-- [ ] Redirect to the registered cancellation URL only under the approved
+- [x] Redirect to the registered success URL when Billmesh reports completion.
+- [x] Redirect to the registered cancellation URL only under the approved
   cancellation policy.
-- [ ] Keep customers on a processing page or redirect to success with a pending
+- [x] Keep customers on a processing page or redirect to success with a pending
   indicator when payment evidence has not yet arrived, according to the approved
   UX policy.
-- [ ] Ensure refreshing or reopening the hosted URL cannot duplicate provider
+- [x] Ensure refreshing or reopening the hosted URL cannot duplicate provider
   objects or financial fulfilment.
 
 ### Tests first
 
-- [ ] Add unit tests for display-model rendering, money formatting, state
+- [x] Add unit tests for display-model rendering, money formatting, state
   transitions, redirect choice, and provider launch orchestration.
-- [ ] Add component tests for every visual state and error boundary.
-- [ ] Add accessibility tests for keyboard, focus, labels, live regions,
+- [x] Add component tests for every visual state and error boundary.
+- [x] Add accessibility tests for keyboard, focus, labels, live regions,
   contrast, zoom, and reduced motion.
 - [ ] Add responsive browser tests for supported desktop and mobile layouts.
 - [ ] Add browser tests for refresh, back navigation, duplicate tabs, expired
   URLs, offline recovery, delayed webhook, and provider outage.
-- [ ] Add tests proving only the Billmesh-hosted app imports provider SDK code.
+- [x] Add tests proving only the Billmesh-hosted app imports provider SDK code.
 
 ### Milestone exit gate
 
