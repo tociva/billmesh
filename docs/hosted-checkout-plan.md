@@ -393,7 +393,7 @@ from a browser redirect.
   data through the consumer API.
 - [x] Add tests proving captured events fulfil both subscription and credit-pack
   purposes through generic payment orchestration.
-- [ ] Add tests proving failed, duplicate, delayed, and out-of-order Razorpay
+- [x] Add tests proving failed, duplicate, delayed, and out-of-order Razorpay
   events converge according to the approved state table.
 - [ ] Add late-capture tests for expired and cancelled sessions, including
   automatic or operator-assisted refund behavior.

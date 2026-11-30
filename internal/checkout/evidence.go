@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // PaymentExpectation is loaded from Billmesh persistence, never from provider
@@ -125,12 +127,29 @@ type EvidenceReducer struct {
 }
 
 func NewEvidenceReducer(expected PaymentExpectation) (*EvidenceReducer, error) {
+	return RestoreEvidenceReducer(expected, PaymentEvidenceState{Outcome: OutcomeCreated})
+}
+
+// RestoreEvidenceReducer starts reduction from the payment state loaded under
+// a database lock. It allows local cancellation or expiry to participate in
+// precedence without pretending those states came from a provider webhook.
+func RestoreEvidenceReducer(expected PaymentExpectation, state PaymentEvidenceState) (*EvidenceReducer, error) {
 	if err := expected.Validate(); err != nil {
 		return nil, err
 	}
+	if !state.Outcome.Valid() || state.Outcome == OutcomeUnknown {
+		return nil, errors.New("restored payment evidence state is invalid")
+	}
+	if (state.Outcome == OutcomeCaptured || state.Outcome == OutcomePartiallyRefunded || state.Outcome == OutcomeRefunded) &&
+		strings.TrimSpace(state.PaymentReference) == "" {
+		return nil, errors.New("restored captured or refunded state requires a payment reference")
+	}
+	if (state.Outcome == OutcomeFailed || state.Outcome == OutcomeCancelled || state.Outcome == OutcomeExpired) && state.TerminalProviderTime.IsZero() {
+		return nil, errors.New("restored terminal state requires its terminal time")
+	}
 	return &EvidenceReducer{
 		expected: expected,
-		state:    PaymentEvidenceState{Outcome: OutcomeCreated},
+		state:    state,
 		events:   make(map[string]string),
 	}, nil
 }
@@ -186,7 +205,7 @@ func (r *EvidenceReducer) Apply(observation ProviderObservation) (disposition Ev
 		r.state = PaymentEvidenceState{
 			Outcome: OutcomeCaptured, PaymentReference: observation.PaymentReference,
 			LastEventReference: observation.EventReference, LastProviderTime: observation.OccurredAt,
-			LateCapture: late,
+			TerminalProviderTime: r.state.TerminalProviderTime, LateCapture: late,
 		}
 		return EvidenceApplied, nil
 
@@ -265,4 +284,70 @@ func observationFingerprint(observation ProviderObservation) string {
 	}, "\x00")
 	digest := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(digest[:])
+}
+
+type LateCaptureRefundMode string
+
+const (
+	LateCaptureAutomaticRefund LateCaptureRefundMode = "automatic_refund"
+	LateCaptureOperatorRefund  LateCaptureRefundMode = "operator_assisted_refund"
+)
+
+// LateCapturePlan never authorizes fulfilment or reopens a terminal payable
+// resource. It describes the reconciliation issue and safe refund workflow.
+type LateCapturePlan struct {
+	IssueType         string
+	RefundMode        LateCaptureRefundMode
+	RefundRequest     *RefundRequest
+	ReopenResource    bool
+	FulfilPaidPurpose bool
+	Failure           ProviderFailure
+}
+
+func PlanLateCaptureRefund(paymentID uuid.UUID, expected PaymentExpectation, state PaymentEvidenceState, capabilities AdapterCapabilities) (LateCapturePlan, error) {
+	if paymentID == uuid.Nil {
+		return LateCapturePlan{}, errors.New("late capture requires a Billmesh payment identifier")
+	}
+	if err := expected.Validate(); err != nil {
+		return LateCapturePlan{}, err
+	}
+	if state.Outcome != OutcomeCaptured || !state.LateCapture || strings.TrimSpace(state.PaymentReference) == "" {
+		return LateCapturePlan{}, errors.New("late capture refund requires accepted late-capture evidence")
+	}
+	plan := LateCapturePlan{IssueType: "late_capture", RefundMode: LateCaptureOperatorRefund}
+	if capabilities.Enabled && capabilities.CanRefund {
+		plan.RefundMode = LateCaptureAutomaticRefund
+		plan.RefundRequest = &RefundRequest{
+			PaymentReference: state.PaymentReference,
+			Money:            expected.Money,
+			IdempotencyReference: deterministicLateCaptureRefundReference(
+				paymentID, expected.Identity, state.PaymentReference,
+			),
+		}
+	}
+	return plan, nil
+}
+
+// EscalateUncertainLateCaptureRefund preserves the issue and switches to the
+// audited operator workflow without producing another automatic refund call.
+func EscalateUncertainLateCaptureRefund(plan LateCapturePlan, failure ProviderFailure) (LateCapturePlan, error) {
+	if plan.IssueType != "late_capture" || plan.RefundMode != LateCaptureAutomaticRefund || plan.RefundRequest == nil {
+		return LateCapturePlan{}, errors.New("only an automatic late-capture refund can be escalated")
+	}
+	if !failure.Valid() {
+		return LateCapturePlan{}, errors.New("late-capture escalation requires a stable provider failure")
+	}
+	plan.RefundMode = LateCaptureOperatorRefund
+	plan.RefundRequest = nil
+	plan.Failure = failure
+	return plan, nil
+}
+
+func deterministicLateCaptureRefundReference(paymentID uuid.UUID, identity AdapterIdentity, paymentReference string) string {
+	value := strings.Join([]string{
+		"late_capture", paymentID.String(), identity.Provider, identity.Environment,
+		identity.MerchantAccount, paymentReference,
+	}, "\x00")
+	digest := sha256.Sum256([]byte(value))
+	return "late_capture_" + hex.EncodeToString(digest[:16])
 }
