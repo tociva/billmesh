@@ -263,61 +263,61 @@ from a browser redirect.
 
 ### Token design
 
-- [ ] Generate at least 256 bits of cryptographic randomness for every hosted
+- [x] Generate at least 256 bits of cryptographic randomness for every hosted
   checkout token.
-- [ ] Keep customer, account, amount, purpose, provider, and other semantic data
+- [x] Keep customer, account, amount, purpose, provider, and other semantic data
   out of the token.
-- [ ] Authenticate the random handle with a versioned HMAC or document why a
+- [x] Authenticate the random handle with a versioned HMAC or document why a
   hash-only opaque handle provides the approved equivalent controls.
-- [ ] Store only the token hash and compare validated values in constant time.
-- [ ] Bind lookup results to the exact application, environment, account,
+- [x] Store only the token hash and compare validated values in constant time.
+- [x] Bind lookup results to the exact application, environment, account,
   session, expiry, and token version.
-- [ ] Define token revocation and replacement behavior.
-- [ ] Ensure tokens never appear in application return URLs, analytics payloads,
+- [x] Define token revocation and replacement behavior.
+- [x] Ensure tokens never appear in application return URLs, analytics payloads,
   structured logs, support exports, or provider metadata.
 
 ### Redirect registration
 
-- [ ] Replace origin-only checkout redirect validation with registered
+- [x] Replace origin-only checkout redirect validation with registered
   application return-URL policy.
-- [ ] Define exact-match or explicitly constrained path/query-template rules.
-- [ ] Require HTTPS outside approved local-development origins.
-- [ ] Reject credentials, fragments, ambiguous encodings, unsupported schemes,
+- [x] Define exact-match or explicitly constrained path/query-template rules.
+- [x] Require HTTPS outside approved local-development origins.
+- [x] Reject credentials, fragments, ambiguous encodings, unsupported schemes,
   protocol-relative URLs, and open-redirect chains.
-- [ ] Validate success and cancellation URLs during payable-resource creation and
+- [x] Validate success and cancellation URLs during payable-resource creation and
   again before redirecting from the hosted page.
-- [ ] Define a safe Billmesh fallback page when a previously registered return
+- [x] Define a safe Billmesh fallback page when a previously registered return
   URL is removed while a checkout is in flight.
 
 ### Browser security
 
-- [ ] Set `Cache-Control: no-store` on token-bearing and checkout responses.
-- [ ] Set `Referrer-Policy: no-referrer` so session URLs cannot leak to provider
+- [x] Set `Cache-Control: no-store` on token-bearing and checkout responses.
+- [x] Set `Referrer-Policy: no-referrer` so session URLs cannot leak to provider
   or third-party requests.
-- [ ] Deploy a restrictive CSP containing only the active adapter's approved
+- [x] Deploy a restrictive CSP containing only the active adapter's approved
   script, frame, image, style, and connection origins.
-- [ ] Set clickjacking protections and allow framing only if an explicitly
+- [x] Set clickjacking protections and allow framing only if an explicitly
   approved future presentation requires it.
-- [ ] Avoid persistent browser storage for tokens, provider results, and customer
+- [x] Avoid persistent browser storage for tokens, provider results, and customer
   payment data.
-- [ ] Scrub token-bearing URLs from error monitoring and analytics.
-- [ ] Complete threat modelling for token theft, replay, enumeration, XSS,
+- [x] Scrub token-bearing URLs from error monitoring and analytics.
+- [x] Complete threat modelling for token theft, replay, enumeration, XSS,
   clickjacking, CSRF, open redirects, malicious branding, and cross-tenant access.
 
 ### Tests first
 
-- [ ] Add tampered, expired, revoked, replayed, unknown, and cross-tenant token
+- [x] Add tampered, expired, revoked, replayed, unknown, and cross-tenant token
   tests.
-- [ ] Add redirect parser and allowlist tests covering normalization edge cases.
-- [ ] Add header and CSP tests for every hosted-page response and provider.
-- [ ] Add log, metric, trace, support-export, and analytics scans for token and
+- [x] Add redirect parser and allowlist tests covering normalization edge cases.
+- [x] Add header and CSP tests for every hosted-page response and provider.
+- [x] Add log, metric, trace, support-export, and analytics scans for token and
   credential leakage.
-- [ ] Add browser tests proving provider requests receive no Billmesh token in
+- [x] Add browser tests proving provider requests receive no Billmesh token in
   the `Referer` header.
 
 ### Milestone exit gate
 
-- [ ] Complete security review with no unresolved high-severity threat or secret
+- [x] Complete security review with no unresolved high-severity threat or secret
   exposure finding.
 
 ## 6. Billmesh-hosted checkout application
