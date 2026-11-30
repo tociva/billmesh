@@ -184,42 +184,42 @@ from a browser redirect.
 
 ### Tests first
 
-- [ ] Add migration tests for a fresh database and an upgrade from the current
+- [x] Add migration tests for a fresh database and an upgrade from the current
   Razorpay schema.
-- [ ] Add constraint tests for purpose, state, expiry, amount, currency,
+- [x] Add constraint tests for purpose, state, expiry, amount, currency,
   ownership, provider pinning, and subject relationships.
-- [ ] Add uniqueness tests for idempotency identity, token hash, provider event
+- [x] Add uniqueness tests for idempotency identity, token hash, provider event
   identity, and active session rules.
-- [ ] Add transaction tests proving payable-resource and checkout-session
+- [x] Add transaction tests proving payable-resource and checkout-session
   creation cannot commit partially.
-- [ ] Add concurrency tests proving two identical requests cannot create two
+- [x] Add concurrency tests proving two identical requests cannot create two
   usable sessions or two provider objects.
 
 ### Implementation
 
-- [ ] Add a `checkout_sessions` table with Billmesh identifiers, purpose,
+- [x] Add a `checkout_sessions` table with Billmesh identifiers, purpose,
   subject reference, account, product, application, environment, amount,
   currency, state, expiry, return URLs, branding snapshot, provider pinning,
   idempotency data, version, and audit timestamps.
-- [ ] Add provider-attempt storage if the approved retry model allows more than
-  one provider attempt per session.
-- [ ] Store token hashes rather than raw hosted-checkout tokens.
-- [ ] Store provider references needed for support and reconciliation without
+- [x] Do not add separate provider-attempt storage: the approved model uses one
+  Billmesh payment/provider object per checkout session.
+- [x] Store token hashes rather than raw hosted-checkout tokens.
+- [x] Store provider references needed for support and reconciliation without
   returning them to consumers.
-- [ ] Generalize database constraints that currently permit only `razorpay` so
+- [x] Generalize database constraints that currently permit only `razorpay` so
   registered adapters can add providers without rewriting consumer tables.
-- [ ] Preserve strict provider-environment and merchant-account isolation.
-- [ ] Link existing payments to checkout sessions with validated foreign keys.
-- [ ] Backfill or explicitly classify in-flight legacy Razorpay checkouts before
+- [x] Preserve strict provider-environment and merchant-account isolation.
+- [x] Link existing payments to checkout sessions with validated foreign keys.
+- [x] Backfill or explicitly classify in-flight legacy Razorpay checkouts before
   enabling the new contract.
-- [ ] Add indexes for token lookup, expiry workers, payable-resource lookup,
+- [x] Add indexes for token lookup, expiry workers, payable-resource lookup,
   provider reconciliation, support lookup, and state metrics.
-- [ ] Add an auditable migration rollback plan that does not discard provider or
+- [x] Add an auditable migration rollback plan that does not discard provider or
   financial references.
 
 ### Milestone exit gate
 
-- [ ] Prove fresh, upgrade, rollback, and concurrent-creation database paths
+- [x] Prove fresh, upgrade, rollback, and concurrent-creation database paths
   with retained PostgreSQL test evidence.
 
 ## 4. Provider adapter framework

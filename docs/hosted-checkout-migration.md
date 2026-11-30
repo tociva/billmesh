@@ -78,3 +78,23 @@ implementation handoff. A production migration additionally requires a copy of
 the database, an upgrade rehearsal, an application rollback rehearsal, and a
 fresh reconciliation report before traffic is enabled.
 
+## Automated migration evidence
+
+The integration suite rehearses the schema lifecycle rather than checking only
+the final table shape:
+
+- `TestHostedCheckoutMigrationFromFreshDatabase` creates an isolated empty
+  PostgreSQL database, applies every migration through version 27, and verifies
+  the hosted-checkout tables and migration version.
+- `TestHostedCheckoutMigrationUpgradeAndRollback` starts at version 27, proves
+  that hosted payment evidence blocks a destructive rollback, rolls back to the
+  version 26 Razorpay schema, inserts a legacy payment, upgrades it to version
+  27, verifies its classification and provider references, rolls back without
+  losing those references, and reapplies version 27 for the remaining suite.
+- `TestConcurrentHostedCheckoutCreationProducesOneUsableSession` retains the
+  concurrent-creation evidence for the milestone gate.
+
+Run the complete database evidence with `make test-integration`. The migration
+tests restore the shared integration database to version 27 before returning,
+including through test cleanup after an assertion failure.
+
