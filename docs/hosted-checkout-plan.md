@@ -498,13 +498,13 @@ from a browser redirect.
 
 ### Future purposes
 
-- [ ] Add a provider-adapter-independent extension test demonstrating that a
+- [x] Add a provider-adapter-independent extension test demonstrating that a
   third fake paid purpose can use the generic session and fulfilment boundary
   without changing the public checkout schema.
 
 ### Milestone exit gate
 
-- [ ] Pass equivalent lifecycle, security, idempotency, webhook, reconciliation,
+- [x] Pass equivalent lifecycle, security, idempotency, webhook, reconciliation,
   refund, and polling suites for subscriptions and credit packs.
 
 ## 10. Consumer migration

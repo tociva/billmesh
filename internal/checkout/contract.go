@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -24,13 +25,16 @@ const PresentationRedirect Presentation = "redirect"
 // a verified capture. It is internal orchestration data, not provider input.
 type Purpose string
 
+var purposePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`)
+
 const (
 	PurposeSubscriptionTransition Purpose = "subscription_transition"
 	PurposeCreditPackPurchase     Purpose = "credit_pack_purchase"
 )
 
 func (p Purpose) Valid() bool {
-	return p == PurposeSubscriptionTransition || p == PurposeCreditPackPurchase
+	raw := string(p)
+	return len(raw) >= 2 && len(raw) <= 64 && purposePattern.MatchString(raw)
 }
 
 // Status is the common lifecycle exposed by every paid Billmesh resource.
@@ -219,7 +223,7 @@ func (s IdempotencyScope) Validate() error {
 		return errors.New("idempotency scope requires account and product")
 	}
 	if strings.TrimSpace(s.Operation) == "" || !s.Purpose.Valid() {
-		return errors.New("idempotency scope requires operation and supported purpose")
+		return errors.New("idempotency scope requires operation and a normalized purpose")
 	}
 	return nil
 }

@@ -45,10 +45,10 @@ func TestCapturedRazorpayEvidenceFulfilsEachPurposeThroughGenericOrchestration(t
 			if err := checkout.ApplyCapturedObservation(context.Background(), expected, observation, fulfiller); err != nil {
 				t.Fatal(err)
 			}
-			if fulfiller.purpose != purpose || fulfiller.capture.PaymentReference != "pay_capture" ||
+			if fulfiller.capture.Purpose != purpose || fulfiller.capture.PaymentReference != "pay_capture" ||
 				fulfiller.capture.ObjectReference != "order_capture" || fulfiller.capture.EventReference != "evt_capture" ||
 				fulfiller.capture.Verification != checkout.VerificationWebhookSignature {
-				t.Fatalf("fulfilment = purpose %q capture %+v", fulfiller.purpose, fulfiller.capture)
+				t.Fatalf("fulfilment = purpose %q capture %+v", fulfiller.capture.Purpose, fulfiller.capture)
 			}
 		})
 	}
@@ -87,25 +87,20 @@ func TestCaptureOrchestrationRejectsUntrustedOrMismatchedEvidence(t *testing.T) 
 			if err := checkout.ApplyCapturedObservation(context.Background(), expected, candidate, fulfiller); err == nil {
 				t.Fatal("invalid evidence was accepted")
 			}
-			if fulfiller.purpose != "" {
-				t.Fatalf("financial fulfilment ran for invalid evidence: %q", fulfiller.purpose)
+			if fulfiller.called {
+				t.Fatal("financial fulfilment ran for invalid evidence")
 			}
 		})
 	}
 }
 
 type recordingCaptureFulfiller struct {
-	purpose checkout.Purpose
 	capture checkout.VerifiedCapture
+	called  bool
 }
 
-func (f *recordingCaptureFulfiller) FulfillSubscriptionTransition(_ context.Context, capture checkout.VerifiedCapture) error {
-	f.purpose, f.capture = checkout.PurposeSubscriptionTransition, capture
-	return nil
-}
-
-func (f *recordingCaptureFulfiller) FulfillCreditPackPurchase(_ context.Context, capture checkout.VerifiedCapture) error {
-	f.purpose, f.capture = checkout.PurposeCreditPackPurchase, capture
+func (f *recordingCaptureFulfiller) FulfillCapture(_ context.Context, capture checkout.VerifiedCapture) error {
+	f.capture, f.called = capture, true
 	return nil
 }
 

@@ -478,12 +478,15 @@ type transactionCaptureFulfiller struct {
 	tx pgx.Tx
 }
 
-func (f transactionCaptureFulfiller) FulfillSubscriptionTransition(ctx context.Context, capture checkout.VerifiedCapture) error {
-	return captureSubscriptionPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
-}
-
-func (f transactionCaptureFulfiller) FulfillCreditPackPurchase(ctx context.Context, capture checkout.VerifiedCapture) error {
-	return captureCreditPackPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
+func (f transactionCaptureFulfiller) FulfillCapture(ctx context.Context, capture checkout.VerifiedCapture) error {
+	switch capture.Purpose {
+	case checkout.PurposeSubscriptionTransition:
+		return captureSubscriptionPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
+	case checkout.PurposeCreditPackPurchase:
+		return captureCreditPackPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
+	default:
+		return errors.New("unsupported persisted payment purpose")
+	}
 }
 
 func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, orderID, paymentID string) error {

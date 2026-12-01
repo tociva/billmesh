@@ -288,7 +288,7 @@ func (r ProviderObjectRequest) Validate() error {
 		return errors.New("provider object request requires all Billmesh identifiers")
 	}
 	if !r.Purpose.Valid() {
-		return errors.New("provider object request requires a supported purpose")
+		return errors.New("provider object request requires a normalized purpose")
 	}
 	if strings.TrimSpace(r.OperationReference) == "" {
 		return errors.New("provider object request requires an operation reference")

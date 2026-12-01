@@ -23,7 +23,7 @@ type PaymentExpectation struct {
 
 func (e PaymentExpectation) Validate() error {
 	if !e.Purpose.Valid() {
-		return errors.New("payment expectation requires a supported purpose")
+		return errors.New("payment expectation requires a normalized purpose")
 	}
 	if err := e.Identity.Validate(); err != nil {
 		return err
@@ -40,6 +40,7 @@ func (e PaymentExpectation) Validate() error {
 // VerifiedCapture is the provider-neutral evidence passed to financial
 // fulfilment after all adapter and persisted-expectation checks have succeeded.
 type VerifiedCapture struct {
+	Purpose          Purpose
 	Identity         AdapterIdentity
 	ObjectReference  string
 	PaymentReference string
@@ -50,10 +51,10 @@ type VerifiedCapture struct {
 }
 
 // CaptureFulfiller owns purpose-specific financial mutations. Provider
-// adapters cannot select a fulfilment method; the persisted purpose does.
+// adapters cannot select the purpose; it is copied from the persisted payment
+// expectation into the verified capture.
 type CaptureFulfiller interface {
-	FulfillSubscriptionTransition(context.Context, VerifiedCapture) error
-	FulfillCreditPackPurchase(context.Context, VerifiedCapture) error
+	FulfillCapture(context.Context, VerifiedCapture) error
 }
 
 // ApplyCapturedObservation is the common capture gate used by webhook,
@@ -81,18 +82,11 @@ func ApplyCapturedObservation(ctx context.Context, expected PaymentExpectation, 
 		return errors.New("captured provider observation requires a payment reference")
 	}
 	capture := VerifiedCapture{
-		Identity: observation.Identity, ObjectReference: observation.ObjectReference,
+		Purpose: expected.Purpose, Identity: observation.Identity, ObjectReference: observation.ObjectReference,
 		PaymentReference: observation.PaymentReference, EventReference: observation.EventReference,
 		Money: observation.Money, OccurredAt: observation.OccurredAt, Verification: observation.Verification,
 	}
-	switch expected.Purpose {
-	case PurposeSubscriptionTransition:
-		return fulfiller.FulfillSubscriptionTransition(ctx, capture)
-	case PurposeCreditPackPurchase:
-		return fulfiller.FulfillCreditPackPurchase(ctx, capture)
-	default:
-		return errors.New("unsupported payment purpose")
-	}
+	return fulfiller.FulfillCapture(ctx, capture)
 }
 
 type EvidenceDisposition string
