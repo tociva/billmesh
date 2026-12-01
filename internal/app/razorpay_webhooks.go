@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tociva/billmesh/internal/checkout"
+	razorpayprovider "github.com/tociva/billmesh/internal/providers/razorpay"
 )
 
 const (
@@ -94,6 +95,7 @@ type normalizedRazorpayEvent struct {
 	Amount    int64
 	Currency  string
 	Supported bool
+	Outcome   checkout.PaymentOutcome
 }
 
 func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
@@ -147,11 +149,6 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "webhook secret is not configured")
 		return
 	}
-	if !a.provider.VerifyWebhookSignature(raw, signature, time.Now().UTC()) {
-		writeError(w, http.StatusUnauthorized, "invalid webhook signature")
-		outcome = "signature_failure"
-		return
-	}
 	processingStarted := time.Now()
 	defer func() {
 		if a.metrics != nil {
@@ -159,11 +156,23 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	event, err := parseRazorpayWebhook(eventID, raw, a.provider.AccountID())
+	observation, err := a.provider.ParseAndVerifyWebhook(r.Context(), checkout.WebhookRequest{
+		Headers: map[string][]string{
+			"X-Razorpay-Event-Id":  {eventID},
+			"X-Razorpay-Signature": {signature},
+		},
+		Body: raw, ReceivedAt: processingStarted.UTC(),
+	})
 	if err != nil {
+		if errors.Is(err, razorpayprovider.ErrWebhookSignatureInvalid) {
+			writeError(w, http.StatusUnauthorized, "invalid webhook signature")
+			outcome = "signature_failure"
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	event := normalizedRazorpayObservation(observation)
 	if event.Supported {
 		if err := a.validateRazorpayEvent(r.Context(), event); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -210,6 +219,27 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	a.logRazorpayWebhook(w.Header().Get("X-Request-ID"), event)
 	writeNoContent(w)
+}
+
+func normalizedRazorpayObservation(observation checkout.ProviderObservation) normalizedRazorpayEvent {
+	status := ""
+	switch observation.ProviderEventType {
+	case "payment.captured":
+		status = "captured"
+	case "order.paid":
+		status = "paid"
+	case "payment.failed":
+		status = "failed"
+	case "refund.processed":
+		status = "processed"
+	}
+	return normalizedRazorpayEvent{
+		ID: observation.EventReference, Type: observation.ProviderEventType,
+		AccountID: observation.Identity.MerchantAccount, PaymentID: observation.PaymentReference,
+		OrderID: observation.ObjectReference, Status: status, RefundID: observation.RefundReference,
+		Amount: observation.Money.AmountMinor, Currency: observation.Money.Currency, Supported: observation.Supported,
+		Outcome: observation.Outcome,
+	}
 }
 
 func (a *API) logRazorpayWebhook(requestID string, event normalizedRazorpayEvent) {
@@ -278,6 +308,7 @@ func parseRazorpayWebhook(eventID string, raw []byte, expectedAccountID string) 
 		}
 		event.PaymentID, event.OrderID, event.Status = payment.ID, payment.OrderID, payment.Status
 		event.Amount, event.Currency, event.Supported = payment.Amount, payment.Currency, true
+		event.Outcome = checkout.PaymentOutcome(payment.Status)
 	case "order.paid":
 		payment, order := envelope.Payload.Payment.Entity, envelope.Payload.Order.Entity
 		if payment.Entity != "payment" || order.Entity != "order" || payment.ID == "" || order.ID == "" || payment.OrderID != order.ID || order.Status != "paid" {
@@ -285,6 +316,7 @@ func parseRazorpayWebhook(eventID string, raw []byte, expectedAccountID string) 
 		}
 		event.PaymentID, event.OrderID, event.Status = payment.ID, order.ID, order.Status
 		event.Amount, event.Currency, event.Supported = payment.Amount, payment.Currency, true
+		event.Outcome = checkout.OutcomeCaptured
 	case "refund.processed":
 		refund := envelope.Payload.Refund.Entity
 		if refund.Entity != "refund" || refund.ID == "" || refund.PaymentID == "" || refund.Status != "processed" || refund.Amount <= 0 || refund.Currency == "" {
@@ -292,6 +324,7 @@ func parseRazorpayWebhook(eventID string, raw []byte, expectedAccountID string) 
 		}
 		event.PaymentID, event.RefundID, event.Status = refund.PaymentID, refund.ID, refund.Status
 		event.Amount, event.Currency, event.Supported = refund.Amount, refund.Currency, true
+		event.Outcome = checkout.OutcomeRefunded
 	default:
 		// Valid signed events outside Billmesh's financial allowlist are durably
 		// recorded and acknowledged so Razorpay does not retry them indefinitely.
@@ -342,15 +375,15 @@ func validateJSONDepth(raw []byte, maximum int) error {
 func (a *API) validateRazorpayEvent(ctx context.Context, event normalizedRazorpayEvent) error {
 	switch event.Type {
 	case "payment.captured":
-		if event.Status != "captured" || event.Amount <= 0 || event.Currency == "" {
+		if event.Outcome != checkout.OutcomeCaptured || event.Amount <= 0 || event.Currency == "" {
 			return errors.New("incomplete or contradictory capture")
 		}
 	case "order.paid":
-		if event.Status != "paid" || event.Amount <= 0 || event.Currency == "" {
+		if event.Outcome != checkout.OutcomeCaptured || event.Amount <= 0 || event.Currency == "" {
 			return errors.New("incomplete or contradictory capture")
 		}
 	case "payment.failed":
-		if event.Status != "failed" {
+		if event.Outcome != checkout.OutcomeFailed {
 			return errors.New("contradictory payment failure")
 		}
 		var exists bool

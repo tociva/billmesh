@@ -404,9 +404,9 @@ from a browser redirect.
 - [x] Move Razorpay order creation and deterministic recovery behind the adapter.
 - [x] Move checkout launch payload creation into the hosted-page-only adapter
   path.
-- [ ] Move signature verification, webhook parsing, and provider-state mapping
+- [x] Move signature verification, webhook parsing, and provider-state mapping
   behind the adapter.
-- [ ] Preserve raw-body verification, merchant-account validation, amount and
+- [x] Preserve raw-body verification, merchant-account validation, amount and
   currency validation, event deduplication, and conflicting-payload detection.
 - [ ] Generalize confirmation and reconciliation so they consume normalized
   adapter evidence rather than Razorpay-specific request types.

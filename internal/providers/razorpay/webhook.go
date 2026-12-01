@@ -17,8 +17,11 @@ import (
 const webhookMaxDepth = 64
 
 var (
-	eventIDPattern   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	signaturePattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	eventIDPattern             = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	signaturePattern           = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	ErrWebhookSignatureInvalid = errors.New("Razorpay webhook signature is invalid")
+	ErrWebhookPayloadInvalid   = errors.New("Razorpay webhook payload is invalid")
+	ErrWebhookMerchantMismatch = errors.New("Razorpay webhook merchant account does not match")
 )
 
 type webhookEnvelope struct {
@@ -44,21 +47,21 @@ type webhookPayload struct {
 func (a *Adapter) ParseAndVerifyWebhook(_ context.Context, request checkout.WebhookRequest) (checkout.ProviderObservation, error) {
 	eventID, ok := singleHeader(request.Headers, "X-Razorpay-Event-Id")
 	if !ok || !eventIDPattern.MatchString(eventID) {
-		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("invalid event identity"))
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookPayloadInvalid)
 	}
 	signature, ok := singleHeader(request.Headers, "X-Razorpay-Signature")
 	if !ok || !verifyWebhookSignature(request.Body, signature, a.config, request.ReceivedAt) {
-		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("invalid signature"))
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookSignatureInvalid)
 	}
 	if !utf8.Valid(request.Body) || validateJSONDepth(request.Body, webhookMaxDepth) != nil {
-		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("invalid JSON encoding"))
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookPayloadInvalid)
 	}
 	var envelope webhookEnvelope
 	if err := json.Unmarshal(request.Body, &envelope); err != nil || envelope.Entity != "event" || envelope.Event == "" || envelope.AccountID == "" {
-		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("invalid event envelope"))
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookPayloadInvalid)
 	}
 	if a.config.AccountID != "" && envelope.AccountID != a.config.AccountID {
-		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("unexpected merchant account"))
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookMerchantMismatch)
 	}
 	occurredAt := request.ReceivedAt.UTC()
 	if occurredAt.IsZero() {
