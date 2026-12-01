@@ -21,6 +21,7 @@ import (
 var (
 	errConflictingProviderEvent = errors.New("conflicting provider event")
 	errRefundMismatch           = errors.New("refund conflicts with the captured payment")
+	errProviderEvidenceMismatch = errors.New("provider evidence does not match the stored payment")
 )
 
 var supportedWebhookEventTypes = map[string]struct{}{
@@ -136,9 +137,9 @@ func (a *API) createPaymentOrder(w http.ResponseWriter, r *http.Request) {
 	expiresAt := time.Now().UTC().Add(30 * time.Minute)
 	receipt := razorpayReceipt(a.providerEnvironment, operationRef)
 	_, err = conn.Exec(r.Context(), `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,credit_pack_id,credits,operation_ref,
-		checkout_expires_at,provider_receipt,provider_environment,request_id)
-		VALUES($1,$2,'razorpay','created',$3,$4,$5,$6,$7,$8,$9,$10,$11)`, id, accountID, price, currency, packID, credits,
-		operationRef, expiresAt, receipt, a.providerEnvironment, w.Header().Get("X-Request-ID"))
+		checkout_expires_at,provider_receipt,provider_environment,provider_merchant_account,request_id)
+		VALUES($1,$2,'razorpay','created',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, id, accountID, price, currency, packID, credits,
+		operationRef, expiresAt, receipt, a.providerEnvironment, a.provider.Identity().MerchantAccount, w.Header().Get("X-Request-ID"))
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -184,17 +185,19 @@ func (a *API) writeCreditPackOrder(w http.ResponseWriter, r *http.Request, payme
 
 func refundPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
 	var purpose string
-	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3`,
-		identity.Provider, identity.Environment, providerPaymentID).Scan(&purpose); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3
+		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, identity.Provider, identity.Environment, providerPaymentID,
+		identity.MerchantAccount).Scan(&purpose); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: provider payment is unknown", errRefundMismatch)
 		}
 		return err
 	}
 	if purpose == "subscription_transition" {
-		return refundSubscriptionPayment(ctx, tx, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
+		return refundSubscriptionPayment(ctx, tx, identity, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
 	}
-	return refundCreditPackPayment(ctx, tx, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
+	return refundCreditPackPayment(ctx, tx, identity, providerPaymentID, providerRefundID, refundAmount, refundCurrency)
 }
 
 func existingRefund(ctx context.Context, tx pgx.Tx, paymentID uuid.UUID, providerRefundID string, refundAmount int64) (bool, error) {
@@ -214,7 +217,7 @@ func existingRefund(ctx context.Context, tx pgx.Tx, paymentID uuid.UUID, provide
 	return true, nil
 }
 
-func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
+func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
 	if providerPaymentID == "" || providerRefundID == "" || refundAmount <= 0 || refundCurrency == "" {
 		return fmt.Errorf("%w: refund event is incomplete", errRefundMismatch)
 	}
@@ -223,7 +226,10 @@ func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, 
 	var currency, status string
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,cp.product_id,p.amount_minor,p.credits,p.currency,p.status
 		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id
-		WHERE p.provider='razorpay' AND p.provider_payment_id=$1 FOR UPDATE`, providerPaymentID).
+		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_payment_id=$3
+		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p`, identity.Provider, identity.Environment,
+		providerPaymentID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &productID, &amount, &credits, &currency, &status); err != nil {
 		return err
 	}
@@ -301,18 +307,74 @@ func applyProviderCapture(ctx context.Context, tx pgx.Tx, observation checkout.P
 	var purpose string
 	var amount int64
 	var currency string
-	if err := tx.QueryRow(ctx, `SELECT purpose,amount_minor,currency FROM payments
-		WHERE provider=$1 AND provider_environment=$2 AND provider_merchant_account=$3
-		AND COALESCE(provider_object_id,provider_order_id)=$4 FOR UPDATE`,
-		observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
-		observation.ObjectReference).Scan(&purpose, &amount, &currency); err != nil {
+	err := tx.QueryRow(ctx, `SELECT purpose,amount_minor,currency FROM payments
+		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
+		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
+		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
+		Scan(&purpose, &amount, &currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errProviderEvidenceMismatch
+	}
+	if err != nil {
 		return err
 	}
-	return checkout.ApplyCapturedObservation(ctx, checkout.PaymentExpectation{
+	expected := checkout.PaymentExpectation{
 		Purpose: checkout.Purpose(purpose), Identity: observation.Identity,
 		Money:           checkout.Money{AmountMinor: amount, Currency: currency},
 		ObjectReference: observation.ObjectReference,
-	}, observation, transactionCaptureFulfiller{tx: tx})
+	}
+	if expected.Validate() != nil || !observation.Supported || observation.Validate(expected.Identity, expected.Money) != nil ||
+		observation.Outcome != checkout.OutcomeCaptured || observation.ObjectReference != expected.ObjectReference ||
+		strings.TrimSpace(observation.PaymentReference) == "" {
+		return errProviderEvidenceMismatch
+	}
+	return checkout.ApplyCapturedObservation(ctx, expected, observation, transactionCaptureFulfiller{tx: tx})
+}
+
+func applyProviderFailure(ctx context.Context, tx pgx.Tx, observation checkout.ProviderObservation) error {
+	var paymentID, accountID uuid.UUID
+	var purpose, status, currency string
+	var amount int64
+	var existingPaymentReference *string
+	err := tx.QueryRow(ctx, `SELECT id,account_id,purpose,status,provider_payment_id,amount_minor,currency FROM payments
+		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
+		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
+		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
+		Scan(&paymentID, &accountID, &purpose, &status, &existingPaymentReference, &amount, &currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: payment lookup failed", errProviderEvidenceMismatch)
+	}
+	if err != nil {
+		return err
+	}
+	if !checkout.Purpose(purpose).Valid() || !observation.Supported || observation.Outcome != checkout.OutcomeFailed ||
+		observation.PaymentReference == "" || observation.Validate(observation.Identity,
+		checkout.Money{AmountMinor: amount, Currency: currency}) != nil {
+		return errProviderEvidenceMismatch
+	}
+	if status == "captured" || status == "refunded" {
+		return nil
+	}
+	if status == "failed" {
+		if existingPaymentReference != nil && *existingPaymentReference != observation.PaymentReference {
+			return errConflictingProviderEvent
+		}
+		return nil
+	}
+	if status != "created" && status != "authorized" {
+		return errProviderEvidenceMismatch
+	}
+	if existingPaymentReference != nil && *existingPaymentReference != "" && *existingPaymentReference != observation.PaymentReference {
+		return errConflictingProviderEvent
+	}
+	if _, err := tx.Exec(ctx, `UPDATE payments SET status='failed',provider_payment_id=$2,
+		failure_reason='provider reported failure',updated_at=now() WHERE id=$1`, paymentID, observation.PaymentReference); err != nil {
+		return err
+	}
+	return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.failed",
+		map[string]any{"payment_id": paymentID, "reason": "provider_reported_failure"})
 }
 
 type transactionCaptureFulfiller struct {
@@ -320,18 +382,24 @@ type transactionCaptureFulfiller struct {
 }
 
 func (f transactionCaptureFulfiller) FulfillSubscriptionTransition(ctx context.Context, capture checkout.VerifiedCapture) error {
-	return captureSubscriptionPayment(ctx, f.tx, capture.Identity.Environment, capture.ObjectReference, capture.PaymentReference)
+	return captureSubscriptionPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
 }
 
 func (f transactionCaptureFulfiller) FulfillCreditPackPurchase(ctx context.Context, capture checkout.VerifiedCapture) error {
-	return captureCreditPackPayment(ctx, f.tx, capture.Identity.Environment, capture.ObjectReference, capture.PaymentReference)
+	return captureCreditPackPayment(ctx, f.tx, capture.Identity, capture.ObjectReference, capture.PaymentReference)
 }
 
-func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID, paymentID string) error {
+func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, orderID, paymentID string) error {
 	var payment, account, pack, product uuid.UUID
 	var credits, amount int64
 	var currency string
-	err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.credit_pack_id,cp.product_id,p.credits,p.amount_minor,p.currency FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id WHERE p.provider='razorpay' AND p.provider_order_id=$1 AND p.provider_environment=$2 FOR UPDATE`, orderID, providerEnvironment).Scan(&payment, &account, &pack, &product, &credits, &amount, &currency)
+	err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.credit_pack_id,cp.product_id,p.credits,p.amount_minor,p.currency
+		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id
+		WHERE p.provider=$1 AND p.provider_environment=$2 AND COALESCE(p.provider_object_id,p.provider_order_id)=$3
+		AND p.purpose='credit_pack_purchase'
+		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p`, identity.Provider, identity.Environment,
+		orderID, identity.MerchantAccount).Scan(&payment, &account, &pack, &product, &credits, &amount, &currency)
 	if err != nil {
 		return err
 	}
@@ -375,13 +443,17 @@ func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, providerEnvironmen
 	return appEvent(ctx, tx, "wallet", wallet, "payment.succeeded", map[string]any{"payment_id": payment, "credits": credits})
 }
 
-func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID, providerPaymentID string) error {
+func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, orderID, providerPaymentID string) error {
 	var paymentID, accountID, transitionID uuid.UUID
 	var currentStatus, currency string
 	var existingPaymentID *string
 	var amount int64
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.transition_id,p.status,p.provider_payment_id,p.amount_minor,p.currency
-		FROM payments p WHERE p.provider='razorpay' AND p.provider_order_id=$1 AND p.provider_environment=$2 AND p.purpose='subscription_transition' FOR UPDATE`, orderID, providerEnvironment).
+		FROM payments p WHERE p.provider=$1 AND p.provider_environment=$2 AND COALESCE(p.provider_object_id,p.provider_order_id)=$3
+		AND p.purpose='subscription_transition'
+		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, identity.Provider, identity.Environment,
+		orderID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &transitionID, &currentStatus, &existingPaymentID, &amount, &currency); err != nil {
 		return err
 	}
@@ -438,7 +510,7 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, providerEnvironm
 		map[string]any{"payment_id": paymentID, "transition_id": transitionID, "subscription_id": subscriptionID, "deferred": deferred})
 }
 
-func refundSubscriptionPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
+func refundSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
 	if providerPaymentID == "" || providerRefundID == "" || refundAmount <= 0 || refundCurrency == "" {
 		return fmt.Errorf("%w: refund event is incomplete", errRefundMismatch)
 	}
@@ -449,7 +521,10 @@ func refundSubscriptionPayment(ctx context.Context, tx pgx.Tx, providerPaymentID
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.transition_id,t.subscription_id,t.product_id,p.amount_minor,p.currency,p.status,s.billing_policy
 		FROM payments p JOIN subscription_transitions t ON t.id=p.transition_id
 		JOIN subscriptions s ON s.id=t.subscription_id
-		WHERE p.provider='razorpay' AND p.provider_payment_id=$1 FOR UPDATE OF p,t`, providerPaymentID).
+		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_payment_id=$3
+		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p,t`, identity.Provider, identity.Environment,
+		providerPaymentID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &transitionID, &subscriptionID, &productID, &amount, &currency, &status, &policy); err != nil {
 		return err
 	}

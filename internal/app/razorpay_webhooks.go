@@ -178,25 +178,22 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "webhook adapter identity mismatch")
 		return
 	}
-	event := normalizedRazorpayObservation(observation)
-	if event.Supported {
-		if err := a.validateRazorpayEvent(r.Context(), event); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	duplicate, err := a.persistAndApplyRazorpayEvent(r.Context(), event, raw, w.Header().Get("X-Request-ID"), receivedAt)
+	duplicate, err := a.persistAndApplyProviderObservation(r.Context(), observation, raw, w.Header().Get("X-Request-ID"), receivedAt)
 	if err != nil {
 		if errors.Is(err, errConflictingProviderEvent) {
 			writeError(w, http.StatusConflict, "conflicting provider event")
+			return
+		}
+		if errors.Is(err, errProviderEvidenceMismatch) {
+			writeError(w, http.StatusBadRequest, "provider evidence does not match the stored payment")
 			return
 		}
 		if errors.Is(err, errRefundMismatch) {
 			if a.metrics != nil {
 				a.metrics.paymentLifecycle("mismatched")
 			}
-			if issueErr := a.recordRefundMismatch(r.Context(), event); issueErr != nil {
-				a.log.Error("failed to record refund reconciliation issue", "event_id", event.ID, "refund_id", event.RefundID, "error", issueErr)
+			if issueErr := a.recordRefundMismatch(r.Context(), observation); issueErr != nil {
+				a.log.Error("failed to record refund reconciliation issue", "event_id", observation.EventReference, "refund_id", observation.RefundReference, "error", issueErr)
 			}
 			writeCodedError(w, http.StatusConflict, "refund_mismatch", "refund conflicts with the captured payment")
 			return
@@ -208,7 +205,7 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		outcome = "duplicate"
 	} else {
 		outcome = "success"
-		switch event.Type {
+		switch observation.ProviderEventType {
 		case "payment.captured", "order.paid":
 			if a.metrics != nil {
 				a.metrics.paymentLifecycle("captured")
@@ -223,7 +220,7 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	a.logRazorpayWebhook(w.Header().Get("X-Request-ID"), event)
+	a.logRazorpayWebhook(w.Header().Get("X-Request-ID"), observation)
 	writeNoContent(w)
 }
 
@@ -248,15 +245,15 @@ func normalizedRazorpayObservation(observation checkout.ProviderObservation) nor
 	}
 }
 
-func (a *API) logRazorpayWebhook(requestID string, event normalizedRazorpayEvent) {
+func (a *API) logRazorpayWebhook(requestID string, event checkout.ProviderObservation) {
 	a.log.Info("processed Razorpay webhook",
 		"request_id", requestID,
-		"event_id", event.ID,
-		"event_type", event.Type,
-		"provider_account_id", event.AccountID,
-		"provider_payment_id", event.PaymentID,
-		"provider_order_id", event.OrderID,
-		"provider_refund_id", event.RefundID,
+		"event_id", event.EventReference,
+		"event_type", event.ProviderEventType,
+		"provider_account_id", event.Identity.MerchantAccount,
+		"provider_payment_id", event.PaymentReference,
+		"provider_order_id", event.ObjectReference,
+		"provider_refund_id", event.RefundReference,
 		"supported", event.Supported)
 }
 
@@ -413,32 +410,43 @@ func (a *API) validateRazorpayEvent(ctx context.Context, event normalizedRazorpa
 	return nil
 }
 
-func (a *API) persistAndApplyRazorpayEvent(ctx context.Context, event normalizedRazorpayEvent, raw []byte, requestID string, receivedAt time.Time) (bool, error) {
+func (a *API) persistAndApplyProviderObservation(ctx context.Context, observation checkout.ProviderObservation, raw []byte, requestID string, receivedAt time.Time) (bool, error) {
+	if observation.EventReference == "" || observation.ProviderEventType == "" ||
+		observation.Validate(observation.Identity, observation.Money) != nil {
+		return false, errProviderEvidenceMismatch
+	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
 	if receivedAt.IsZero() {
 		receivedAt = time.Now().UTC()
 	}
 	duplicate := false
 	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		if event.Type == "refund.processed" && event.RefundID != "" {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "razorpay-refund:"+event.RefundID); err != nil {
+		if observation.ProviderEventType == "refund.processed" && observation.RefundReference != "" {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
+				observation.Identity.Provider+":refund:"+observation.RefundReference); err != nil {
 				return err
 			}
 		}
 		var inserted uuid.UUID
 		var billmeshPaymentID *uuid.UUID
-		if event.OrderID != "" {
+		if observation.ObjectReference != "" {
 			var paymentID uuid.UUID
-			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_order_id=$2 AND provider_environment=$3`,
-				event.Identity.Provider, event.OrderID, event.Identity.Environment).Scan(&paymentID); lookupErr == nil {
+			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
+				AND COALESCE(provider_object_id,provider_order_id)=$3
+				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
+				observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 				billmeshPaymentID = &paymentID
 			} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 				return lookupErr
 			}
-		} else if event.PaymentID != "" {
+		} else if observation.PaymentReference != "" {
 			var paymentID uuid.UUID
-			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_payment_id=$2 AND provider_environment=$3`,
-				event.Identity.Provider, event.PaymentID, event.Identity.Environment).Scan(&paymentID); lookupErr == nil {
+			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
+				AND provider_payment_id=$3
+				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
+				observation.Identity.Environment, observation.PaymentReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 				billmeshPaymentID = &paymentID
 			} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 				return lookupErr
@@ -448,15 +456,16 @@ func (a *API) persistAndApplyRazorpayEvent(ctx context.Context, event normalized
 			billmesh_payment_id,request_id,provider_order_id,provider_payment_id,provider_refund_id,provider_environment,provider_merchant_account,received_at)
 			VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,$14,$15)
 			ON CONFLICT(provider,provider_environment,provider_merchant_account,provider_event_id) DO NOTHING RETURNING id`,
-			event.Identity.Provider, event.ID, event.Type, string(raw), raw, digest, event.Identity.MerchantAccount,
-			billmeshPaymentID, requestID, event.OrderID, event.PaymentID, event.RefundID,
-			event.Identity.Environment, event.Identity.MerchantAccount, receivedAt).Scan(&inserted)
+			observation.Identity.Provider, observation.EventReference, observation.ProviderEventType, string(raw), raw, digest, observation.Identity.MerchantAccount,
+			billmeshPaymentID, requestID, observation.ObjectReference, observation.PaymentReference, observation.RefundReference,
+			observation.Identity.Environment, observation.Identity.MerchantAccount, receivedAt).Scan(&inserted)
 		if errors.Is(err, pgx.ErrNoRows) {
 			duplicate = true
 			var identical bool
 			if err := tx.QueryRow(ctx, `SELECT COALESCE(payload_sha256=$5,raw_payload=$6,false) AND event_type=$7
 				FROM provider_events WHERE provider=$1 AND provider_environment=$2 AND provider_merchant_account=$3 AND provider_event_id=$4`,
-				event.Identity.Provider, event.Identity.Environment, event.Identity.MerchantAccount, event.ID, digest, raw, event.Type).Scan(&identical); err != nil {
+				observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
+				observation.EventReference, digest, raw, observation.ProviderEventType).Scan(&identical); err != nil {
 				return err
 			}
 			if !identical {
@@ -468,32 +477,14 @@ func (a *API) persistAndApplyRazorpayEvent(ctx context.Context, event normalized
 			return err
 		}
 
-		switch event.Type {
+		switch observation.ProviderEventType {
 		case "payment.captured", "order.paid":
-			err = applyProviderCapture(ctx, tx, checkout.ProviderObservation{
-				Identity: checkout.AdapterIdentity{
-					Provider: event.Identity.Provider, Environment: event.Identity.Environment, MerchantAccount: "legacy-unscoped",
-					ContractVersion: checkout.AdapterContractVersionV1,
-				},
-				ProviderEventType: event.Type, Supported: true,
-				ObjectReference: event.OrderID, PaymentReference: event.PaymentID, EventReference: event.ID,
-				Outcome: checkout.OutcomeCaptured, Money: checkout.Money{AmountMinor: event.Amount, Currency: event.Currency},
-				OccurredAt: time.Now().UTC(), Verification: checkout.VerificationWebhookSignature,
-			})
+			err = applyProviderCapture(ctx, tx, observation)
 		case "payment.failed":
-			var paymentID, accountID uuid.UUID
-			err = tx.QueryRow(ctx, `UPDATE payments SET status='failed',provider_payment_id=COALESCE(NULLIF($3,''),provider_payment_id),
-				failure_reason='provider reported failure',updated_at=now() WHERE provider=$1 AND provider_order_id=$2
-				AND provider_environment=$4 AND status IN ('created','authorized') RETURNING id,account_id`, event.Identity.Provider,
-				event.OrderID, event.PaymentID, event.Identity.Environment).Scan(&paymentID, &accountID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				err = nil
-			} else if err == nil {
-				err = accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.failed",
-					map[string]any{"payment_id": paymentID, "reason": "provider_reported_failure"})
-			}
+			err = applyProviderFailure(ctx, tx, observation)
 		case "refund.processed":
-			err = refundPayment(ctx, tx, event.Identity, event.PaymentID, event.RefundID, event.Amount, event.Currency)
+			err = refundPayment(ctx, tx, observation.Identity, observation.PaymentReference, observation.RefundReference,
+				observation.Money.AmountMinor, observation.Money.Currency)
 		}
 		if err == nil {
 			_, err = tx.Exec(ctx, `UPDATE provider_events SET processed_at=now() WHERE id=$1`, inserted)
@@ -503,19 +494,22 @@ func (a *API) persistAndApplyRazorpayEvent(ctx context.Context, event normalized
 	return duplicate, err
 }
 
-func (a *API) recordRefundMismatch(ctx context.Context, event normalizedRazorpayEvent) error {
+func (a *API) recordRefundMismatch(ctx context.Context, event checkout.ProviderObservation) error {
 	var paymentID, accountID uuid.UUID
 	var orderID string
-	err := a.pool.QueryRow(ctx, `SELECT id,account_id,COALESCE(provider_order_id,'') FROM payments
-		WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3`, event.Identity.Provider,
-		event.Identity.Environment, event.PaymentID).Scan(&paymentID, &accountID, &orderID)
+	err := a.pool.QueryRow(ctx, `SELECT id,account_id,COALESCE(provider_object_id,provider_order_id,'') FROM payments
+		WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3
+		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, event.Identity.Provider,
+		event.Identity.Environment, event.PaymentReference, event.Identity.MerchantAccount).Scan(&paymentID, &accountID, &orderID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	issue := reconciliationIssue{
-		Environment: event.Identity.Environment, Type: "refund_mismatch", PaymentRef: event.PaymentID,
-		RefundRef: event.RefundID, Summary: "provider refund could not be applied to Billmesh financial records",
-		Details: map[string]any{"event_id": event.ID, "amount_minor": event.Amount, "currency": event.Currency},
+		Provider: event.Identity.Provider, Environment: event.Identity.Environment, MerchantAccount: event.Identity.MerchantAccount,
+		Type: "refund_mismatch", PaymentRef: event.PaymentReference, RefundRef: event.RefundReference,
+		Summary: "provider refund could not be applied to Billmesh financial records",
+		Details: map[string]any{"event_id": event.EventReference, "amount_minor": event.Money.AmountMinor, "currency": event.Money.Currency},
 	}
 	if err == nil {
 		issue.PaymentID = &paymentID

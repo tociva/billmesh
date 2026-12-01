@@ -172,10 +172,7 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 
 func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliationCandidate, observation checkout.ProviderObservation) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		observation.Identity = checkout.AdapterIdentity{
-			Provider: observation.Identity.Provider, Environment: w.providerEnvironment, MerchantAccount: "legacy-unscoped",
-			ContractVersion: checkout.AdapterContractVersionV1,
-		}
+		observation.Identity = w.provider.Identity()
 		observation.ProviderEventType = "payment.reconciled"
 		observation.Supported = true
 		if observation.EventReference == "" {

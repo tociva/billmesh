@@ -436,18 +436,18 @@ from a browser redirect.
 
 ### Normalization and application
 
-- [ ] Normalize provider events before generic payment orchestration sees them.
-- [ ] Lock payment and payable-resource records while applying normalized
+- [x] Normalize provider events before generic payment orchestration sees them.
+- [x] Lock payment and payable-resource records while applying normalized
   evidence.
-- [ ] Validate provider reference, amount, currency, environment, merchant,
+- [x] Validate provider reference, amount, currency, environment, merchant,
   purpose, and ownership before fulfilment.
-- [ ] Make capture fulfilment idempotent across webhook, confirmation fetch, and
+- [x] Make capture fulfilment idempotent across webhook, confirmation fetch, and
   reconciliation paths.
-- [ ] Ensure one captured subscription payment creates at most one completed
+- [x] Ensure one captured subscription payment creates at most one completed
   transition, subscription mutation, and invoice.
-- [ ] Ensure one captured credit-pack payment creates at most one credit grant,
+- [x] Ensure one captured credit-pack payment creates at most one credit grant,
   ledger mutation, and invoice.
-- [ ] Emit provider-neutral application events after the financial transaction
+- [x] Emit provider-neutral application events after the financial transaction
   commits.
 
 ### Reconciliation

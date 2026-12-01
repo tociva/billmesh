@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 )
 
@@ -185,9 +186,10 @@ func TestRazorpayWebhookAdmissionLimitsRateAndConcurrentWork(t *testing.T) {
 func TestRazorpayWebhookLoggingIncludesSafeCorrelationOnly(t *testing.T) {
 	var output bytes.Buffer
 	api := NewAPI(nil, nil, slog.New(slog.NewJSONHandler(&output, nil)))
-	event := normalizedRazorpayEvent{
-		ID: "evt_safe", Type: "payment.captured", AccountID: "acc_safe",
-		PaymentID: "pay_safe", OrderID: "order_safe", RefundID: "rfnd_safe", Supported: true,
+	event := checkout.ProviderObservation{
+		Identity:       checkout.AdapterIdentity{Provider: "razorpay", Environment: "test", MerchantAccount: "acc_safe", ContractVersion: 1},
+		EventReference: "evt_safe", ProviderEventType: "payment.captured", PaymentReference: "pay_safe",
+		ObjectReference: "order_safe", RefundReference: "rfnd_safe", Supported: true,
 	}
 	api.logRazorpayWebhook("request-safe", event)
 	logged := output.String()

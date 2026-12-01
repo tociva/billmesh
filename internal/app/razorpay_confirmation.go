@@ -128,7 +128,7 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		if storedOrderID != orderID || storedEnvironment != environment {
 			return errProviderPaymentMismatch
 		}
-		providerPayment.Identity = checkout.AdapterIdentity{Provider: "razorpay", Environment: environment, MerchantAccount: "legacy-unscoped", ContractVersion: checkout.AdapterContractVersionV1}
+		providerPayment.Identity = a.provider.Identity()
 		providerPayment.Supported = true
 		if err := applyProviderCapture(r.Context(), tx, providerPayment); err != nil {
 			return err
@@ -141,7 +141,7 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusConflict, "checkout_confirmation_replayed", err.Error())
 		return
 	}
-	if errors.Is(err, errConflictingProviderEvent) || errors.Is(err, errProviderPaymentMismatch) {
+	if errors.Is(err, errConflictingProviderEvent) || errors.Is(err, errProviderPaymentMismatch) || errors.Is(err, errProviderEvidenceMismatch) {
 		writeCodedError(w, http.StatusConflict, "provider_payment_conflict", "provider payment conflicts with the stored payment")
 		return
 	}
