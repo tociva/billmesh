@@ -1,20 +1,10 @@
-export type PaidResourceStatus =
-  | 'requires_payment'
-  | 'processing'
-  | 'completed'
-  | 'failed'
-  | 'expired'
-  | 'cancelled';
+import type { HostedCheckout, PaidResourceStatus } from '@billmesh/api-client';
+
+export type { PaidResourceStatus } from '@billmesh/api-client';
 
 export type TransitionStatus = PaidResourceStatus;
 
-export interface Checkout {
-  presentation: 'redirect';
-  url: string;
-  expires_at: string;
-  success_url: string;
-  cancel_url: string;
-}
+export type Checkout = HostedCheckout;
 
 export interface SubscriptionTransition {
   id: string;
