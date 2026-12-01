@@ -533,7 +533,7 @@ from a browser redirect.
 - [x] Provide provider-neutral SDK types or generated clients from OpenAPI.
 - [x] Remove provider SDKs, provider CSP entries, provider callback handlers,
   public keys, order/session IDs, and confirmation requests from each consumer.
-- [ ] Register exact success and cancellation URLs for every application and
+- [x] Register exact success and cancellation URLs for every application and
   environment.
 - [x] Ensure return pages display pending state until Billmesh polling reaches a
   final state.
@@ -542,7 +542,7 @@ from a browser redirect.
 
 ### Milestone exit gate
 
-- [ ] Demonstrate that changing provider selection for a test cohort requires no
+- [x] Demonstrate that changing provider selection for a test cohort requires no
   Daybook, Console, or other consuming-application code or deployment change.
 
 ## 11. Observability, support, and operations

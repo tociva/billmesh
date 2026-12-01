@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/tociva/billmesh/internal/auth"
 )
 
@@ -20,12 +21,32 @@ type supportPaymentRecord struct {
 	Status              string    `json:"status"`
 	AmountMinor         int64     `json:"amount_minor"`
 	Currency            string    `json:"currency"`
+	Provider            string    `json:"provider"`
 	ProviderEnvironment string    `json:"provider_environment"`
+	ProviderObjectID    *string   `json:"provider_object_id"`
 	ProviderOrderID     *string   `json:"provider_order_id"`
 	ProviderPaymentID   *string   `json:"provider_payment_id"`
 	RequestID           *string   `json:"request_id"`
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type supportCheckoutRecord struct {
+	ID                       uuid.UUID  `json:"id"`
+	AccountID                uuid.UUID  `json:"account_id"`
+	PaymentID                uuid.UUID  `json:"payment_id"`
+	SubscriptionTransitionID *uuid.UUID `json:"subscription_transition_id"`
+	CreditPackPurchaseID     *uuid.UUID `json:"credit_pack_purchase_id"`
+	Purpose                  string     `json:"purpose"`
+	Application              string     `json:"application"`
+	Environment              string     `json:"environment"`
+	State                    string     `json:"state"`
+	Provider                 string     `json:"provider"`
+	ProviderEnvironment      string     `json:"provider_environment"`
+	AdapterContractVersion   uint16     `json:"adapter_contract_version"`
+	ExpiresAt                time.Time  `json:"expires_at"`
+	CreatedAt                time.Time  `json:"created_at"`
+	UpdatedAt                time.Time  `json:"updated_at"`
 }
 
 type supportProviderEvent struct {
@@ -44,13 +65,15 @@ type supportProviderEvent struct {
 }
 
 type supportLookupResponse struct {
+	Checkout             *supportCheckoutRecord        `json:"checkout,omitempty"`
 	Payment              *supportPaymentRecord         `json:"payment,omitempty"`
 	ProviderEvents       []supportProviderEvent        `json:"provider_events"`
 	ReconciliationIssues []reconciliationIssueResponse `json:"reconciliation_issues"`
 }
 
 func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
-	keys := []string{"payment_id", "provider_order_id", "provider_payment_id", "event_id", "request_id"}
+	keys := []string{"checkout_session_id", "subscription_transition_id", "credit_pack_purchase_id", "payment_id",
+		"provider_object_id", "provider_order_id", "provider_payment_id", "event_id", "request_id"}
 	selected, value := "", ""
 	for _, key := range keys {
 		if len(r.URL.Query()[key]) > 1 {
@@ -69,9 +92,9 @@ func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusBadRequest, "support_lookup_required", "provide exactly one support lookup key")
 		return
 	}
-	if selected == "payment_id" {
+	if selected == "payment_id" || selected == "checkout_session_id" || selected == "subscription_transition_id" || selected == "credit_pack_purchase_id" {
 		if _, err := uuid.Parse(value); err != nil {
-			writeCodedError(w, http.StatusBadRequest, "support_lookup_invalid", "payment_id is invalid")
+			writeCodedError(w, http.StatusBadRequest, "support_lookup_invalid", selected+" is invalid")
 			return
 		}
 	} else if selected == "request_id" {
@@ -80,7 +103,7 @@ func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if selected == "event_id" {
-		if !razorpayEventIDPattern.MatchString(value) {
+		if !supportProviderReferencePattern.MatchString(value) {
 			writeCodedError(w, http.StatusBadRequest, "support_lookup_invalid", "event_id is invalid")
 			return
 		}
@@ -89,7 +112,12 @@ func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	paymentIDs, err := a.supportPaymentIDs(r, selected, value)
+	scopeAccountID, err := a.supportLookupAccountScope(r)
+	if err != nil {
+		writeCodedError(w, http.StatusForbidden, "forbidden", "support lookup tenant is unavailable")
+		return
+	}
+	paymentIDs, err := a.supportPaymentIDs(r, selected, value, scopeAccountID)
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -107,8 +135,15 @@ func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		response.Payment = &payment
+		checkoutRecord, checkoutErr := a.supportCheckout(r, paymentIDs[0])
+		if checkoutErr == nil {
+			response.Checkout = &checkoutRecord
+		} else if !errors.Is(checkoutErr, pgx.ErrNoRows) {
+			writeDBError(w, checkoutErr)
+			return
+		}
 	}
-	response.ProviderEvents, err = a.supportProviderEvents(r, selected, value, paymentIDs)
+	response.ProviderEvents, err = a.supportProviderEvents(r, selected, value, paymentIDs, scopeAccountID)
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -132,15 +167,36 @@ func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (a *API) supportPaymentIDs(r *http.Request, key, value string) ([]uuid.UUID, error) {
-	queries := map[string]string{
-		"payment_id":          `SELECT id FROM payments WHERE id=$1::uuid`,
-		"provider_order_id":   `SELECT id FROM payments WHERE provider='razorpay' AND provider_order_id=$1`,
-		"provider_payment_id": `SELECT id FROM payments WHERE provider='razorpay' AND provider_payment_id=$1`,
-		"event_id":            `SELECT billmesh_payment_id FROM provider_events WHERE provider='razorpay' AND provider_event_id=$1 AND billmesh_payment_id IS NOT NULL`,
-		"request_id":          `SELECT id FROM payments WHERE request_id=$1 UNION SELECT billmesh_payment_id FROM provider_events WHERE request_id=$1 AND billmesh_payment_id IS NOT NULL`,
+func (a *API) supportLookupAccountScope(r *http.Request) (*uuid.UUID, error) {
+	claims, ok := auth.FromContext(r.Context())
+	if !ok {
+		return nil, errors.New("support lookup claims are missing")
 	}
-	rows, err := a.pool.Query(r.Context(), queries[key], value)
+	if claims.App == "" || claims.App == "*" || claims.OrgID == "" {
+		return nil, nil
+	}
+	accountID, err := a.accountIDForClaims(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	return &accountID, nil
+}
+
+func (a *API) supportPaymentIDs(r *http.Request, key, value string, scopeAccountID *uuid.UUID) ([]uuid.UUID, error) {
+	queries := map[string]string{
+		"checkout_session_id":        `SELECT payment_id FROM checkout_sessions WHERE id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
+		"subscription_transition_id": `SELECT payment_id FROM checkout_sessions WHERE subscription_transition_id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
+		"credit_pack_purchase_id":    `SELECT payment_id FROM checkout_sessions WHERE credit_pack_purchase_id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
+		"payment_id":                 `SELECT id FROM payments WHERE id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
+		"provider_object_id":         `SELECT id FROM payments WHERE provider_object_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
+		"provider_order_id":          `SELECT id FROM payments WHERE provider_order_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
+		"provider_payment_id":        `SELECT id FROM payments WHERE provider_payment_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
+		"event_id":                   `SELECT e.billmesh_payment_id FROM provider_events e JOIN payments p ON p.id=e.billmesh_payment_id WHERE e.provider_event_id=$1 AND ($2::uuid IS NULL OR p.account_id=$2)`,
+		"request_id": `SELECT id FROM payments WHERE request_id=$1 AND ($2::uuid IS NULL OR account_id=$2)
+			UNION SELECT e.billmesh_payment_id FROM provider_events e JOIN payments p ON p.id=e.billmesh_payment_id
+			WHERE e.request_id=$1 AND ($2::uuid IS NULL OR p.account_id=$2)`,
+	}
+	rows, err := a.pool.Query(r.Context(), queries[key], value, scopeAccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -158,32 +214,44 @@ func (a *API) supportPaymentIDs(r *http.Request, key, value string) ([]uuid.UUID
 
 func (a *API) supportPayment(r *http.Request, id uuid.UUID) (supportPaymentRecord, error) {
 	var payment supportPaymentRecord
-	err := a.pool.QueryRow(r.Context(), `SELECT id,account_id,purpose,status,amount_minor,currency,provider_environment,
-		provider_order_id,provider_payment_id,request_id,created_at,updated_at FROM payments WHERE id=$1`, id).
+	err := a.pool.QueryRow(r.Context(), `SELECT id,account_id,purpose,status,amount_minor,currency,provider,provider_environment,
+		provider_object_id,provider_order_id,provider_payment_id,request_id,created_at,updated_at FROM payments WHERE id=$1`, id).
 		Scan(&payment.ID, &payment.AccountID, &payment.Purpose, &payment.Status, &payment.AmountMinor, &payment.Currency,
-			&payment.ProviderEnvironment, &payment.ProviderOrderID, &payment.ProviderPaymentID, &payment.RequestID, &payment.CreatedAt, &payment.UpdatedAt)
+			&payment.Provider, &payment.ProviderEnvironment, &payment.ProviderObjectID, &payment.ProviderOrderID,
+			&payment.ProviderPaymentID, &payment.RequestID, &payment.CreatedAt, &payment.UpdatedAt)
 	return payment, err
 }
 
-func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentIDs []uuid.UUID) ([]supportProviderEvent, error) {
+func (a *API) supportCheckout(r *http.Request, paymentID uuid.UUID) (supportCheckoutRecord, error) {
+	var record supportCheckoutRecord
+	err := a.pool.QueryRow(r.Context(), `SELECT id,account_id,payment_id,subscription_transition_id,credit_pack_purchase_id,
+		purpose,application,environment,state,provider,provider_environment,adapter_contract_version,expires_at,created_at,updated_at
+		FROM checkout_sessions WHERE payment_id=$1`, paymentID).Scan(&record.ID, &record.AccountID, &record.PaymentID,
+		&record.SubscriptionTransitionID, &record.CreditPackPurchaseID, &record.Purpose, &record.Application, &record.Environment,
+		&record.State, &record.Provider, &record.ProviderEnvironment, &record.AdapterContractVersion, &record.ExpiresAt,
+		&record.CreatedAt, &record.UpdatedAt)
+	return record, err
+}
+
+func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentIDs []uuid.UUID, scopeAccountID *uuid.UUID) ([]supportProviderEvent, error) {
 	query := `SELECT provider,provider_environment,provider_merchant_account,provider_event_id,event_type,
 		provider_order_id,provider_payment_id,provider_refund_id,request_id,processed_at,received_at,created_at
-		FROM provider_events WHERE provider='razorpay' AND `
+		FROM provider_events WHERE `
 	var argument any = value
 	switch key {
 	case "event_id":
-		query += `provider_event_id=$1`
+		query += `provider_event_id=$1 AND ($2::uuid IS NULL OR billmesh_payment_id IN (SELECT id FROM payments WHERE account_id=$2))`
 	case "request_id":
-		query += `request_id=$1`
+		query += `request_id=$1 AND ($2::uuid IS NULL OR billmesh_payment_id IN (SELECT id FROM payments WHERE account_id=$2))`
 	default:
 		if len(paymentIDs) == 0 {
 			return []supportProviderEvent{}, nil
 		}
-		query += `billmesh_payment_id=$1`
+		query += `billmesh_payment_id=$1 AND ($2::uuid IS NULL OR billmesh_payment_id IN (SELECT id FROM payments WHERE account_id=$2))`
 		argument = paymentIDs[0]
 	}
 	query += ` ORDER BY created_at,id LIMIT 100`
-	rows, err := a.pool.Query(r.Context(), query, argument)
+	rows, err := a.pool.Query(r.Context(), query, argument, scopeAccountID)
 	if err != nil {
 		return nil, err
 	}

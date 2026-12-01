@@ -43,7 +43,7 @@ func TestRazorpaySupportLookupCorrelatesSafeReferencesAndAuditsAccess(t *testing
 	}
 
 	lookups := map[string]string{
-		"payment_id": order.PaymentID, "provider_order_id": config.OrderID,
+		"payment_id": order.PaymentID, "provider_object_id": config.OrderID, "provider_order_id": config.OrderID,
 		"provider_payment_id": providerPaymentID, "event_id": eventID, "request_id": requestID,
 	}
 	for key, value := range lookups {

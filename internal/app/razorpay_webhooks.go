@@ -178,6 +178,9 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "webhook adapter identity mismatch")
 		return
 	}
+	if a.metrics != nil {
+		a.metrics.webhookDelay(observation.Identity.Provider, "received", receivedAt.Sub(observation.OccurredAt))
+	}
 	duplicate, err := a.persistAndApplyProviderObservation(r.Context(), observation, raw, w.Header().Get("X-Request-ID"), receivedAt)
 	if err != nil {
 		if errors.Is(err, errConflictingProviderEvent) {
@@ -191,6 +194,7 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errRefundMismatch) {
 			if a.metrics != nil {
 				a.metrics.paymentLifecycle("mismatched")
+				a.metrics.refund(observation.Identity.Provider, "mismatched")
 			}
 			if issueErr := a.recordRefundMismatch(r.Context(), observation); issueErr != nil {
 				a.log.Error("failed to record refund reconciliation issue", "event_id", observation.EventReference, "refund_id", observation.RefundReference, "error", issueErr)
@@ -203,6 +207,9 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if duplicate {
 		outcome = "duplicate"
+		if observation.ProviderEventType == "refund.processed" && a.metrics != nil {
+			a.metrics.refund(observation.Identity.Provider, "duplicate")
+		}
 	} else {
 		outcome = "success"
 		switch observation.ProviderEventType {
@@ -217,7 +224,15 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		case "refund.processed":
 			if a.metrics != nil {
 				a.metrics.paymentLifecycle("refunded")
+				a.metrics.refund(observation.Identity.Provider, "processed")
 			}
+		}
+		if observation.ProviderEventType == "refund.processed" {
+			a.traceHostedCheckoutByProviderObject(r.Context(), "refund_processed", observation.Identity,
+				observation.ObjectReference, observation.EventReference, w.Header().Get("X-Request-ID"))
+		} else {
+			a.observeHostedCheckoutByProviderObject(r.Context(), observation.Identity, observation.ObjectReference,
+				observation.EventReference, w.Header().Get("X-Request-ID"), observation.Outcome)
 		}
 	}
 	a.logRazorpayWebhook(w.Header().Get("X-Request-ID"), observation)

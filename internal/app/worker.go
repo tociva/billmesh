@@ -268,6 +268,7 @@ func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
 	}
 	timedOutRows.Close()
 	for _, item := range timedOut {
+		updated := false
 		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			var paymentStatus, transitionStatus, sessionState string
 			var deadline time.Time
@@ -291,19 +292,26 @@ func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
 			}
 			_, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='failed',
 				failure_code='payment_processing_timeout',updated_at=now() WHERE id=$1`, item.transitionID)
+			updated = err == nil
 			return err
 		}); err != nil {
 			return err
 		}
+		if updated {
+			w.metrics.checkoutSession(string(checkout.PurposeSubscriptionTransition), "failed")
+			w.traceHostedCheckoutByPayment(ctx, "failed", item.paymentID, "")
+		}
 	}
-	if _, err := w.pool.Exec(ctx, `WITH expired AS (
+	tag, err := w.pool.Exec(ctx, `WITH expired AS (
 		UPDATE subscription_transitions SET status='expired',failure_code='checkout_expired',updated_at=now()
 		WHERE status='requires_payment' AND checkout_expires_at<=now() RETURNING id
 	)
 	UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',version=version+1,updated_at=now()
-	WHERE subscription_transition_id IN (SELECT id FROM expired) AND state IN ('open','launched','abandoned')`); err != nil {
+	WHERE subscription_transition_id IN (SELECT id FROM expired) AND state IN ('open','launched','abandoned')`)
+	if err != nil {
 		return err
 	}
+	w.metrics.checkoutSessions(string(checkout.PurposeSubscriptionTransition), "expired", tag.RowsAffected())
 	rows, err := w.pool.Query(ctx, `SELECT id FROM subscription_transitions
 		WHERE status='processing' AND effective='period_end' AND effective_at<=now()
 		ORDER BY effective_at,id LIMIT 100`)
@@ -353,6 +361,7 @@ func (w *Worker) processCreditPackPurchases(ctx context.Context) error {
 	}
 	timedOutRows.Close()
 	for _, item := range timedOut {
+		updated := false
 		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			var paymentStatus, purchaseStatus, sessionState string
 			var deadline time.Time
@@ -376,17 +385,25 @@ func (w *Worker) processCreditPackPurchases(ctx context.Context) error {
 			}
 			_, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='failed',failure_code='payment_processing_timeout',
 				revision=revision+1,updated_at=now() WHERE id=$1`, item.purchaseID)
+			updated = err == nil
 			return err
 		}); err != nil {
 			return err
 		}
+		if updated {
+			w.metrics.checkoutSession(string(checkout.PurposeCreditPackPurchase), "failed")
+			w.traceHostedCheckoutByPayment(ctx, "failed", item.paymentID, "")
+		}
 	}
-	_, err = w.pool.Exec(ctx, `WITH expired AS (
+	tag, err := w.pool.Exec(ctx, `WITH expired AS (
 		UPDATE credit_pack_purchases SET status='expired',failure_code='checkout_expired',revision=revision+1,updated_at=now()
 		WHERE status='requires_payment' AND checkout_expires_at<=now() RETURNING id
 	)
 	UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',version=version+1,updated_at=now()
 	WHERE credit_pack_purchase_id IN (SELECT id FROM expired) AND state IN ('open','launched','abandoned')`)
+	if err == nil {
+		w.metrics.checkoutSessions(string(checkout.PurposeCreditPackPurchase), "expired", tag.RowsAffected())
+	}
 	return err
 }
 

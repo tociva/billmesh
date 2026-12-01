@@ -188,6 +188,11 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
+	a.metrics.checkoutSession(string(checkout.PurposeCreditPackPurchase), "created")
+	a.traceHostedCheckout(r.Context(), "created", hostedCheckoutSessionRow{
+		id: session.id, accountID: accountID, paymentID: paymentID, purchaseID: &purchaseID,
+		purpose: string(checkout.PurposeCreditPackPurchase),
+	}, "", "", w.Header().Get("X-Request-ID"))
 	if _, err := a.ensureHostedProviderObject(r.Context(), paymentID); err != nil {
 		if isProviderOrderError(err) {
 			writeProviderOrderError(w, err)

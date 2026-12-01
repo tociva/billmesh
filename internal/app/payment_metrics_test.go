@@ -19,6 +19,14 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 	metrics.webhookProcessing("success", 25*time.Millisecond)
 	metrics.webhookAcknowledgement("success", 30*time.Millisecond)
 	metrics.paymentLifecycle("captured")
+	metrics.checkoutSession("subscription_transition", "created")
+	metrics.checkoutSession("unbounded-purpose", "unbounded-event")
+	metrics.checkoutTokenRejected("expired")
+	metrics.webhookDelay("razorpay", "received", 2*time.Second)
+	metrics.webhookDelay("customer-controlled-provider", "received", 2*time.Second)
+	metrics.reconciliation("razorpay", "recovered")
+	metrics.lateCapture("razorpay", "detected")
+	metrics.refund("razorpay", "processed")
 	metrics.providerCall("create_order", &http.Response{StatusCode: http.StatusTooManyRequests}, nil, 50*time.Millisecond)
 	metrics.providerCall("fetch_payment", nil, context.DeadlineExceeded, 5*time.Second)
 	metrics.set("billmesh_razorpay_reconciliation_backlog", nil, 3)
@@ -37,6 +45,15 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 		`billmesh_razorpay_provider_api_requests_total{operation="create_order",outcome="rate_limited",status_class="4xx"} 1`,
 		`billmesh_razorpay_provider_api_requests_total{operation="fetch_payment",outcome="timeout",status_class="none"} 1`,
 		`billmesh_razorpay_reconciliation_backlog 3`,
+		`billmesh_checkout_sessions_total{event="created",purpose="subscription_transition"} 1`,
+		`billmesh_checkout_sessions_total{event="other",purpose="other"} 1`,
+		`billmesh_checkout_token_rejections_total{reason="expired"} 1`,
+		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="razorpay",le="2.5"} 1`,
+		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="other",le="2.5"} 1`,
+		`billmesh_payment_reconciliation_total{outcome="recovered",provider="razorpay"} 1`,
+		`billmesh_payment_late_capture_total{outcome="detected",provider="razorpay"} 1`,
+		`billmesh_payment_refund_total{outcome="processed",provider="razorpay"} 1`,
+		`billmesh_payment_provider_requests_total{operation="create_order",outcome="rate_limited",provider="razorpay",status_class="4xx"} 1`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("metric %q missing from:\n%s", expected, body)
@@ -46,6 +63,9 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 		if strings.Contains(body, forbiddenLabel) {
 			t.Fatalf("high-cardinality label %q found in metrics", forbiddenLabel)
 		}
+	}
+	if strings.Contains(body, "customer-controlled-provider") {
+		t.Fatal("unbounded provider identity found in metrics")
 	}
 }
 

@@ -32,6 +32,16 @@ var paymentMetricDefinitions = map[string]struct {
 	"billmesh_razorpay_captured_unfulfilled":                     {"Captured Razorpay payments without a matching invoice or ledger fulfilment.", "gauge"},
 	"billmesh_subscription_transitions":                          {"Current subscription transitions by state.", "gauge"},
 	"billmesh_razorpay_raw_payloads_pending_purge":               {"Raw Razorpay webhook payloads older than the configured retention period.", "gauge"},
+	"billmesh_checkout_sessions_total":                           {"Hosted checkout lifecycle events by bounded purpose and event.", "counter"},
+	"billmesh_checkout_token_rejections_total":                   {"Hosted checkout token rejections by bounded reason.", "counter"},
+	"billmesh_checkout_sessions":                                 {"Current hosted checkout sessions by bounded purpose and state.", "gauge"},
+	"billmesh_checkout_processing_age_seconds":                   {"Age in seconds of the oldest processing hosted checkout by bounded purpose.", "gauge"},
+	"billmesh_payment_provider_requests_total":                   {"Internal payment-provider calls by bounded provider, operation, status class, and outcome.", "counter"},
+	"billmesh_payment_provider_request_duration_seconds":         {"Internal payment-provider latency by bounded provider, operation, and outcome.", "histogram"},
+	"billmesh_payment_webhook_delay_seconds":                     {"Delay between provider event creation and Billmesh receipt by bounded provider and outcome.", "histogram"},
+	"billmesh_payment_reconciliation_total":                      {"Payment reconciliation attempts by bounded provider and outcome.", "counter"},
+	"billmesh_payment_late_capture_total":                        {"Late-capture workflow outcomes by bounded provider and outcome.", "counter"},
+	"billmesh_payment_refund_total":                              {"Refund workflow outcomes by bounded provider and outcome.", "counter"},
 }
 
 var paymentHistogramBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
@@ -65,12 +75,16 @@ func newPaymentMetrics() *paymentMetrics {
 }
 
 func (m *paymentMetrics) increment(name string, labels metricLabels) {
+	m.add(name, labels, 1)
+}
+
+func (m *paymentMetrics) add(name string, labels metricLabels, value float64) {
 	labelText := prometheusLabels(labels)
 	key := name + "\x00" + labelText
 	m.mu.Lock()
 	series := m.counters[key]
 	series.labels = labelText
-	series.value++
+	series.value += value
 	m.counters[key] = series
 	m.mu.Unlock()
 }
@@ -126,6 +140,76 @@ func (m *paymentMetrics) paymentLifecycle(outcome string) {
 	m.increment("billmesh_razorpay_payment_lifecycle_total", metricLabels{"outcome": outcome})
 }
 
+func (m *paymentMetrics) checkoutSession(purpose, event string) {
+	if m == nil {
+		return
+	}
+	m.increment("billmesh_checkout_sessions_total", metricLabels{
+		"purpose": boundedCheckoutPurpose(purpose), "event": boundedCheckoutEvent(event),
+	})
+}
+
+func (m *paymentMetrics) checkoutSessions(purpose, event string, count int64) {
+	if m == nil || count <= 0 {
+		return
+	}
+	m.add("billmesh_checkout_sessions_total", metricLabels{
+		"purpose": boundedCheckoutPurpose(purpose), "event": boundedCheckoutEvent(event),
+	}, float64(count))
+}
+
+func (m *paymentMetrics) checkoutTokenRejected(reason string) {
+	if m == nil {
+		return
+	}
+	switch reason {
+	case "missing", "invalid", "expired":
+	default:
+		reason = "other"
+	}
+	m.increment("billmesh_checkout_token_rejections_total", metricLabels{"reason": reason})
+}
+
+func (m *paymentMetrics) webhookDelay(provider, outcome string, delay time.Duration) {
+	if m == nil {
+		return
+	}
+	if delay < 0 {
+		delay = 0
+	}
+	m.observe("billmesh_payment_webhook_delay_seconds", metricLabels{
+		"provider": boundedProvider(provider), "outcome": boundedMetricValue(outcome, "received", "success", "duplicate", "rejected", "failed"),
+	}, delay)
+}
+
+func (m *paymentMetrics) reconciliation(provider, outcome string) {
+	if m == nil {
+		return
+	}
+	m.increment("billmesh_payment_reconciliation_total", metricLabels{
+		"provider": boundedProvider(provider),
+		"outcome":  boundedMetricValue(outcome, "recovered", "retry_scheduled", "attention_required", "no_capture", "failed"),
+	})
+}
+
+func (m *paymentMetrics) lateCapture(provider, outcome string) {
+	if m == nil {
+		return
+	}
+	m.increment("billmesh_payment_late_capture_total", metricLabels{
+		"provider": boundedProvider(provider), "outcome": boundedMetricValue(outcome, "detected", "refunded", "attention_required", "failed"),
+	})
+}
+
+func (m *paymentMetrics) refund(provider, outcome string) {
+	if m == nil {
+		return
+	}
+	m.increment("billmesh_payment_refund_total", metricLabels{
+		"provider": boundedProvider(provider), "outcome": boundedMetricValue(outcome, "processed", "duplicate", "mismatched", "failed"),
+	})
+}
+
 func (m *paymentMetrics) providerCall(operation string, response *http.Response, err error, duration time.Duration) {
 	statusClass, outcome := "none", "transport_error"
 	if err != nil {
@@ -149,6 +233,36 @@ func (m *paymentMetrics) providerCall(operation string, response *http.Response,
 	labels := metricLabels{"operation": operation, "outcome": outcome, "status_class": statusClass}
 	m.increment("billmesh_razorpay_provider_api_requests_total", labels)
 	m.observe("billmesh_razorpay_provider_api_duration_seconds", metricLabels{"operation": operation, "outcome": outcome}, duration)
+	providerLabels := metricLabels{"provider": "razorpay", "operation": boundedProviderOperation(operation), "outcome": outcome, "status_class": statusClass}
+	m.increment("billmesh_payment_provider_requests_total", providerLabels)
+	m.observe("billmesh_payment_provider_request_duration_seconds", metricLabels{
+		"provider": "razorpay", "operation": boundedProviderOperation(operation), "outcome": outcome,
+	}, duration)
+}
+
+func boundedCheckoutPurpose(value string) string {
+	return boundedMetricValue(value, "subscription_transition", "credit_pack_purchase")
+}
+
+func boundedCheckoutEvent(value string) string {
+	return boundedMetricValue(value, "created", "launch_attempt", "launched", "processing", "completed", "failed", "cancelled", "expired")
+}
+
+func boundedProvider(value string) string {
+	return boundedMetricValue(strings.ToLower(strings.TrimSpace(value)), "razorpay", "stripe", "fake")
+}
+
+func boundedProviderOperation(value string) string {
+	return boundedMetricValue(value, "create_order", "fetch_order", "fetch_payment", "list_orders", "list_payments", "list_refunds", "refund_payment")
+}
+
+func boundedMetricValue(value string, allowed ...string) string {
+	for _, candidate := range allowed {
+		if value == candidate {
+			return value
+		}
+	}
+	return "other"
 }
 
 func (m *paymentMetrics) handler() http.Handler {

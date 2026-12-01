@@ -495,6 +495,13 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		writeDBError(w, err)
 		return
 	}
+	if requiresPayment && useHostedCheckout {
+		a.metrics.checkoutSession(string(checkout.PurposeSubscriptionTransition), "created")
+		a.traceHostedCheckout(r.Context(), "created", hostedCheckoutSessionRow{
+			id: hostedSession.id, accountID: accountID, paymentID: paymentID, transitionID: &transitionID,
+			purpose: string(checkout.PurposeSubscriptionTransition),
+		}, "", "", w.Header().Get("X-Request-ID"))
+	}
 
 	if requiresPayment {
 		var providerErr error

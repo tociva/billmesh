@@ -83,7 +83,9 @@ func (w *Worker) reconcileProviderPayments(ctx context.Context) error {
 			}
 			if w.metrics != nil {
 				w.metrics.paymentLifecycle("captured")
+				w.metrics.reconciliation(observation.Identity.Provider, "recovered")
 			}
+			w.traceHostedCheckoutByPayment(ctx, "reconciled", item.id, item.attemptID.String())
 		case checkout.OutcomeRefunded, checkout.OutcomePartiallyRefunded:
 			if err := w.recordReconciliationAttention(ctx, item, "refund_mismatch", observation.PaymentReference,
 				"provider reports a refund before Billmesh recorded capture fulfilment"); err != nil {
@@ -211,7 +213,7 @@ func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliation
 }
 
 func (w *Worker) finishReconciliation(ctx context.Context, item reconciliationCandidate, outcome, code, providerPaymentID string, next time.Time) error {
-	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		var nextValue any
 		if !next.IsZero() {
 			nextValue = next
@@ -225,6 +227,11 @@ func (w *Worker) finishReconciliation(ctx context.Context, item reconciliationCa
 			provider_payment_id=NULLIF($4,''),completed_at=now() WHERE id=$1`, item.attemptID, outcome, code, providerPaymentID)
 		return err
 	})
+	if err == nil && w.metrics != nil {
+		w.metrics.reconciliation(w.providerIdentity().Provider, outcome)
+		w.traceHostedCheckoutByPayment(ctx, "reconciled", item.id, item.attemptID.String())
+	}
+	return err
 }
 
 func (w *Worker) recordUnresolvedObservation(ctx context.Context, item reconciliationCandidate, observation checkout.ProviderObservation) error {
@@ -272,7 +279,7 @@ func (w *Worker) recordReconciliationAttention(ctx context.Context, item reconci
 	if w.metrics != nil {
 		w.metrics.paymentLifecycle("mismatched")
 	}
-	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE payments SET reconciliation_outcome='attention_required',
 			reconciliation_error_code=$2,reconciliation_provider_payment_id=NULLIF($3,''),reconciliation_next_attempt_at=NULL WHERE id=$1`,
 			item.id, issueType, providerPaymentID); err != nil {
@@ -289,6 +296,15 @@ func (w *Worker) recordReconciliationAttention(ctx context.Context, item reconci
 			Type: issueType, OrderID: item.orderID, PaymentRef: providerPaymentID, Summary: summary,
 		})
 	})
+	if err == nil && w.metrics != nil {
+		identity := w.providerIdentity()
+		w.metrics.reconciliation(identity.Provider, "attention_required")
+		if issueType == "late_capture" {
+			w.metrics.lateCapture(identity.Provider, "attention_required")
+		}
+		w.traceHostedCheckoutByPayment(ctx, "reconciled", item.id, item.attemptID.String())
+	}
+	return err
 }
 
 func reconciliationBackoff(attempt int, paymentID uuid.UUID) time.Duration {

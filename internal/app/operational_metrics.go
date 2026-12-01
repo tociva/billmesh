@@ -27,11 +27,59 @@ func (w *Worker) refreshOperationalMetricsIfDue(ctx context.Context) error {
 
 func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	identity := w.providerIdentity()
+	checkoutPurposes := []string{"subscription_transition", "credit_pack_purchase"}
+	checkoutStates := []string{"open", "launched", "abandoned", "processing", "completed", "failed", "cancelled", "expired"}
+	for _, purpose := range checkoutPurposes {
+		for _, state := range checkoutStates {
+			w.metrics.set("billmesh_checkout_sessions", metricLabels{"purpose": purpose, "state": state}, 0)
+		}
+		w.metrics.set("billmesh_checkout_processing_age_seconds", metricLabels{"purpose": purpose}, 0)
+	}
+	rows, err := w.pool.Query(ctx, `SELECT purpose,state,count(*) FROM checkout_sessions GROUP BY purpose,state`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var purpose, state string
+		var count int64
+		if err := rows.Scan(&purpose, &state, &count); err != nil {
+			rows.Close()
+			return err
+		}
+		w.metrics.set("billmesh_checkout_sessions", metricLabels{
+			"purpose": boundedCheckoutPurpose(purpose), "state": boundedMetricValue(state, checkoutStates...),
+		}, float64(count))
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	rows, err = w.pool.Query(ctx, `SELECT purpose,extract(epoch FROM now()-min(updated_at))
+		FROM checkout_sessions WHERE state='processing' GROUP BY purpose`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var purpose string
+		var age float64
+		if err := rows.Scan(&purpose, &age); err != nil {
+			rows.Close()
+			return err
+		}
+		w.metrics.set("billmesh_checkout_processing_age_seconds", metricLabels{"purpose": boundedCheckoutPurpose(purpose)}, age)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
 	paymentStates := []string{"created", "authorized", "captured", "failed", "refunded"}
 	for _, state := range paymentStates {
 		w.metrics.set("billmesh_razorpay_payment_records", metricLabels{"state": state}, 0)
 	}
-	rows, err := w.pool.Query(ctx, `SELECT status::text,count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
+	rows, err = w.pool.Query(ctx, `SELECT status::text,count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
 		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider')) GROUP BY status`,
 		identity.Provider, identity.Environment, identity.MerchantAccount)
 	if err != nil {

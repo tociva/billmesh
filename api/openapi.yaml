@@ -1362,13 +1362,26 @@ paths:
       summary: Correlate safe payment and provider references for support
       description: >-
         Requires exactly one lookup parameter. Returns the matching Billmesh
-        payment, related Razorpay events, and reconciliation issues, and records
-        every successful lookup in the audit log.
+        hosted checkout, payment, related provider events, and reconciliation
+        issues. Tenant-scoped admin credentials can only access their linked
+        billing account. Every successful lookup is recorded in the audit log.
       x-required-client-profile: admin
       parameters:
+        - name: checkout_session_id
+          in: query
+          schema: { $ref: "#/components/schemas/UUID" }
+        - name: subscription_transition_id
+          in: query
+          schema: { $ref: "#/components/schemas/UUID" }
+        - name: credit_pack_purchase_id
+          in: query
+          schema: { $ref: "#/components/schemas/UUID" }
         - name: payment_id
           in: query
           schema: { $ref: "#/components/schemas/UUID" }
+        - name: provider_object_id
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
         - name: provider_order_id
           in: query
           schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
@@ -1377,7 +1390,7 @@ paths:
           schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
         - name: event_id
           in: query
-          schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+          schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
         - name: request_id
           in: query
           schema: { type: string, minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9._:-]+$" }
@@ -2858,7 +2871,7 @@ components:
     PaymentSupportRecord:
       type: object
       additionalProperties: false
-      required: [id, account_id, purpose, status, amount_minor, currency, provider_environment, provider_order_id, provider_payment_id, request_id, created_at, updated_at]
+      required: [id, account_id, purpose, status, amount_minor, currency, provider, provider_environment, provider_object_id, provider_order_id, provider_payment_id, request_id, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         account_id: { $ref: "#/components/schemas/UUID" }
@@ -2866,10 +2879,32 @@ components:
         status: { type: string }
         amount_minor: { type: integer, format: int64 }
         currency: { type: string }
+        provider: { type: string }
         provider_environment: { type: string }
+        provider_object_id: { type: [string, "null"] }
         provider_order_id: { type: [string, "null"] }
         provider_payment_id: { type: [string, "null"] }
         request_id: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PaymentSupportCheckout:
+      type: object
+      additionalProperties: false
+      required: [id, account_id, payment_id, subscription_transition_id, credit_pack_purchase_id, purpose, application, environment, state, provider, provider_environment, adapter_contract_version, expires_at, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        account_id: { $ref: "#/components/schemas/UUID" }
+        payment_id: { $ref: "#/components/schemas/UUID" }
+        subscription_transition_id: { type: [string, "null"], format: uuid }
+        credit_pack_purchase_id: { type: [string, "null"], format: uuid }
+        purpose: { type: string, enum: [subscription_transition, credit_pack_purchase] }
+        application: { type: string }
+        environment: { type: string }
+        state: { type: string, enum: [open, launched, abandoned, processing, completed, failed, cancelled, expired] }
+        provider: { type: string }
+        provider_environment: { type: string }
+        adapter_contract_version: { type: integer, minimum: 1 }
+        expires_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     PaymentSupportProviderEvent:
@@ -2894,6 +2929,7 @@ components:
       additionalProperties: false
       required: [provider_events, reconciliation_issues]
       properties:
+        checkout: { $ref: "#/components/schemas/PaymentSupportCheckout" }
         payment: { $ref: "#/components/schemas/PaymentSupportRecord" }
         provider_events:
           type: array

@@ -148,15 +148,19 @@ func (a *API) hostedCheckoutSessionView(row hostedCheckoutSessionRow) (hostedChe
 func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 	token, ok := checkoutBearer(r)
 	if !ok {
+		a.metrics.checkoutTokenRejected("missing")
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
 	row, err := a.loadHostedCheckoutSession(r.Context(), token)
 	if err != nil {
 		status := http.StatusUnauthorized
+		reason := "invalid"
 		if errors.Is(err, checkout.ErrCheckoutTokenExpired) {
 			status = http.StatusGone
+			reason = "expired"
 		}
+		a.metrics.checkoutTokenRejected(reason)
 		writeCodedError(w, status, "checkout_token_invalid", "checkout token is invalid or expired")
 		return
 	}
@@ -174,11 +178,13 @@ func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 	token, ok := checkoutBearer(r)
 	if !ok {
+		a.metrics.checkoutTokenRejected("missing")
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
 	row, err := a.loadHostedCheckoutSession(r.Context(), token)
 	if err != nil {
+		a.metrics.checkoutTokenRejected(checkoutTokenFailureReason(err))
 		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")
 		return
 	}
@@ -186,13 +192,16 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeCodedError(w, http.StatusConflict, "checkout_not_launchable", "checkout is not launchable")
 		return
 	}
+	a.metrics.checkoutSession(row.purpose, "launch_attempt")
 	object, err := a.ensureHostedProviderObject(r.Context(), row.paymentID)
 	if err != nil {
+		a.metrics.checkoutSession(row.purpose, "failed")
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")
 		return
 	}
 	launch, err := a.hostedCheckout.provider.PrepareLaunch(r.Context(), checkout.LaunchRequest{SessionID: row.id, ObjectReference: object.ObjectReference})
 	if err != nil {
+		a.metrics.checkoutSession(row.purpose, "failed")
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")
 		return
 	}
@@ -201,6 +210,8 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeDBError(w, err)
 		return
 	}
+	a.metrics.checkoutSession(row.purpose, "launched")
+	a.traceHostedCheckout(r.Context(), "launched", row, "", "", w.Header().Get("X-Request-ID"))
 	response := map[string]any{
 		"adapter": a.hostedCheckout.provider.Identity().Provider,
 		"mode":    "sdk", "sdk_url": "https://checkout.razorpay.com/v1/checkout.js", "config": launch.Payload,
@@ -211,11 +222,13 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 	token, ok := checkoutBearer(r)
 	if !ok {
+		a.metrics.checkoutTokenRejected("missing")
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
 	row, err := a.loadHostedCheckoutSession(r.Context(), token)
 	if err != nil {
+		a.metrics.checkoutTokenRejected(checkoutTokenFailureReason(err))
 		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")
 		return
 	}
@@ -268,6 +281,8 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeCodedError(w, http.StatusConflict, "checkout_not_cancellable", "checkout is not cancellable")
 		return
 	}
+	a.metrics.checkoutSession(row.purpose, "cancelled")
+	a.traceHostedCheckout(r.Context(), "cancelled", row, "", "", w.Header().Get("X-Request-ID"))
 	row.state, row.failureCode = "cancelled", pointerTo("checkout_cancelled")
 	view, err := a.hostedCheckoutSessionView(row)
 	if err != nil {
@@ -279,3 +294,10 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 }
 
 func pointerTo(value string) *string { return &value }
+
+func checkoutTokenFailureReason(err error) string {
+	if errors.Is(err, checkout.ErrCheckoutTokenExpired) {
+		return "expired"
+	}
+	return "invalid"
+}
