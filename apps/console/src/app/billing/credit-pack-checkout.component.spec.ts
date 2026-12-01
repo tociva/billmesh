@@ -44,7 +44,7 @@ describe('CreditPackCheckoutComponent', () => {
     expect(element.querySelector('[aria-live="polite"]')).not.toBeNull();
     expect(button?.type).toBe('button');
     button?.click();
-    expect(flow.purchase).toHaveBeenCalledWith(pack, button);
+    expect(flow.purchase).toHaveBeenCalledWith(pack);
   });
 
   it('disables purchase while confirmation is pending', () => {

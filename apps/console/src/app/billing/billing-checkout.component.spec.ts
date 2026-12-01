@@ -36,7 +36,7 @@ describe('BillingCheckoutComponent', () => {
     expect(status?.textContent).toContain('Secure checkout is ready');
     expect(button?.type).toBe('button');
     button?.click();
-    expect(flow.pay).toHaveBeenCalledWith(button);
+    expect(flow.pay).toHaveBeenCalledOnce();
   });
 
   it('keeps paid state hidden while server processing is pending', () => {

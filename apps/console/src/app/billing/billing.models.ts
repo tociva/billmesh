@@ -1,4 +1,4 @@
-export type TransitionStatus =
+export type PaidResourceStatus =
   | 'requires_payment'
   | 'processing'
   | 'completed'
@@ -6,21 +6,14 @@ export type TransitionStatus =
   | 'expired'
   | 'cancelled';
 
-export interface CheckoutClientConfig {
-  public_key: string;
-  order_id: string;
-  amount_minor: number;
-  currency: string;
-}
+export type TransitionStatus = PaidResourceStatus;
 
 export interface Checkout {
-  provider: 'razorpay';
-  presentation: 'inline' | 'modal' | 'provider_hosted';
-  checkout_url: string | null;
-  client_config: CheckoutClientConfig | null;
-  expires_at: string | null;
-  success_url: string | null;
-  cancel_url: string | null;
+  presentation: 'redirect';
+  url: string;
+  expires_at: string;
+  success_url: string;
+  cancel_url: string;
 }
 
 export interface SubscriptionTransition {
@@ -44,19 +37,6 @@ export interface BillingSnapshot {
   } | null;
 }
 
-export interface RazorpayCheckoutResult {
-  razorpay_payment_id: string;
-  razorpay_order_id: string;
-  razorpay_signature: string;
-}
-
-export interface CheckoutConfirmationResult {
-  status: 'processing' | 'captured';
-  payment_id: string;
-  provider_payment_id: string;
-  snapshot_url: string;
-}
-
 export interface CreditPack {
   id: string;
   name: string;
@@ -66,14 +46,12 @@ export interface CreditPack {
   validity_days: number | null;
 }
 
-export interface PaymentOrder {
-  payment_id: string;
+export interface CreditPackPurchase {
+  id: string;
   credit_pack_id: string;
   credits: number;
-  checkout: Checkout;
-}
-
-export interface CheckoutSubject {
-  payment_id: string | null;
+  status: PaidResourceStatus;
+  failure_code: string | null;
+  revision: number;
   checkout: Checkout | null;
 }

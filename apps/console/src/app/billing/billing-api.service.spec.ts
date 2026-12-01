@@ -3,69 +3,56 @@ import { BillmeshApiClient } from '@billmesh/api-client';
 import { of } from 'rxjs';
 import { BillingApiService } from './billing-api.service';
 
-describe('BillingApiService credit-pack contract', () => {
-  it('loads credit packs from the authenticated catalogue route', async () => {
-    const packs = [
-      {
-        id: 'pack-1',
-        name: 'Starter credits',
-        credits: 500,
-        price_minor: 9900,
-        currency: 'INR',
-        validity_days: 30,
-      },
-    ];
-    const api = { get: vi.fn().mockReturnValue(of(packs)), post: vi.fn() };
-    TestBed.configureTestingModule({
-      providers: [
-        BillingApiService,
-        { provide: BillmeshApiClient, useValue: api },
-      ],
-    });
-
-    const result = await TestBed.inject(BillingApiService).listCreditPacks();
-
-    expect(result).toEqual(packs);
-    expect(api.get).toHaveBeenCalledWith('/credit-packs');
-  });
-
-  it('creates an order with the caller idempotency key and server-owned price', async () => {
-    const order = {
-      payment_id: 'payment-1',
+describe('BillingApiService hosted checkout contract', () => {
+  it('creates and polls a provider-neutral credit-pack purchase', async () => {
+    const purchase = {
+      id: 'purchase-1',
       credit_pack_id: 'pack-1',
       credits: 500,
+      status: 'requires_payment' as const,
+      failure_code: null,
+      revision: 1,
       checkout: {
-        provider: 'razorpay' as const,
-        presentation: 'modal' as const,
-        checkout_url: null,
-        client_config: {
-          public_key: 'rzp_test_public',
-          order_id: 'order-1',
-          amount_minor: 9900,
-          currency: 'INR',
-        },
-        expires_at: null,
-        success_url: null,
-        cancel_url: null,
+        presentation: 'redirect' as const,
+        url: 'https://checkout.billme.sh/session/opaque',
+        expires_at: '2026-12-01T12:30:00Z',
+        success_url: 'https://console.example/app?checkout_result=success',
+        cancel_url: 'https://console.example/app?checkout_result=cancel',
       },
     };
-    const api = { get: vi.fn(), post: vi.fn().mockReturnValue(of(order)) };
+    const api = {
+      get: vi.fn().mockReturnValue(of(purchase)),
+      post: vi.fn().mockReturnValue(of(purchase)),
+    };
     TestBed.configureTestingModule({
       providers: [
         BillingApiService,
         { provide: BillmeshApiClient, useValue: api },
       ],
     });
+    const service = TestBed.inject(BillingApiService);
 
-    const result = await TestBed.inject(
-      BillingApiService,
-    ).createCreditPackOrder('pack-1', 'checkout-attempt-1');
-
-    expect(result).toEqual(order);
+    await expect(
+      service.createCreditPackPurchase(
+        'pack-1',
+        'attempt-1',
+        'https://console.example/app?checkout_result=success',
+        'https://console.example/app?checkout_result=cancel',
+      ),
+    ).resolves.toEqual(purchase);
     expect(api.post).toHaveBeenCalledWith(
-      '/payments/orders',
-      { credit_pack_id: 'pack-1' },
-      { headers: { 'Idempotency-Key': 'checkout-attempt-1' } },
+      '/credit-pack-purchases',
+      {
+        credit_pack_id: 'pack-1',
+        success_url: 'https://console.example/app?checkout_result=success',
+        cancel_url: 'https://console.example/app?checkout_result=cancel',
+      },
+      { headers: { 'Idempotency-Key': 'attempt-1' } },
     );
+
+    await expect(service.getCreditPackPurchase('purchase-1')).resolves.toEqual(
+      purchase,
+    );
+    expect(api.get).toHaveBeenCalledWith('/credit-pack-purchases/purchase-1');
   });
 });

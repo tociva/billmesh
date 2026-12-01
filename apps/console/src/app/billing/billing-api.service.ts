@@ -3,10 +3,8 @@ import { BillmeshApiClient } from '@billmesh/api-client';
 import { firstValueFrom } from 'rxjs';
 import type {
   BillingSnapshot,
-  CheckoutConfirmationResult,
   CreditPack,
-  PaymentOrder,
-  RazorpayCheckoutResult,
+  CreditPackPurchase,
   SubscriptionTransition,
 } from './billing.models';
 
@@ -22,15 +20,32 @@ export class BillingApiService {
     return firstValueFrom(this.api.get<readonly CreditPack[]>('/credit-packs'));
   }
 
-  createCreditPackOrder(
+  createCreditPackPurchase(
     creditPackId: string,
     idempotencyKey: string,
-  ): Promise<PaymentOrder> {
+    successUrl: string,
+    cancelUrl: string,
+  ): Promise<CreditPackPurchase> {
     return firstValueFrom(
-      this.api.post<PaymentOrder, { credit_pack_id: string }>(
-        '/payments/orders',
-        { credit_pack_id: creditPackId },
+      this.api.post<
+        CreditPackPurchase,
+        { credit_pack_id: string; success_url: string; cancel_url: string }
+      >(
+        '/credit-pack-purchases',
+        {
+          credit_pack_id: creditPackId,
+          success_url: successUrl,
+          cancel_url: cancelUrl,
+        },
         { headers: { 'Idempotency-Key': idempotencyKey } },
+      ),
+    );
+  }
+
+  getCreditPackPurchase(id: string): Promise<CreditPackPurchase> {
+    return firstValueFrom(
+      this.api.get<CreditPackPurchase>(
+        `/credit-pack-purchases/${encodeURIComponent(id)}`,
       ),
     );
   }
@@ -39,18 +54,6 @@ export class BillingApiService {
     return firstValueFrom(
       this.api.get<SubscriptionTransition>(
         `/subscription-transitions/${encodeURIComponent(id)}`,
-      ),
-    );
-  }
-
-  confirmCheckout(
-    paymentId: string,
-    result: RazorpayCheckoutResult,
-  ): Promise<CheckoutConfirmationResult> {
-    return firstValueFrom(
-      this.api.post<CheckoutConfirmationResult, RazorpayCheckoutResult>(
-        `/payments/${encodeURIComponent(paymentId)}/confirm`,
-        result,
       ),
     );
   }

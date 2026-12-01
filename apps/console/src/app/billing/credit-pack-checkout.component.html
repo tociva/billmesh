@@ -31,24 +31,17 @@
                 | currency: pack.currency : 'symbol' : '1.2-2'
             }}
           </strong>
-          <button
-            #purchaseButton
-            type="button"
-            [disabled]="busy()"
-            (click)="purchase(pack, purchaseButton)"
-          >
+          <button type="button" [disabled]="busy()" (click)="purchase(pack)">
             Buy securely
           </button>
           @if (
             flow.selectedPackId() === pack.id &&
-            (flow.state() === 'failed' || flow.state() === 'cancelled')
+            (flow.state() === 'failed' ||
+              flow.state() === 'cancelled' ||
+              flow.state() === 'expired' ||
+              flow.state() === 'offline')
           ) {
-            <button
-              #retryButton
-              class="secondary"
-              type="button"
-              (click)="retry(pack, retryButton)"
-            >
+            <button class="secondary" type="button" (click)="retry(pack)">
               Retry checkout
             </button>
           }
@@ -58,6 +51,6 @@
   </ul>
 
   <p class="safety-note">
-    Credits are granted only after Billmesh verifies a captured payment.
+    Credits are granted only after Billmesh confirms the payment.
   </p>
 </section>

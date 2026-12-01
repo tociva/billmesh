@@ -3,10 +3,10 @@ import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { BillingApiService } from './billing-api.service';
 import type {
   CreditPack,
-  PaymentOrder,
-  RazorpayCheckoutResult,
+  CreditPackPurchase,
+  PaidResourceStatus,
 } from './billing.models';
-import { RazorpayCheckoutService } from './razorpay-checkout.service';
+import { HostedCheckoutNavigationService } from './hosted-checkout-navigation.service';
 
 export type CreditPackCheckoutState =
   | 'loading'
@@ -15,18 +15,19 @@ export type CreditPackCheckoutState =
   | 'processing'
   | 'completed'
   | 'failed'
-  | 'cancelled';
+  | 'expired'
+  | 'cancelled'
+  | 'offline';
 
 export const CREDIT_PACK_IDEMPOTENCY_KEY = new InjectionToken<() => string>(
   'CREDIT_PACK_IDEMPOTENCY_KEY',
   { factory: () => () => globalThis.crypto.randomUUID() },
 );
 
-export const CREDIT_PACK_CONFIRMATION_DELAYS = new InjectionToken<
-  readonly number[]
->('CREDIT_PACK_CONFIRMATION_DELAYS', {
-  factory: () => [500, 1000, 2000, 4000],
-});
+export const CREDIT_PACK_POLL_DELAYS = new InjectionToken<readonly number[]>(
+  'CREDIT_PACK_POLL_DELAYS',
+  { factory: () => [1000, 2000, 3000, 5000, 8000, 13000] },
+);
 
 export const CREDIT_PACK_SLEEP = new InjectionToken<
   (milliseconds: number) => Promise<void>
@@ -38,26 +39,41 @@ export const CREDIT_PACK_SLEEP = new InjectionToken<
 @Injectable({ providedIn: 'root' })
 export class CreditPackCheckoutFlowService {
   private readonly api = inject(BillingApiService);
-  private readonly checkout = inject(RazorpayCheckoutService);
+  private readonly navigation = inject(HostedCheckoutNavigationService);
   private readonly document = inject(DOCUMENT);
   private readonly createIdempotencyKey = inject(CREDIT_PACK_IDEMPOTENCY_KEY);
-  private readonly confirmationDelays = inject(CREDIT_PACK_CONFIRMATION_DELAYS);
+  private readonly pollDelays = inject(CREDIT_PACK_POLL_DELAYS);
   private readonly sleep = inject(CREDIT_PACK_SLEEP);
-  private readonly orders = new Map<string, PaymentOrder>();
   private readonly idempotencyKeys = new Map<string, string>();
-  private handlingResult = false;
-  private focusTarget: HTMLElement | null = null;
+  private activeContext: string | null = null;
 
   readonly state = signal<CreditPackCheckoutState>('loading');
   readonly message = signal('Loading available credit packs…');
   readonly packs = signal<readonly CreditPack[]>([]);
   readonly selectedPackId = signal<string | null>(null);
+  readonly purchaseResource = signal<CreditPackPurchase | null>(null);
 
   async initialize(): Promise<void> {
+    this.syncContext();
     this.state.set('loading');
     this.message.set('Loading available credit packs…');
     try {
       this.packs.set(await this.api.listCreditPacks());
+      const pending = this.navigation.pending('credit_pack_purchase');
+      if (pending) {
+        const purchase = await this.api.getCreditPackPurchase(
+          pending.resourceId,
+        );
+        this.purchaseResource.set(purchase);
+        this.selectedPackId.set(purchase.credit_pack_id);
+        if (this.applyTerminalState(purchase)) return;
+        this.state.set('processing');
+        this.message.set(
+          'Waiting for Billmesh to confirm your credit purchase…',
+        );
+        await this.pollPurchase(purchase.id);
+        return;
+      }
       this.state.set('ready');
       this.message.set(
         this.packs().length > 0
@@ -69,123 +85,112 @@ export class CreditPackCheckoutFlowService {
     }
   }
 
-  async purchase(pack: CreditPack, trigger?: HTMLElement): Promise<void> {
-    if (['loading', 'opening', 'processing'].includes(this.state())) {
-      return;
-    }
-    this.focusTarget = trigger ?? null;
+  async purchase(pack: CreditPack): Promise<void> {
+    this.syncContext();
+    if (['loading', 'opening', 'processing'].includes(this.state())) return;
     this.selectedPackId.set(pack.id);
-    this.handlingResult = false;
     this.state.set('opening');
-    this.message.set('Opening secure Razorpay Checkout…');
+    this.message.set('Creating secure Billmesh checkout…');
     try {
-      const order = await this.orderFor(pack.id);
-      await this.checkout.open(order, {
-        success: (result) => void this.handleSuccess(order, result),
-        dismiss: () => this.handleDismiss(),
-        failure: (message) => this.handleFailure(message),
-      });
-    } catch (error) {
-      this.setError(error);
-      this.restoreFocus();
-    }
-  }
-
-  async retry(pack: CreditPack, trigger?: HTMLElement): Promise<void> {
-    await this.purchase(pack, trigger);
-  }
-
-  private async orderFor(creditPackId: string): Promise<PaymentOrder> {
-    const existing = this.orders.get(creditPackId);
-    if (existing) {
-      return existing;
-    }
-    const key =
-      this.idempotencyKeys.get(creditPackId) ?? this.createIdempotencyKey();
-    this.idempotencyKeys.set(creditPackId, key);
-    const order = await this.api.createCreditPackOrder(creditPackId, key);
-    this.orders.set(creditPackId, order);
-    return order;
-  }
-
-  private async handleSuccess(
-    order: PaymentOrder,
-    result: RazorpayCheckoutResult,
-  ): Promise<void> {
-    if (this.handlingResult) {
-      return;
-    }
-    this.handlingResult = true;
-    this.state.set('processing');
-    this.message.set('Payment received. Waiting for server confirmation…');
-    try {
-      if (await this.confirmUntilCaptured(order.payment_id, result)) {
-        this.orders.delete(order.credit_pack_id);
-        this.idempotencyKeys.delete(order.credit_pack_id);
-        this.state.set('completed');
-        this.message.set('Payment confirmed. Your credits are available.');
-      } else {
-        this.state.set('processing');
-        this.message.set(
-          'Payment is processing. Credits remain unchanged until capture is confirmed.',
-        );
+      const key =
+        this.idempotencyKeys.get(pack.id) ?? this.createIdempotencyKey();
+      this.idempotencyKeys.set(pack.id, key);
+      const urls = this.navigation.returnUrls('credit_pack_purchase');
+      const purchase = await this.api.createCreditPackPurchase(
+        pack.id,
+        key,
+        urls.successUrl,
+        urls.cancelUrl,
+      );
+      this.purchaseResource.set(purchase);
+      if (purchase.status !== 'requires_payment' || !purchase.checkout) {
+        if (!this.applyTerminalState(purchase)) {
+          this.state.set('processing');
+          this.message.set('Your payment is processing. Checking its status…');
+          await this.pollPurchase(purchase.id);
+        }
+        return;
       }
+      this.message.set('Redirecting to secure Billmesh checkout…');
+      this.navigation.open(
+        'credit_pack_purchase',
+        purchase.id,
+        purchase.checkout,
+      );
     } catch (error) {
       this.setError(error);
-      this.restoreFocus();
     }
   }
 
-  private handleDismiss(): void {
-    if (this.handlingResult) {
-      return;
-    }
-    this.handlingResult = true;
-    this.state.set('cancelled');
-    this.message.set('Checkout was closed. No credits have been granted.');
-    this.restoreFocus();
+  async retry(pack: CreditPack): Promise<void> {
+    await this.purchase(pack);
   }
 
-  private handleFailure(message: string): void {
-    if (this.handlingResult) {
-      return;
-    }
-    this.handlingResult = true;
-    this.state.set('failed');
-    this.message.set(`${message} No credits have been granted.`);
-    this.restoreFocus();
-  }
-
-  private async confirmUntilCaptured(
-    paymentId: string,
-    result: RazorpayCheckoutResult,
-  ): Promise<boolean> {
-    const first = await this.api.confirmCheckout(paymentId, result);
-    if (first.status === 'captured') {
-      return true;
-    }
-    for (const delay of this.confirmationDelays) {
+  private async pollPurchase(id: string): Promise<void> {
+    for (const delay of this.pollDelays) {
+      const purchase = await this.api.getCreditPackPurchase(id);
+      this.purchaseResource.set(purchase);
+      if (this.applyTerminalState(purchase)) return;
+      this.state.set('processing');
       await this.sleep(delay);
-      const confirmation = await this.api.confirmCheckout(paymentId, result);
-      if (confirmation.status === 'captured') {
-        return true;
-      }
     }
-    return false;
+    this.state.set('processing');
+    this.message.set(
+      'Confirmation is taking longer than expected. Credits remain unchanged until Billmesh confirms the purchase.',
+    );
+  }
+
+  private applyTerminalState(purchase: CreditPackPurchase): boolean {
+    const status = purchase.status;
+    if (
+      status !== 'completed' &&
+      status !== 'failed' &&
+      status !== 'cancelled' &&
+      status !== 'expired'
+    ) {
+      return false;
+    }
+    const messages: Record<
+      Extract<
+        PaidResourceStatus,
+        'completed' | 'failed' | 'cancelled' | 'expired'
+      >,
+      string
+    > = {
+      completed: 'Payment confirmed. Your credits are available.',
+      failed: 'The payment failed. No credits were granted.',
+      cancelled: 'Checkout was cancelled. No credits were granted.',
+      expired: 'This checkout expired. No credits were granted.',
+    };
+    const message = messages[status];
+    this.navigation.clear('credit_pack_purchase', purchase.id);
+    this.idempotencyKeys.delete(purchase.credit_pack_id);
+    this.state.set(status);
+    this.message.set(message);
+    return true;
+  }
+
+  private syncContext(): void {
+    const context = this.navigation.contextKey();
+    if (this.activeContext !== null && context !== this.activeContext) {
+      this.idempotencyKeys.clear();
+      this.packs.set([]);
+      this.selectedPackId.set(null);
+      this.purchaseResource.set(null);
+      this.state.set('loading');
+    }
+    this.activeContext = context;
   }
 
   private setError(error: unknown): void {
-    this.state.set('failed');
+    const offline = this.document.defaultView?.navigator.onLine === false;
+    this.state.set(offline ? 'offline' : 'failed');
     this.message.set(
-      this.document.defaultView?.navigator.onLine === false
+      offline
         ? 'You appear to be offline. Reconnect, then retry.'
         : error instanceof Error
           ? error.message
           : 'Credit-pack checkout could not be completed.',
     );
-  }
-
-  private restoreFocus(): void {
-    this.focusTarget?.focus();
   }
 }

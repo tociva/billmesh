@@ -4,11 +4,6 @@
     <h2 id="checkout-title">Subscription checkout</h2>
     @if (flow.transition(); as transition) {
       <p class="plan-name">{{ transition.plan_name }}</p>
-      @if (transition.checkout?.client_config) {
-        <p class="amount">
-          {{ amount() / 100 | currency: currency() : 'symbol' : '1.2-2' }}
-        </p>
-      }
     }
   </div>
 
@@ -26,9 +21,7 @@
 
   <div class="actions">
     @if (canPay()) {
-      <button #payButton type="button" (click)="pay(payButton)">
-        Pay securely with Razorpay
-      </button>
+      <button type="button" (click)="pay()">Continue to secure checkout</button>
     }
     @if (canRetry()) {
       <button type="button" (click)="retry()">Retry status check</button>
@@ -36,6 +29,6 @@
   </div>
 
   <p class="safety-note">
-    Paid access is enabled only after Billmesh verifies the captured payment.
+    Paid access is enabled only after Billmesh confirms the payment.
   </p>
 </section>

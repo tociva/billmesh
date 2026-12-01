@@ -20,11 +20,11 @@ export class CreditPackCheckoutComponent implements OnInit {
     void this.flow.initialize();
   }
 
-  protected purchase(pack: CreditPack, button: HTMLButtonElement): void {
-    void this.flow.purchase(pack, button);
+  protected purchase(pack: CreditPack): void {
+    void this.flow.purchase(pack);
   }
 
-  protected retry(pack: CreditPack, button: HTMLButtonElement): void {
-    void this.flow.retry(pack, button);
+  protected retry(pack: CreditPack): void {
+    void this.flow.retry(pack);
   }
 }
