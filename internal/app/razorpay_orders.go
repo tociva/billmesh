@@ -1,23 +1,18 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/tociva/billmesh/internal/checkout"
+	razorpayprovider "github.com/tociva/billmesh/internal/providers/razorpay"
 )
 
 var (
@@ -27,18 +22,12 @@ var (
 )
 
 const (
-	razorpayCreateAttempts = 3
-	razorpayRecoveryPages  = 5
-	razorpayRecoveryCount  = 100
+	razorpayRecoveryPages = 5
+	razorpayRecoveryCount = 100
 )
 
-type razorpayOrderRequest struct {
-	Amount   int64             `json:"amount"`
-	Currency string            `json:"currency"`
-	Receipt  string            `json:"receipt"`
-	Notes    map[string]string `json:"notes"`
-}
-
+// Provider wire snapshots remain only for inventory reconciliation. Order
+// creation and deterministic recovery are owned by the Razorpay adapter.
 type razorpayOrder struct {
 	ID         string            `json:"id"`
 	Entity     string            `json:"entity"`
@@ -64,36 +53,18 @@ type razorpayOrderExpectation struct {
 	CreatedAt    time.Time
 }
 
-func (expected razorpayOrderExpectation) notes() map[string]string {
+func (e razorpayOrderExpectation) notes() map[string]string {
 	return map[string]string{
-		"billmesh_payment_id":    expected.PaymentID.String(),
-		"billmesh_account_id":    expected.AccountID.String(),
-		"billmesh_environment":   expected.Environment,
-		"billmesh_operation_ref": expected.OperationRef,
+		"billmesh_payment_id": e.PaymentID.String(), "billmesh_account_id": e.AccountID.String(),
+		"billmesh_environment": e.Environment, "billmesh_operation_ref": e.OperationRef,
 	}
 }
 
-type razorpayHTTPError struct {
-	Status int
-}
+type razorpayHTTPError struct{ Status int }
 
-func (failure *razorpayHTTPError) Error() string {
-	return fmt.Sprintf("provider order status %d", failure.Status)
-}
-
-func razorpayOrderAmount(amountMinor int64, currency string) (int64, string, error) {
-	if amountMinor <= 0 {
-		return 0, "", errors.New("Razorpay order amount must be positive")
-	}
-	if currency != "INR" {
-		return 0, "", errors.New("Razorpay phase-one checkout supports INR only")
-	}
-	return amountMinor, currency, nil
-}
-
+func (e *razorpayHTTPError) Error() string { return fmt.Sprintf("provider order status %d", e.Status) }
 func razorpayReceipt(environment, operationRef string) string {
-	digest := sha256.Sum256([]byte(environment + "\x00" + operationRef))
-	return "bm_" + hex.EncodeToString(digest[:16])
+	return razorpayprovider.Receipt(environment, operationRef)
 }
 
 func (a *API) ensureStoredRazorpayOrder(ctx context.Context, paymentID uuid.UUID) (razorpayOrder, error) {
@@ -107,43 +78,69 @@ func (a *API) ensureStoredRazorpayOrder(ctx context.Context, paymentID uuid.UUID
 		return razorpayOrder{}, err
 	}
 	defer func() {
-		unlockContext, cancel := context.WithTimeout(context.Background(), time.Second)
+		unlock, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		_, _ = conn.Exec(unlockContext, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, lockKey)
+		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, lockKey)
 	}()
 
 	var expected razorpayOrderExpectation
-	var existingOrderID *string
-	var failureReason string
-	if err := conn.QueryRow(ctx, `SELECT id,account_id,amount_minor,currency,operation_ref,provider_receipt,provider_environment,
-		created_at,provider_order_id,COALESCE(failure_reason,'') FROM payments WHERE id=$1 AND provider='razorpay'`, paymentID).
-		Scan(&expected.PaymentID, &expected.AccountID, &expected.Amount, &expected.Currency, &expected.OperationRef, &expected.Receipt,
-			&expected.Environment, &expected.CreatedAt, &existingOrderID, &failureReason); err != nil {
+	var productID, subjectID uuid.UUID
+	var purpose string
+	var existing *string
+	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.provider_receipt,p.provider_environment,
+		p.created_at,p.provider_order_id,p.purpose,COALESCE(cp.product_id,st.product_id),COALESCE(p.transition_id,p.credit_pack_id)
+		FROM payments p LEFT JOIN credit_packs cp ON cp.id=p.credit_pack_id LEFT JOIN subscription_transitions st ON st.id=p.transition_id
+		WHERE p.id=$1 AND p.provider='razorpay'`, paymentID).Scan(&expected.PaymentID, &expected.AccountID, &expected.Amount, &expected.Currency,
+		&expected.OperationRef, &expected.Receipt, &expected.Environment, &expected.CreatedAt, &existing, &purpose, &productID, &subjectID)
+	if err != nil {
 		return razorpayOrder{}, err
 	}
-	if existingOrderID != nil && *existingOrderID != "" {
-		return razorpayOrder{ID: *existingOrderID}, nil
+	if existing != nil && *existing != "" {
+		return razorpayOrder{ID: *existing}, nil
 	}
-	if failureReason == "provider_response_invalid" {
-		order, recoverErr := a.recoverRazorpayOrder(ctx, expected)
-		if recoverErr != nil {
-			return razorpayOrder{}, errInvalidProviderOrder
-		}
-		return a.attachRazorpayOrder(ctx, conn, expected, order)
+	if a.provider == nil {
+		return razorpayOrder{}, errProviderOrderUnavailable
 	}
-
-	order, err := a.createOrRecoverRazorpayOrder(ctx, expected)
+	started := time.Now()
+	if a.metrics != nil {
+		a.metrics.orderCreate("attempt", 0)
+	}
+	created, err := a.provider.CreateOrRecoverAt(ctx, checkout.ProviderObjectRequest{
+		SessionID: paymentID, PaymentID: paymentID, AccountID: expected.AccountID, ProductID: productID, SubjectID: subjectID,
+		Purpose: checkout.Purpose(purpose), Money: checkout.Money{AmountMinor: expected.Amount, Currency: expected.Currency}, OperationReference: expected.OperationRef,
+	}, expected.CreatedAt)
 	if err != nil {
-		reason := "provider_unavailable"
-		if errors.Is(err, errInvalidProviderOrder) {
-			reason = "provider_response_invalid"
-		} else if errors.Is(err, errProviderOrderRejected) {
-			reason = "provider_rejected_order"
+		mapped := mapProviderOrderError(err)
+		reason, outcome := "provider_unavailable", "ambiguous"
+		if errors.Is(mapped, errInvalidProviderOrder) {
+			reason, outcome = "provider_response_invalid", "failure"
+		}
+		if errors.Is(mapped, errProviderOrderRejected) {
+			reason, outcome = "provider_rejected_order", "failure"
+		}
+		if a.metrics != nil {
+			a.metrics.orderCreate(outcome, time.Since(started))
 		}
 		_, _ = conn.Exec(ctx, `UPDATE payments SET failure_reason=$2,updated_at=now() WHERE id=$1`, paymentID, reason)
-		return razorpayOrder{}, err
+		return razorpayOrder{}, mapped
 	}
-	return a.attachRazorpayOrder(ctx, conn, expected, order)
+	if a.metrics != nil {
+		a.metrics.orderCreate("success", time.Since(started))
+	}
+	return a.attachRazorpayOrder(ctx, conn, expected, razorpayOrder{ID: created.ObjectReference})
+}
+
+func mapProviderOrderError(err error) error {
+	var failure *checkout.AdapterError
+	if !errors.As(err, &failure) {
+		return fmt.Errorf("%w: %v", errProviderOrderUnavailable, err)
+	}
+	switch failure.Code() {
+	case checkout.ProviderFailureMalformedResponse, checkout.ProviderFailureConflict, checkout.ProviderFailureAuthentication, checkout.ProviderFailureUnsupportedCurrency:
+		return fmt.Errorf("%w: %s", errInvalidProviderOrder, failure.Code())
+	default:
+		return fmt.Errorf("%w: %s", errProviderOrderUnavailable, failure.Code())
+	}
 }
 
 func (a *API) ensureTransitionRazorpayOrder(ctx context.Context, transitionID uuid.UUID) error {
@@ -163,8 +160,7 @@ func (a *API) ensureTransitionRazorpayOrder(ctx context.Context, transitionID uu
 }
 
 func (a *API) attachRazorpayOrder(ctx context.Context, conn *pgxpool.Conn, expected razorpayOrderExpectation, order razorpayOrder) (razorpayOrder, error) {
-	tag, err := conn.Exec(ctx, `UPDATE payments SET provider_order_id=$2,failure_reason=NULL,updated_at=now()
-		WHERE id=$1 AND provider_order_id IS NULL`, expected.PaymentID, order.ID)
+	tag, err := conn.Exec(ctx, `UPDATE payments SET provider_order_id=$2,provider_object_id=$2,failure_reason=NULL,updated_at=now() WHERE id=$1 AND provider_order_id IS NULL`, expected.PaymentID, order.ID)
 	if err != nil {
 		return razorpayOrder{}, err
 	}
@@ -180,170 +176,6 @@ func (a *API) attachRazorpayOrder(ctx context.Context, conn *pgxpool.Conn, expec
 	return order, nil
 }
 
-func (a *API) createOrRecoverRazorpayOrder(ctx context.Context, expected razorpayOrderExpectation) (razorpayOrder, error) {
-	var lastErr error
-	for attempt := 0; attempt < razorpayCreateAttempts; attempt++ {
-		order, err := a.createRazorpayOrderOnce(ctx, expected)
-		if err == nil {
-			return order, nil
-		}
-		lastErr = err
-		if errors.Is(err, errInvalidProviderOrder) {
-			return razorpayOrder{}, err
-		}
-		var responseErr *razorpayHTTPError
-		if errors.As(err, &responseErr) && responseErr.Status != http.StatusConflict && responseErr.Status != http.StatusTooManyRequests && responseErr.Status < 500 {
-			if recovered, recoverErr := a.recoverRazorpayOrder(ctx, expected); recoverErr == nil {
-				return recovered, nil
-			}
-			return razorpayOrder{}, fmt.Errorf("%w: status %d", errProviderOrderRejected, responseErr.Status)
-		}
-		if recovered, recoverErr := a.recoverRazorpayOrder(ctx, expected); recoverErr == nil {
-			return recovered, nil
-		}
-		if attempt+1 < razorpayCreateAttempts {
-			delay := time.Duration(50*(1<<attempt)) * time.Millisecond
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return razorpayOrder{}, fmt.Errorf("%w: %v", errProviderOrderUnavailable, ctx.Err())
-			case <-timer.C:
-			}
-		}
-	}
-	return razorpayOrder{}, fmt.Errorf("%w: %v", errProviderOrderUnavailable, lastErr)
-}
-
-func (a *API) createRazorpayOrderOnce(ctx context.Context, expected razorpayOrderExpectation) (razorpayOrder, error) {
-	if a.provider == nil || !a.paymentProviderConfigured() {
-		return razorpayOrder{}, errProviderOrderUnavailable
-	}
-	amount, currency, err := razorpayOrderAmount(expected.Amount, expected.Currency)
-	if err != nil {
-		return razorpayOrder{}, err
-	}
-	payload, err := json.Marshal(razorpayOrderRequest{Amount: amount, Currency: currency, Receipt: expected.Receipt, Notes: expected.notes()})
-	if err != nil {
-		return razorpayOrder{}, err
-	}
-	started := time.Now()
-	if a.metrics != nil {
-		a.metrics.orderCreate("attempt", 0)
-	}
-	response, err := a.provider.Do(ctx, "create_order", http.MethodPost, "/v1/orders", bytes.NewReader(payload))
-	if err != nil {
-		if a.metrics != nil {
-			a.metrics.orderCreate("ambiguous", time.Since(started))
-		}
-		return razorpayOrder{}, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 32<<10))
-		if a.metrics != nil {
-			a.metrics.orderCreate("failure", time.Since(started))
-		}
-		return razorpayOrder{}, &razorpayHTTPError{Status: response.StatusCode}
-	}
-	order, err := decodeRazorpayOrder(response.Body)
-	if err != nil {
-		if a.metrics != nil {
-			a.metrics.orderCreate("ambiguous", time.Since(started))
-		}
-		return razorpayOrder{}, fmt.Errorf("%w: %v", errInvalidProviderOrder, err)
-	}
-	if err := validateRazorpayOrder(order, expected); err != nil {
-		if a.metrics != nil {
-			a.metrics.orderCreate("ambiguous", time.Since(started))
-		}
-		return razorpayOrder{}, fmt.Errorf("%w: %v", errInvalidProviderOrder, err)
-	}
-	if a.metrics != nil {
-		a.metrics.orderCreate("success", time.Since(started))
-	}
-	return order, nil
-}
-
-func (a *API) recoverRazorpayOrder(ctx context.Context, expected razorpayOrderExpectation) (razorpayOrder, error) {
-	from := expected.CreatedAt.Add(-time.Minute).Unix()
-	to := time.Now().UTC().Add(time.Minute).Unix()
-	var match *razorpayOrder
-	for page := 0; page < razorpayRecoveryPages; page++ {
-		query := url.Values{
-			"from":  []string{strconv.FormatInt(from, 10)},
-			"to":    []string{strconv.FormatInt(to, 10)},
-			"count": []string{strconv.Itoa(razorpayRecoveryCount)},
-			"skip":  []string{strconv.Itoa(page * razorpayRecoveryCount)},
-		}
-		response, err := a.provider.Do(ctx, "recover_order", http.MethodGet, "/v1/orders?"+query.Encode(), nil)
-		if err != nil {
-			return razorpayOrder{}, err
-		}
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
-			response.Body.Close()
-			return razorpayOrder{}, &razorpayHTTPError{Status: response.StatusCode}
-		}
-		var collection struct {
-			Entity string          `json:"entity"`
-			Count  int             `json:"count"`
-			Items  []razorpayOrder `json:"items"`
-		}
-		decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&collection)
-		response.Body.Close()
-		if decodeErr != nil || collection.Entity != "collection" || collection.Count != len(collection.Items) {
-			return razorpayOrder{}, errInvalidProviderOrder
-		}
-		for index := range collection.Items {
-			candidate := collection.Items[index]
-			if candidate.Receipt != expected.Receipt {
-				continue
-			}
-			if err := validateRazorpayOrder(candidate, expected); err != nil {
-				return razorpayOrder{}, fmt.Errorf("%w: recovered order: %v", errInvalidProviderOrder, err)
-			}
-			if match != nil && match.ID != candidate.ID {
-				return razorpayOrder{}, errors.New("multiple provider orders matched one Billmesh receipt")
-			}
-			copy := candidate
-			match = &copy
-		}
-		if len(collection.Items) < razorpayRecoveryCount {
-			break
-		}
-	}
-	if match == nil {
-		return razorpayOrder{}, errors.New("provider order was not found during recovery")
-	}
-	return *match, nil
-}
-
-func decodeRazorpayOrder(reader io.Reader) (razorpayOrder, error) {
-	var order razorpayOrder
-	decoder := json.NewDecoder(io.LimitReader(reader, 1<<20))
-	if err := decoder.Decode(&order); err != nil {
-		return razorpayOrder{}, err
-	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
-		return razorpayOrder{}, errors.New("provider response contains trailing JSON")
-	}
-	return order, nil
-}
-
-func validateRazorpayOrder(order razorpayOrder, expected razorpayOrderExpectation) error {
-	if !strings.HasPrefix(order.ID, "order_") || order.Entity != "order" || order.Amount != expected.Amount || order.AmountPaid != 0 ||
-		order.AmountDue != expected.Amount || order.Currency != expected.Currency || order.Receipt != expected.Receipt || order.Status != "created" ||
-		order.Attempts != 0 || order.CreatedAt <= 0 {
-		return errors.New("provider order fields do not match the Billmesh operation")
-	}
-	for key, value := range expected.notes() {
-		if order.Notes[key] != value {
-			return fmt.Errorf("provider order note %s does not match", key)
-		}
-	}
-	return nil
-}
-
 func writeProviderOrderError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errInvalidProviderOrder) || errors.Is(err, errProviderOrderRejected) {
 		writeCodedError(w, http.StatusBadGateway, "invalid_provider_response", "payment provider returned an invalid order")
@@ -351,7 +183,6 @@ func writeProviderOrderError(w http.ResponseWriter, err error) {
 	}
 	writeCodedError(w, http.StatusServiceUnavailable, "payment_provider_unavailable", "payment provider unavailable")
 }
-
 func isProviderOrderError(err error) bool {
 	return errors.Is(err, errInvalidProviderOrder) || errors.Is(err, errProviderOrderRejected) || errors.Is(err, errProviderOrderUnavailable)
 }

@@ -191,6 +191,10 @@ func Receipt(environment, operationReference string) string {
 }
 
 func (a *Adapter) CreateOrRecover(ctx context.Context, request checkout.ProviderObjectRequest) (checkout.ProviderObject, error) {
+	return a.CreateOrRecoverAt(ctx, request, a.now())
+}
+
+func (a *Adapter) CreateOrRecoverAt(ctx context.Context, request checkout.ProviderObjectRequest, createdAt time.Time) (checkout.ProviderObject, error) {
 	if err := request.Validate(); err != nil {
 		return checkout.ProviderObject{}, checkout.NewAdapterError("create", checkout.ProviderFailureConflict, false, err)
 	}
@@ -200,7 +204,10 @@ func (a *Adapter) CreateOrRecover(ctx context.Context, request checkout.Provider
 	if request.Money.Currency != "INR" {
 		return checkout.ProviderObject{}, checkout.NewAdapterError("create", checkout.ProviderFailureUnsupportedCurrency, false, nil)
 	}
-	expected := orderExpectation{request: request, receipt: Receipt(a.config.Environment, request.OperationReference), createdAt: a.now()}
+	if createdAt.IsZero() {
+		createdAt = a.now()
+	}
+	expected := orderExpectation{request: request, receipt: Receipt(a.config.Environment, request.OperationReference), createdAt: createdAt.UTC()}
 	created, err := a.createOrRecoverOrder(ctx, expected)
 	if err != nil {
 		return checkout.ProviderObject{}, err
