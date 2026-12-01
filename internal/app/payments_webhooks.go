@@ -296,25 +296,6 @@ func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, 
 	}
 	return appEvent(ctx, tx, "wallet", walletID, "payment.refunded", map[string]any{"payment_id": paymentID, "refund_id": refundID, "amount_minor": refundAmount, "credits_reversed": creditsToReverse})
 }
-func capturePayment(ctx context.Context, tx pgx.Tx, providerEnvironment, orderID, paymentID string) error {
-	var amount int64
-	var currency string
-	if err := tx.QueryRow(ctx, `SELECT amount_minor,currency FROM payments
-		WHERE provider='razorpay' AND provider_environment=$1 AND provider_merchant_account='legacy-unscoped'
-		AND COALESCE(provider_object_id,provider_order_id)=$2`, providerEnvironment, orderID).Scan(&amount, &currency); err != nil {
-		return err
-	}
-	return applyProviderCapture(ctx, tx, checkout.ProviderObservation{
-		Identity: checkout.AdapterIdentity{
-			Provider: "razorpay", Environment: providerEnvironment, MerchantAccount: "legacy-unscoped",
-			ContractVersion: checkout.AdapterContractVersionV1,
-		},
-		Supported: true, ObjectReference: orderID, PaymentReference: paymentID,
-		Outcome: checkout.OutcomeCaptured, Money: checkout.Money{AmountMinor: amount, Currency: currency},
-		OccurredAt: time.Now().UTC(), Verification: checkout.VerificationProviderFetch,
-	})
-}
-
 func applyProviderCapture(ctx context.Context, tx pgx.Tx, observation checkout.ProviderObservation) error {
 	var purpose string
 	var amount int64

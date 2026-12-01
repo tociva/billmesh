@@ -1395,15 +1395,28 @@ components:
         application/json:
           schema:
             type: object
-            required: [status, capabilities]
+            required: [status, capabilities, payment_adapters]
             properties:
               status: { type: string, const: ready }
               capabilities:
                 type: object
                 additionalProperties: false
-                required: [razorpay_checkout]
+                required: [hosted_checkout]
                 properties:
-                  razorpay_checkout: { type: string, enum: [enabled, disabled] }
+                  hosted_checkout: { type: string, enum: [enabled, disabled] }
+              payment_adapters:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [provider, environment, contract_version, enabled, healthy]
+                  properties:
+                    provider: { type: string }
+                    environment: { type: string }
+                    contract_version: { type: string }
+                    enabled: { type: boolean }
+                    healthy: { type: boolean }
+                    failure_code: { type: string }
     Error:
       description: Request failed. The HTTP status communicates the failure category.
       headers:

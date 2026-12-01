@@ -15,7 +15,7 @@ phases are complete. Until that final gate:
 - `RAZORPAY_BASE_URL` points to the fake external service, never
   `api.razorpay.com`;
 - no real credential is generated, stored, uploaded, or requested; and
-- a deployed development endpoint returning `razorpay_checkout: disabled` and a
+- a deployed development endpoint returning `hosted_checkout: disabled` and a
   webhook `503` is expected, not a phase failure.
 
 Billmesh currently invokes this complete provider surface, all of which is

@@ -30,6 +30,6 @@ func TestHealthAndReadiness(t *testing.T) {
 			continue
 		}
 		require.Equal(t, "ready", body.Status)
-		require.Equal(t, "enabled", body.Capabilities["razorpay_checkout"])
+		require.Equal(t, "enabled", body.Capabilities["hosted_checkout"])
 	}
 }

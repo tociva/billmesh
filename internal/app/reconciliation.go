@@ -16,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/tociva/billmesh/internal/checkout"
 )
 
 const (
@@ -77,7 +79,7 @@ func (w *Worker) reconcileProviderPayments(ctx context.Context) error {
 		return err
 	}
 	for _, item := range items {
-		paymentID, found, fetchErr := w.fetchCapturedProviderPayment(ctx, item.orderID, item.amount, item.currency)
+		observation, found, fetchErr := w.fetchCapturedProviderPayment(ctx, item.orderID, item.amount, item.currency)
 		if fetchErr != nil {
 			if err := w.recordReconciliationFailure(ctx, item, fetchErr); err != nil {
 				return err
@@ -93,9 +95,9 @@ func (w *Worker) reconcileProviderPayments(ctx context.Context) error {
 			}
 			continue
 		}
-		if err := w.applyReconciledCapture(ctx, item, paymentID); err != nil {
+		if err := w.applyReconciledCapture(ctx, item, observation); err != nil {
 			if errors.Is(err, errConflictingProviderEvent) {
-				if finishErr := w.recordReconciliationAttention(ctx, item, "capture_mismatch", paymentID, "provider payment conflicts with the stored payment"); finishErr != nil {
+				if finishErr := w.recordReconciliationAttention(ctx, item, "capture_mismatch", observation.PaymentReference, "provider payment conflicts with the stored payment"); finishErr != nil {
 					return finishErr
 				}
 				continue
@@ -168,33 +170,42 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 	return items, err
 }
 
-func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliationCandidate, providerPaymentID string) error {
+func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliationCandidate, observation checkout.ProviderObservation) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		providerEventID := "reconciliation:" + providerPaymentID
+		observation.Identity = checkout.AdapterIdentity{
+			Provider: observation.Identity.Provider, Environment: w.providerEnvironment, MerchantAccount: "legacy-unscoped",
+			ContractVersion: checkout.AdapterContractVersionV1,
+		}
+		observation.ProviderEventType = "payment.reconciled"
+		observation.Supported = true
+		if observation.EventReference == "" {
+			observation.EventReference = "reconciliation:" + observation.PaymentReference
+		}
 		payload, err := json.Marshal(map[string]any{
-			"payment_id": providerPaymentID, "order_id": item.orderID, "status": "captured",
-			"amount": item.amount, "currency": item.currency,
+			"payment_id": observation.PaymentReference, "order_id": observation.ObjectReference, "status": "captured",
+			"amount": observation.Money.AmountMinor, "currency": observation.Money.Currency,
 		})
 		if err != nil {
 			return err
 		}
 		var eventID uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,billmesh_payment_id,provider_order_id,provider_payment_id)
-			VALUES('razorpay',$1,'payment.reconciled',$2,$3,$4,$5) ON CONFLICT(provider,provider_event_id) DO UPDATE
-			SET provider_event_id=excluded.provider_event_id RETURNING id`, providerEventID, payload, item.id, item.orderID, providerPaymentID).Scan(&eventID); err != nil {
+			VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(provider,provider_event_id) DO UPDATE
+			SET provider_event_id=excluded.provider_event_id RETURNING id`, observation.Identity.Provider, observation.EventReference,
+			observation.ProviderEventType, payload, item.id, observation.ObjectReference, observation.PaymentReference).Scan(&eventID); err != nil {
 			return err
 		}
-		if err := capturePayment(ctx, tx, w.providerEnvironment, item.orderID, providerPaymentID); err != nil {
+		if err := applyProviderCapture(ctx, tx, observation); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE provider_events SET processed_at=COALESCE(processed_at,now()) WHERE id=$1`, eventID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE payments SET reconciliation_outcome='recovered',reconciliation_next_attempt_at=NULL,
-			reconciliation_error_code=NULL,reconciliation_provider_payment_id=$2 WHERE id=$1`, item.id, providerPaymentID); err != nil {
+			reconciliation_error_code=NULL,reconciliation_provider_payment_id=$2 WHERE id=$1`, item.id, observation.PaymentReference); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE reconciliation_attempts SET outcome='recovered',provider_payment_id=$2,completed_at=now() WHERE id=$1`, item.attemptID, providerPaymentID)
+		_, err = tx.Exec(ctx, `UPDATE reconciliation_attempts SET outcome='recovered',provider_payment_id=$2,completed_at=now() WHERE id=$1`, item.attemptID, observation.PaymentReference)
 		return err
 	})
 }
@@ -288,53 +299,40 @@ func providerStatusError(status int) error {
 	}
 }
 
-func (w *Worker) fetchCapturedProviderPayment(ctx context.Context, orderID string, expectedAmount int64, expectedCurrency string) (string, bool, error) {
-	response, err := w.provider.Do(ctx, "list_order_payments", http.MethodGet, "/v1/orders/"+url.PathEscape(orderID)+"/payments", nil)
+func (w *Worker) fetchCapturedProviderPayment(ctx context.Context, orderID string, expectedAmount int64, expectedCurrency string) (checkout.ProviderObservation, bool, error) {
+	observation, err := w.provider.FetchPayment(ctx, checkout.FetchRequest{ObjectReference: orderID})
 	if err != nil {
-		return "", false, &providerReconciliationError{code: "transport", cause: err}
+		return checkout.ProviderObservation{}, false, reconciliationAdapterError(err)
 	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 32<<10))
-		return "", false, providerStatusError(response.StatusCode)
+	if observation.Outcome != checkout.OutcomeCaptured {
+		return observation, false, nil
 	}
-	var collection struct {
-		Entity string            `json:"entity"`
-		Count  int               `json:"count"`
-		Items  []providerPayment `json:"items"`
+	if observation.ObjectReference != orderID || observation.PaymentReference == "" ||
+		observation.Money != (checkout.Money{AmountMinor: expectedAmount, Currency: expectedCurrency}) {
+		return checkout.ProviderObservation{}, false, &providerReconciliationError{code: "captured_payment_mismatch", permanent: true}
 	}
-	if err := decodeProviderCollection(response.Body, &collection); err != nil {
-		return "", false, &providerReconciliationError{code: "invalid_response", cause: err}
-	}
-	if collection.Entity != "collection" || collection.Count != len(collection.Items) {
-		return "", false, &providerReconciliationError{code: "invalid_response", cause: errors.New("invalid payment collection")}
-	}
-	var captured string
-	for _, payment := range collection.Items {
-		if !validProviderPaymentStatus(payment.Status) {
-			return "", false, &providerReconciliationError{code: "invalid_response", cause: errors.New("provider payment collection contains an incomplete item")}
-		}
-		if payment.Status == "captured" {
-			if payment.ID == "" || payment.Entity != "payment" || payment.OrderID != orderID ||
-				payment.Amount != expectedAmount || payment.Currency != expectedCurrency {
-				return "", false, &providerReconciliationError{code: "captured_payment_mismatch", permanent: true}
-			}
-			if captured != "" && captured != payment.ID {
-				return "", false, &providerReconciliationError{code: "multiple_captured_payments", permanent: true}
-			}
-			captured = payment.ID
-			continue
-		}
-		if payment.ID == "" || payment.Entity != "payment" || payment.OrderID != orderID ||
-			payment.Amount <= 0 || len(payment.Currency) != 3 {
-			return "", false, &providerReconciliationError{code: "invalid_response", cause: errors.New("provider payment collection contains an incomplete item")}
-		}
-	}
-	return captured, captured != "", nil
+	return observation, true, nil
 }
 
-func validProviderPaymentStatus(status string) bool {
-	return status == "created" || status == "authorized" || status == "captured" || status == "failed"
+func reconciliationAdapterError(err error) error {
+	var failure *checkout.AdapterError
+	if !errors.As(err, &failure) {
+		return &providerReconciliationError{code: "transport", cause: err}
+	}
+	switch failure.Code() {
+	case checkout.ProviderFailureAuthentication:
+		return &providerReconciliationError{code: "authentication", permanent: true, cause: err}
+	case checkout.ProviderFailureNotFound:
+		return &providerReconciliationError{code: "order_not_found", permanent: true, cause: err}
+	case checkout.ProviderFailureMalformedResponse:
+		return &providerReconciliationError{code: "invalid_response", permanent: true, cause: err}
+	case checkout.ProviderFailureConflict:
+		return &providerReconciliationError{code: "multiple_captured_payments", permanent: true, cause: err}
+	case checkout.ProviderFailureRateLimited, checkout.ProviderFailureTimeout, checkout.ProviderFailureUnavailable:
+		return &providerReconciliationError{code: "provider_transient", cause: err}
+	default:
+		return &providerReconciliationError{code: "provider_rejected", permanent: true, cause: err}
+	}
 }
 
 func decodeProviderCollection(reader io.Reader, target any) error {
@@ -514,7 +512,7 @@ func validateReconciliationOrder(order razorpayOrder, expected razorpayOrderExpe
 }
 
 func (w *Worker) recordOrphanOrder(ctx context.Context, order razorpayOrder, paymentID *uuid.UUID, summary string) error {
-	paymentRef, captured, fetchErr := w.fetchCapturedProviderPayment(ctx, order.ID, order.Amount, order.Currency)
+	observation, captured, fetchErr := w.fetchCapturedProviderPayment(ctx, order.ID, order.Amount, order.Currency)
 	if fetchErr != nil {
 		return fetchErr
 	}
@@ -525,7 +523,7 @@ func (w *Worker) recordOrphanOrder(ctx context.Context, order razorpayOrder, pay
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 			Environment: w.providerEnvironment, PaymentID: paymentID, Type: issueType,
-			OrderID: order.ID, PaymentRef: paymentRef, Summary: summary,
+			OrderID: order.ID, PaymentRef: observation.PaymentReference, Summary: summary,
 		})
 	})
 }

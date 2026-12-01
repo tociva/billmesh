@@ -1,19 +1,17 @@
 package app
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/tociva/billmesh/internal/checkout"
 )
 
 var (
@@ -25,15 +23,6 @@ type razorpayCheckoutConfirmation struct {
 	RazorpayPaymentID string `json:"razorpay_payment_id"`
 	RazorpayOrderID   string `json:"razorpay_order_id"`
 	RazorpaySignature string `json:"razorpay_signature"`
-}
-
-type razorpayProviderPayment struct {
-	ID       string `json:"id"`
-	Entity   string `json:"entity"`
-	OrderID  string `json:"order_id"`
-	Status   string `json:"status"`
-	Amount   int64  `json:"amount"`
-	Currency string `json:"currency"`
 }
 
 type checkoutConfirmationResponse struct {
@@ -106,17 +95,17 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	providerPayment, err := a.fetchRazorpayPayment(r.Context(), input.RazorpayPaymentID)
+	providerPayment, err := a.provider.FetchPayment(r.Context(), checkout.FetchRequest{ObjectReference: input.RazorpayPaymentID})
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, "payment_verification_unavailable", "payment verification is temporarily unavailable")
 		return
 	}
-	if providerPayment.ID != input.RazorpayPaymentID || providerPayment.Entity != "payment" || providerPayment.OrderID != orderID ||
-		providerPayment.Amount != amount || providerPayment.Currency != currency {
+	if providerPayment.PaymentReference != input.RazorpayPaymentID || providerPayment.ObjectReference != orderID ||
+		providerPayment.Money != (checkout.Money{AmountMinor: amount, Currency: currency}) {
 		writeCodedError(w, http.StatusConflict, "provider_payment_mismatch", errProviderPaymentMismatch.Error())
 		return
 	}
-	if providerPayment.Status != "captured" {
+	if providerPayment.Outcome != checkout.OutcomeCaptured {
 		writeJSON(w, http.StatusAccepted, checkoutConfirmationResponse{
 			Status: "processing", PaymentID: paymentID.String(), ProviderPaymentID: input.RazorpayPaymentID,
 			SnapshotURL: "/v1/billing-snapshot",
@@ -139,7 +128,9 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		if storedOrderID != orderID || storedEnvironment != environment {
 			return errProviderPaymentMismatch
 		}
-		if err := capturePayment(r.Context(), tx, environment, orderID, input.RazorpayPaymentID); err != nil {
+		providerPayment.Identity = checkout.AdapterIdentity{Provider: "razorpay", Environment: environment, MerchantAccount: "legacy-unscoped", ContractVersion: checkout.AdapterContractVersionV1}
+		providerPayment.Supported = true
+		if err := applyProviderCapture(r.Context(), tx, providerPayment); err != nil {
 			return err
 		}
 		_, err := tx.Exec(r.Context(), `UPDATE payments SET checkout_confirmation_hash=$2,checkout_confirmed_at=now(),updated_at=now() WHERE id=$1`,
@@ -162,28 +153,4 @@ func (a *API) confirmRazorpayCheckout(w http.ResponseWriter, r *http.Request) {
 		Status: "captured", PaymentID: paymentID.String(), ProviderPaymentID: input.RazorpayPaymentID,
 		SnapshotURL: "/v1/billing-snapshot",
 	})
-}
-
-func (a *API) fetchRazorpayPayment(ctx context.Context, paymentID string) (razorpayProviderPayment, error) {
-	if a.provider == nil || !a.paymentProviderConfigured() {
-		return razorpayProviderPayment{}, errProviderOrderUnavailable
-	}
-	response, err := a.provider.Do(ctx, "fetch_payment", http.MethodGet, "/v1/payments/"+url.PathEscape(paymentID), nil)
-	if err != nil {
-		return razorpayProviderPayment{}, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 32<<10))
-		return razorpayProviderPayment{}, &razorpayHTTPError{Status: response.StatusCode}
-	}
-	var payment razorpayProviderPayment
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 1<<20))
-	if err := decoder.Decode(&payment); err != nil {
-		return razorpayProviderPayment{}, errInvalidProviderOrder
-	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
-		return razorpayProviderPayment{}, errInvalidProviderOrder
-	}
-	return payment, nil
 }

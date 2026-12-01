@@ -228,6 +228,40 @@ func TestFetchAndRefundProduceNormalizedEvidence(t *testing.T) {
 	}
 }
 
+func TestFetchPaymentHandlesEmptyAndConflictingCaptureCollections(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []providerPayment
+		code  checkout.ProviderFailure
+	}{
+		{name: "empty"},
+		{name: "multiple captures", code: checkout.ProviderFailureConflict, items: []providerPayment{
+			{ID: "pay_1", Entity: "payment", OrderID: "order_1", Status: "captured", Amount: 500, Currency: "INR"},
+			{ID: "pay_2", Entity: "payment", OrderID: "order_1", Status: "captured", Amount: 500, Currency: "INR"},
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeTestJSON(w, map[string]any{"entity": "collection", "count": len(test.items), "items": test.items})
+			}))
+			defer provider.Close()
+			observation, err := testAdapter(provider.URL, provider.Client()).FetchPayment(
+				context.Background(), checkout.FetchRequest{ObjectReference: "order_1"},
+			)
+			if test.code == "" {
+				if err != nil || observation.Outcome != checkout.OutcomeUnknown || observation.ObjectReference != "order_1" {
+					t.Fatalf("observation = %+v err=%v", observation, err)
+				}
+				return
+			}
+			if !isFailure(err, test.code) {
+				t.Fatalf("error = %v, want %s", err, test.code)
+			}
+		})
+	}
+}
+
 func TestProviderFaultsMapToStableSafeCategories(t *testing.T) {
 	for _, test := range []struct {
 		status    int
@@ -235,6 +269,7 @@ func TestProviderFaultsMapToStableSafeCategories(t *testing.T) {
 		retryable bool
 	}{
 		{status: http.StatusUnauthorized, code: checkout.ProviderFailureAuthentication},
+		{status: http.StatusNotFound, code: checkout.ProviderFailureNotFound},
 		{status: http.StatusTooManyRequests, code: checkout.ProviderFailureRateLimited, retryable: true},
 		{status: http.StatusServiceUnavailable, code: checkout.ProviderFailureUnavailable, retryable: true},
 		{status: http.StatusBadRequest, code: checkout.ProviderFailureConflict},

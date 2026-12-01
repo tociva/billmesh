@@ -129,7 +129,8 @@ behavior with recorded fixtures and tests.
 
 ## Readiness and logging
 
-`GET /readyz` reports whether `razorpay_checkout` is `enabled` or `disabled` but
-never returns key IDs, secrets, webhook values, or provider responses. Logs and
+`GET /readyz` reports whether generic `hosted_checkout` is `enabled` or `disabled`
+and includes safe adapter diagnostics, but never returns key IDs, secrets,
+merchant identifiers, webhook values, or provider responses. Logs and
 errors may include safe Billmesh/provider resource identifiers but must never
 include credentials or signed checkout/webhook values.

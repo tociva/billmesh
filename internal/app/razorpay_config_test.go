@@ -47,23 +47,28 @@ func TestReadinessPayloadReportsPaymentCapabilityWithoutCredentials(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(disabledRaw), `"razorpay_checkout":"disabled"`) {
+	if !strings.Contains(string(disabledRaw), `"hosted_checkout":"disabled"`) {
 		t.Fatalf("disabled readiness payload = %s", disabledRaw)
+	}
+	if strings.Contains(string(disabledRaw), "razorpay_checkout") {
+		t.Fatalf("disabled readiness payload exposes provider-specific capability: %s", disabledRaw)
 	}
 
 	provider := config.RazorpayConfig{
 		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
 	}
 	api.ConfigureRazorpay(provider)
 	enabledRaw, err := json.Marshal(api.readinessPayload())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(enabledRaw), `"razorpay_checkout":"enabled"`) {
+	if !strings.Contains(string(enabledRaw), `"hosted_checkout":"enabled"`) ||
+		!strings.Contains(string(enabledRaw), `"provider":"razorpay"`) ||
+		!strings.Contains(string(enabledRaw), `"contract_version":"v1"`) {
 		t.Fatalf("enabled readiness payload = %s", enabledRaw)
 	}
-	for _, secret := range []string{provider.KeyID, provider.KeySecret, provider.WebhookSecret} {
+	for _, secret := range []string{provider.KeyID, provider.KeySecret, provider.WebhookSecret, provider.AccountID} {
 		if strings.Contains(string(enabledRaw), secret) {
 			t.Fatalf("readiness payload exposed credential %q: %s", secret, enabledRaw)
 		}

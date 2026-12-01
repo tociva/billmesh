@@ -379,6 +379,9 @@ func (a *Adapter) FetchPayment(ctx context.Context, request checkout.FetchReques
 		if err != nil {
 			return checkout.ProviderObservation{}, checkout.NewAdapterError("fetch", checkout.ProviderFailureMalformedResponse, false, err)
 		}
+		if payment.ID != request.ObjectReference || payment.OrderID == "" || mapPaymentStatus(payment.Status) == checkout.OutcomeUnknown {
+			return checkout.ProviderObservation{}, checkout.NewAdapterError("fetch", checkout.ProviderFailureMalformedResponse, false, nil)
+		}
 	} else {
 		response, err := a.request(ctx, http.MethodGet, "/v1/orders/"+url.PathEscape(request.ObjectReference)+"/payments", nil, "fetch")
 		if err != nil {
@@ -397,12 +400,38 @@ func (a *Adapter) FetchPayment(ctx context.Context, request checkout.FetchReques
 		if decodeErr != nil || collection.Entity != "collection" || collection.Count != len(collection.Items) {
 			return checkout.ProviderObservation{}, checkout.NewAdapterError("fetch", checkout.ProviderFailureMalformedResponse, false, decodeErr)
 		}
+		if len(collection.Items) == 0 {
+			return checkout.ProviderObservation{
+				Identity: a.Identity(), ObjectReference: request.ObjectReference,
+				Outcome: checkout.OutcomeUnknown, OccurredAt: a.now(), Verification: checkout.VerificationProviderFetch,
+			}, nil
+		}
+		if err := validatePaymentCollection(collection.Items, request.ObjectReference); err != nil {
+			return checkout.ProviderObservation{}, err
+		}
 		payment = preferredPayment(collection.Items)
 	}
 	if payment.ID == "" || payment.Entity != "payment" || payment.Amount <= 0 || payment.Currency == "" {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("fetch", checkout.ProviderFailureMalformedResponse, false, nil)
 	}
 	return a.paymentObservation(payment, checkout.VerificationProviderFetch, "", a.now()), nil
+}
+
+func validatePaymentCollection(payments []providerPayment, orderID string) error {
+	captured := ""
+	for _, payment := range payments {
+		if payment.ID == "" || payment.Entity != "payment" || payment.OrderID != orderID ||
+			payment.Amount <= 0 || payment.Currency == "" || mapPaymentStatus(payment.Status) == checkout.OutcomeUnknown {
+			return checkout.NewAdapterError("fetch", checkout.ProviderFailureMalformedResponse, false, nil)
+		}
+		if payment.Status == "captured" {
+			if captured != "" && captured != payment.ID {
+				return checkout.NewAdapterError("fetch", checkout.ProviderFailureConflict, false, errors.New("multiple captured payments found for provider object"))
+			}
+			captured = payment.ID
+		}
+	}
+	return nil
 }
 
 func preferredPayment(payments []providerPayment) providerPayment {
@@ -533,6 +562,8 @@ func classifyHTTP(operation string, status int) error {
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureAuthentication, false, nil)
 	case status == http.StatusTooManyRequests:
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureRateLimited, true, nil)
+	case status == http.StatusNotFound:
+		return checkout.NewAdapterError(operation, checkout.ProviderFailureNotFound, false, nil)
 	case status >= 500:
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureUnavailable, true, nil)
 	default:

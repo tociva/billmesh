@@ -134,6 +134,7 @@ const (
 	ProviderFailureDisabled            ProviderFailure = "provider_disabled"
 	ProviderFailureInvalidWebhook      ProviderFailure = "invalid_webhook"
 	ProviderFailureConflict            ProviderFailure = "provider_conflict"
+	ProviderFailureNotFound            ProviderFailure = "provider_object_not_found"
 )
 
 func (c ProviderFailure) Valid() bool {
@@ -142,7 +143,8 @@ func (c ProviderFailure) Valid() bool {
 		ProviderFailureMalformedResponse, ProviderFailureUncertainCommit,
 		ProviderFailureAuthentication, ProviderFailureUnavailable,
 		ProviderFailureUnsupportedCurrency, ProviderFailureDisabled,
-		ProviderFailureInvalidWebhook, ProviderFailureConflict:
+		ProviderFailureInvalidWebhook, ProviderFailureConflict,
+		ProviderFailureNotFound:
 		return true
 	default:
 		return false
@@ -197,7 +199,8 @@ func PublicFailureForProvider(code ProviderFailure) FailureCode {
 		return FailureProviderUnavailable
 	case ProviderFailureAuthentication, ProviderFailureMalformedResponse,
 		ProviderFailureUncertainCommit, ProviderFailureInvalidWebhook,
-		ProviderFailureConflict, ProviderFailureUnsupportedCurrency:
+		ProviderFailureConflict, ProviderFailureUnsupportedCurrency,
+		ProviderFailureNotFound:
 		return FailureProviderInvalidResponse
 	default:
 		return FailureCheckoutUnavailable

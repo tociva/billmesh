@@ -120,7 +120,7 @@ Immediately before the launch window:
 1. Deploy the approved immutable digest and run database migrations under the
    reviewed backup/rollback plan.
 2. Verify `/livez`, `/readyz`, and the readiness response showing
-   `razorpay_checkout: enabled`; confirm no credential material is returned.
+   `hosted_checkout: enabled`; confirm the adapter diagnostics contain no credential or merchant material.
 3. Verify API and worker metrics, reconciliation freshness, database health,
    webhook acknowledgement latency, captured-but-unfulfilled count, signature
    failures, and paging delivery.

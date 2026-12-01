@@ -27,24 +27,24 @@ func TestFetchCapturedProviderPaymentSelectsOnlyExactCapture(t *testing.T) {
 	defer server.Close()
 	worker := reconciliationTestWorker(server)
 
-	paymentID, found, err := worker.fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+	observation, found, err := worker.fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || paymentID != "pay_captured" {
-		t.Fatalf("capture = %q, %t", paymentID, found)
+	if !found || observation.PaymentReference != "pay_captured" {
+		t.Fatalf("capture = %q, %t", observation.PaymentReference, found)
 	}
 }
 
 func TestFetchCapturedProviderPaymentRejectsEveryMismatch(t *testing.T) {
 	tests := []struct {
-		name, payment string
+		name, payment, code string
 	}{
-		{"order", `{"id":"pay_1","entity":"payment","order_id":"order_other","status":"captured","amount":500,"currency":"INR"}`},
-		{"amount", `{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":501,"currency":"INR"}`},
-		{"currency", `{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"USD"}`},
-		{"entity", `{"id":"pay_1","entity":"refund","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}`},
-		{"missing id", `{"id":"","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}`},
+		{"order", `{"id":"pay_1","entity":"payment","order_id":"order_other","status":"captured","amount":500,"currency":"INR"}`, "invalid_response"},
+		{"amount", `{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":501,"currency":"INR"}`, "captured_payment_mismatch"},
+		{"currency", `{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"USD"}`, "captured_payment_mismatch"},
+		{"entity", `{"id":"pay_1","entity":"refund","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}`, "invalid_response"},
+		{"missing id", `{"id":"","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}`, "invalid_response"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -54,7 +54,7 @@ func TestFetchCapturedProviderPaymentRejectsEveryMismatch(t *testing.T) {
 			defer server.Close()
 			_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
 			failure := classifyProviderReconciliationError(err)
-			if failure.code != "captured_payment_mismatch" || !failure.permanent {
+			if failure.code != test.code || !failure.permanent {
 				t.Fatalf("failure = %#v", failure)
 			}
 		})
@@ -109,6 +109,21 @@ func TestProviderReconciliationRejectsMalformedPartialAndTrailingJSON(t *testing
 	}
 }
 
+func TestProviderReconciliationRejectsMultipleCapturedPayments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeTestJSON(w, `{"entity":"collection","count":2,"items":[
+			{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"INR"},
+			{"id":"pay_2","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}
+		]}`)
+	}))
+	defer server.Close()
+	_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+	failure := classifyProviderReconciliationError(err)
+	if failure.code != "multiple_captured_payments" || !failure.permanent {
+		t.Fatalf("failure = %#v", failure)
+	}
+}
+
 func TestProviderReconciliationTimeoutIsRetryable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(50 * time.Millisecond)
@@ -120,7 +135,7 @@ func TestProviderReconciliationTimeoutIsRetryable(t *testing.T) {
 
 	_, _, err := worker.fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
 	failure := classifyProviderReconciliationError(err)
-	if failure.code != "transport" || failure.permanent {
+	if failure.code != "provider_transient" || failure.permanent {
 		t.Fatalf("failure = %#v", failure)
 	}
 }

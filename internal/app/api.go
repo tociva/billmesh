@@ -217,10 +217,26 @@ func (a *API) readinessPayload() map[string]any {
 	if a.paymentProviderConfigured() && a.provider.WebhookConfigured() {
 		paymentCapability = "enabled"
 	}
-	return map[string]any{
+	payload := map[string]any{
 		"status":       "ready",
-		"capabilities": map[string]string{"razorpay_checkout": paymentCapability},
+		"capabilities": map[string]string{"hosted_checkout": paymentCapability},
 	}
+	adapters := make([]map[string]any, 0, 1)
+	if a.provider != nil {
+		identity := a.provider.Identity()
+		readiness := a.provider.Readiness(context.Background())
+		diagnostic := map[string]any{
+			"provider": identity.Provider, "environment": identity.Environment,
+			"contract_version": fmt.Sprintf("v%d", identity.ContractVersion), "enabled": a.provider.Capabilities().Enabled,
+			"healthy": readiness.Healthy,
+		}
+		if readiness.Code != "" {
+			diagnostic["failure_code"] = readiness.Code
+		}
+		adapters = append(adapters, diagnostic)
+	}
+	payload["payment_adapters"] = adapters
+	return payload
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
