@@ -65,21 +65,21 @@ type invoiceListResponse struct {
 }
 
 type subscriptionTransitionResponse struct {
-	ID                   uuid.UUID         `json:"id"`
-	SubscriptionID       *uuid.UUID        `json:"subscription_id"`
-	PlanID               uuid.UUID         `json:"plan_id"`
-	PlanFamilyID         string            `json:"plan_family_id"`
-	PlanName             string            `json:"plan_name"`
-	Operation            string            `json:"operation"`
-	Effective            string            `json:"effective"`
-	EffectiveAt          *time.Time        `json:"effective_at"`
-	Status               string            `json:"status"`
-	BillingPolicyVersion int64             `json:"billing_policy_version"`
-	FailureCode          *string           `json:"failure_code"`
-	PaymentID            *uuid.UUID        `json:"payment_id"`
-	Revision             int64             `json:"revision"`
-	SnapshotURL          string            `json:"snapshot_url"`
-	Checkout             *checkoutResponse `json:"checkout"`
+	ID                   uuid.UUID  `json:"id"`
+	SubscriptionID       *uuid.UUID `json:"subscription_id"`
+	PlanID               uuid.UUID  `json:"plan_id"`
+	PlanFamilyID         string     `json:"plan_family_id"`
+	PlanName             string     `json:"plan_name"`
+	Operation            string     `json:"operation"`
+	Effective            string     `json:"effective"`
+	EffectiveAt          *time.Time `json:"effective_at"`
+	Status               string     `json:"status"`
+	BillingPolicyVersion int64      `json:"billing_policy_version"`
+	FailureCode          *string    `json:"failure_code"`
+	PaymentID            *uuid.UUID `json:"payment_id"`
+	Revision             int64      `json:"revision"`
+	SnapshotURL          string     `json:"snapshot_url"`
+	Checkout             any        `json:"checkout"`
 }
 
 type billingSnapshotAccount struct {

@@ -22,6 +22,7 @@ import (
 
 	apidocs "github.com/tociva/billmesh/api"
 	"github.com/tociva/billmesh/internal/auth"
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 	"github.com/tociva/billmesh/internal/httpresponse"
 	"github.com/tociva/billmesh/internal/products"
@@ -45,6 +46,7 @@ type API struct {
 	webhookSlots        chan struct{}
 	metrics             *paymentMetrics
 	browser             browserAuth
+	hostedCheckout      *hostedCheckoutRuntime
 }
 
 type browserAuth interface {
@@ -84,6 +86,22 @@ func (a *API) ConfigureRazorpay(provider config.RazorpayConfig) {
 	a.providerEnvironment = provider.Environment
 }
 
+func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error {
+	if !hosted.Enabled {
+		a.hostedCheckout = nil
+		return nil
+	}
+	if a.provider == nil || !a.provider.Readiness(context.Background()).Healthy {
+		return errors.New("hosted checkout requires a healthy payment provider")
+	}
+	tokens, err := checkout.NewTokenManager(hosted.TokenKey)
+	if err != nil {
+		return err
+	}
+	a.hostedCheckout = &hostedCheckoutRuntime{baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider}
+	return nil
+}
+
 func newRazorpayProvider(provider config.RazorpayConfig, client *http.Client) *razorpayprovider.Adapter {
 	return razorpayprovider.New(razorpayprovider.Config{
 		Enabled: provider.Enabled, Environment: provider.Environment, BaseURL: provider.BaseURL,
@@ -119,6 +137,10 @@ func (a *API) Handler() http.Handler {
 	// Retain the legacy callback while provider dashboards migrate to the
 	// adapter-isolated route above.
 	mux.HandleFunc("POST /v1/payments/webhook", a.paymentWebhook)
+	mux.Handle("GET /v1/hosted-checkout/session", a.hostedCheckoutHTTP(http.HandlerFunc(a.getHostedCheckoutSession)))
+	mux.Handle("GET /v1/hosted-checkout/session/status", a.hostedCheckoutHTTP(http.HandlerFunc(a.getHostedCheckoutSession)))
+	mux.Handle("POST /v1/hosted-checkout/session/launch", a.hostedCheckoutHTTP(http.HandlerFunc(a.launchHostedCheckoutSession)))
+	mux.Handle("POST /v1/hosted-checkout/session/cancel", a.hostedCheckoutHTTP(http.HandlerFunc(a.cancelHostedCheckoutSession)))
 	mux.HandleFunc("GET /v1/public/catalog", a.publicCatalogue)
 	protected := http.NewServeMux()
 	protected.HandleFunc("POST /v1/accounts", auth.RequireClient(billingClients, true, a.createAccount))
@@ -199,6 +221,7 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("/api/v1/", a.browser.Middleware(http.StripPrefix("/api", browserProtected)))
 	}
 	handler := http.Handler(requestID(requestLog(a.log, recoverer(httpresponse.JSONFallbacks(mux)))))
+	handler = a.hostedCheckoutPreflight(handler)
 	if a.browser != nil {
 		handler = a.browser.CORS(handler)
 	}

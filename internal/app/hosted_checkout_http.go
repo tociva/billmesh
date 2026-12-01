@@ -1,0 +1,244 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/tociva/billmesh/internal/checkout"
+)
+
+type hostedCheckoutSessionRow struct {
+	id, accountID, paymentID uuid.UUID
+	application, environment string
+	state, purpose           string
+	failureCode              *string
+	expiresAt                time.Time
+	successURL, cancelURL    string
+	branding                 []byte
+	providerObject           *string
+	createdAt                time.Time
+	tokenVersion             uint16
+}
+
+type hostedCheckoutSessionView struct {
+	State       checkout.Status `json:"state"`
+	ExpiresAt   time.Time       `json:"expires_at"`
+	SuccessURL  string          `json:"success_url"`
+	CancelURL   string          `json:"cancel_url"`
+	FailureCode *string         `json:"failure_code"`
+	Display     map[string]any  `json:"display"`
+}
+
+func (a *API) hostedCheckoutHTTP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		policy := checkout.AdapterBrowserPolicy{
+			ScriptOrigins:  []string{"https://checkout.razorpay.com"},
+			FrameOrigins:   []string{"https://api.razorpay.com", "https://checkout.razorpay.com"},
+			ImageOrigins:   []string{"https://cdn.razorpay.com"},
+			ConnectOrigins: []string{"https://api.razorpay.com"},
+		}
+		if err := checkout.ApplyHostedSecurityHeaders(w.Header(), policy); err != nil {
+			http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if a.hostedCheckout != nil {
+			origin := r.Header.Get("Origin")
+			if origin == a.hostedCheckout.baseURL {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) hostedCheckoutPreflight(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/v1/hosted-checkout/") {
+			a.hostedCheckoutHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})).ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func checkoutBearer(r *http.Request) (string, bool) {
+	values := r.Header.Values("Authorization")
+	if len(values) != 1 || !strings.HasPrefix(values[0], "Checkout ") {
+		return "", false
+	}
+	value := strings.TrimSpace(strings.TrimPrefix(values[0], "Checkout "))
+	return value, value != "" && !strings.ContainsAny(value, " \t\r\n")
+}
+
+func (a *API) loadHostedCheckoutSession(ctx context.Context, token string) (hostedCheckoutSessionRow, error) {
+	if !a.hostedCheckoutEnabled() {
+		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
+	}
+	hash := sha256.Sum256([]byte(token))
+	var row hostedCheckoutSessionRow
+	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.application,cs.environment,cs.state,cs.purpose,cs.failure_code,
+		cs.expires_at,cs.success_url,cs.cancel_url,cs.branding_snapshot,p.provider_object_id,cs.created_at,cs.token_version
+		FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id WHERE cs.token_hash=$1`, hash[:]).Scan(
+		&row.id, &row.accountID, &row.paymentID, &row.application, &row.environment, &row.state, &row.purpose,
+		&row.failureCode, &row.expiresAt, &row.successURL, &row.cancelURL, &row.branding, &row.providerObject,
+		&row.createdAt, &row.tokenVersion)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
+	}
+	if err != nil {
+		return hostedCheckoutSessionRow{}, err
+	}
+	binding := checkout.TokenBinding{
+		Application: row.application, Environment: row.environment, AccountID: row.accountID,
+		SessionID: row.id, ExpiresAt: row.expiresAt.UTC(), Version: row.tokenVersion,
+	}
+	record := checkout.TokenRecord{Hash: hash, Binding: binding, IssuedAt: row.createdAt}
+	if err := a.hostedCheckout.tokens.Validate(token, record, binding, time.Now().UTC()); err != nil {
+		return hostedCheckoutSessionRow{}, err
+	}
+	return row, nil
+}
+
+func (row hostedCheckoutSessionRow) view() (hostedCheckoutSessionView, error) {
+	display := map[string]any{}
+	if err := json.Unmarshal(row.branding, &display); err != nil {
+		return hostedCheckoutSessionView{}, err
+	}
+	state := checkout.Status(row.state)
+	switch row.state {
+	case "open", "launched", "abandoned":
+		state = checkout.StatusRequiresPayment
+	}
+	return hostedCheckoutSessionView{
+		State: state, ExpiresAt: row.expiresAt.UTC(), SuccessURL: row.successURL,
+		CancelURL: row.cancelURL, FailureCode: row.failureCode, Display: display,
+	}, nil
+}
+
+func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
+	token, ok := checkoutBearer(r)
+	if !ok {
+		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
+		return
+	}
+	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	if err != nil {
+		status := http.StatusUnauthorized
+		if errors.Is(err, checkout.ErrCheckoutTokenExpired) {
+			status = http.StatusGone
+		}
+		writeCodedError(w, status, "checkout_token_invalid", "checkout token is invalid or expired")
+		return
+	}
+	view, err := row.view()
+	if err != nil {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "secure checkout is unavailable")
+		return
+	}
+	if view.State.Final() {
+		checkout.ApplyTerminalStorageClear(w.Header())
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
+	token, ok := checkoutBearer(r)
+	if !ok {
+		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
+		return
+	}
+	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	if err != nil {
+		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")
+		return
+	}
+	if row.state != "open" && row.state != "abandoned" && row.state != "launched" {
+		writeCodedError(w, http.StatusConflict, "checkout_not_launchable", "checkout is not launchable")
+		return
+	}
+	object, err := a.ensureHostedProviderObject(r.Context(), row.paymentID)
+	if err != nil {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")
+		return
+	}
+	launch, err := a.hostedCheckout.provider.PrepareLaunch(r.Context(), checkout.LaunchRequest{SessionID: row.id, ObjectReference: object.ObjectReference})
+	if err != nil {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")
+		return
+	}
+	if _, err := a.pool.Exec(r.Context(), `UPDATE checkout_sessions SET state='launched',launched_at=COALESCE(launched_at,now()),
+		version=version+1,updated_at=now() WHERE id=$1 AND state IN ('open','abandoned','launched')`, row.id); err != nil {
+		writeDBError(w, err)
+		return
+	}
+	response := map[string]any{
+		"adapter": a.hostedCheckout.provider.Identity().Provider,
+		"mode":    "sdk", "sdk_url": "https://checkout.razorpay.com/v1/checkout.js", "config": launch.Payload,
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
+	token, ok := checkoutBearer(r)
+	if !ok {
+		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
+		return
+	}
+	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	if err != nil {
+		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")
+		return
+	}
+	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+		var state, paymentStatus string
+		if err := tx.QueryRow(r.Context(), `SELECT cs.state,p.status FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
+			WHERE cs.id=$1 FOR UPDATE OF cs,p`, row.id).Scan(&state, &paymentStatus); err != nil {
+			return err
+		}
+		if state == "cancelled" {
+			return nil
+		}
+		if (state != "open" && state != "launched" && state != "abandoned") || paymentStatus != "created" {
+			return errors.New("checkout is not cancellable")
+		}
+		if _, err := tx.Exec(r.Context(), `UPDATE checkout_sessions SET state='cancelled',failure_code='checkout_cancelled',
+			cancelled_at=now(),version=version+1,updated_at=now() WHERE id=$1`, row.id); err != nil {
+			return err
+		}
+		if row.purpose == string(checkout.PurposeSubscriptionTransition) {
+			_, err = tx.Exec(r.Context(), `UPDATE subscription_transitions SET status='cancelled',failure_code='checkout_cancelled',updated_at=now()
+				WHERE id=(SELECT subscription_transition_id FROM checkout_sessions WHERE id=$1) AND status='requires_payment'`, row.id)
+		} else {
+			_, err = tx.Exec(r.Context(), `UPDATE credit_pack_purchases SET status='cancelled',failure_code='checkout_cancelled',revision=revision+1,updated_at=now()
+				WHERE id=(SELECT credit_pack_purchase_id FROM checkout_sessions WHERE id=$1) AND status='requires_payment'`, row.id)
+		}
+		return err
+	})
+	if err != nil {
+		writeCodedError(w, http.StatusConflict, "checkout_not_cancellable", "checkout is not cancellable")
+		return
+	}
+	row.state, row.failureCode = "cancelled", pointerTo("checkout_cancelled")
+	view, err := row.view()
+	if err != nil {
+		writeDBError(w, err)
+		return
+	}
+	checkout.ApplyTerminalStorageClear(w.Header())
+	writeJSON(w, http.StatusOK, view)
+}
+
+func pointerTo(value string) *string { return &value }

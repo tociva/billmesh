@@ -470,12 +470,12 @@ from a browser redirect.
 
 ### Subscription transitions
 
-- [ ] Replace direct Razorpay payment creation with generic checkout-session
+- [x] Replace direct Razorpay payment creation with generic checkout-session
   creation inside the subscription-transition transaction or recovery workflow.
-- [ ] Return only the hosted redirect contract when a transition requires
+- [x] Return only the hosted redirect contract when a transition requires
   payment.
-- [ ] Align checkout-session expiry exactly with transition expiry.
-- [ ] Keep free and period-end transitions working without a checkout session.
+- [x] Align checkout-session expiry exactly with transition expiry.
+- [x] Keep free and period-end transitions working without a checkout session.
 - [ ] Complete transitions only from normalized authoritative payment evidence.
 - [ ] Preserve transition polling, ETags, billing revisions, snapshots, invoices,
   entitlements, and application events.

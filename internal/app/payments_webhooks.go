@@ -485,6 +485,10 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 		if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='expired',failure_code='late_capture',updated_at=now() WHERE id=$1`, transitionID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',
+			version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned')`, paymentID); err != nil {
+			return err
+		}
 		if err := recordLateCaptureIssue(ctx, tx, identity, paymentID, accountID, orderID, providerPaymentID,
 			"verified capture arrived after checkout expiry"); err != nil {
 			return err
@@ -501,6 +505,10 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 			return err
 		}
 	} else if err := applySubscriptionTransition(ctx, tx, transitionID, providerPaymentID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='completed',completed_at=COALESCE(completed_at,now()),
+		version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, paymentID); err != nil {
 		return err
 	}
 	var subscriptionID uuid.UUID

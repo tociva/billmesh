@@ -1,0 +1,227 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/tociva/billmesh/internal/auth"
+	"github.com/tociva/billmesh/internal/checkout"
+)
+
+type hostedCheckoutRuntime struct {
+	baseURL  string
+	tokens   *checkout.TokenManager
+	provider checkout.ProviderAdapter
+}
+
+type issuedHostedSession struct {
+	id        uuid.UUID
+	token     string
+	tokenHash [32]byte
+	checkout  checkout.HostedCheckout
+}
+
+func (a *API) hostedCheckoutEnabled() bool {
+	return a.hostedCheckout != nil && a.hostedCheckout.tokens != nil && a.hostedCheckout.provider != nil
+}
+
+func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expiresAt time.Time, successURL, cancelURL string) (issuedHostedSession, error) {
+	if !a.hostedCheckoutEnabled() || claims == nil {
+		return issuedHostedSession{}, errors.New("hosted checkout is not configured")
+	}
+	sessionID := uuid.New()
+	issued, err := a.hostedCheckout.tokens.Issue(checkout.TokenBinding{
+		Application: claims.App, Environment: claims.Environment, AccountID: accountID,
+		SessionID: sessionID, ExpiresAt: expiresAt.UTC(), Version: checkout.CheckoutTokenVersion,
+	})
+	if err != nil {
+		return issuedHostedSession{}, err
+	}
+	public := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+issued.Value, expiresAt.UTC(), successURL, cancelURL)
+	if err := public.Validate(); err != nil {
+		return issuedHostedSession{}, err
+	}
+	return issuedHostedSession{id: sessionID, token: issued.Value, tokenHash: issued.Record.Hash, checkout: public}, nil
+}
+
+func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, claims *auth.Claims, session issuedHostedSession,
+	transitionID, paymentID, accountID uuid.UUID, plan transitionPlan, idempotencyKey, requestHash, requestID string) error {
+	identity := a.hostedCheckout.provider.Identity()
+	if err := identity.Validate(); err != nil {
+		return err
+	}
+	operationRef := "transition:" + transitionID.String()
+	if _, err := tx.Exec(ctx, `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,transition_id,
+		checkout_expires_at,provider_environment,provider_merchant_account,checkout_contract,request_id)
+		VALUES($1,$2,$3,'created',$4,$5,$6,'subscription_transition',$7,$8,$9,$10,'hosted_v1',$11)`,
+		paymentID, accountID, identity.Provider, plan.PriceMinor, plan.Currency, operationRef, transitionID,
+		session.checkout.ExpiresAt, identity.Environment, identity.MerchantAccount, requestID); err != nil {
+		return err
+	}
+	branding := map[string]any{
+		"merchant":     map[string]any{"display_name": "Billmesh", "logo_url": nil, "accent_color": "#2563EB"},
+		"product_name": plan.Product, "item_name": plan.Name, "item_description": plan.Description,
+		"amount_minor": fmt.Sprint(plan.PriceMinor), "currency": plan.Currency,
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
+		id,purpose,subscription_transition_id,account_id,product_id,application,environment,payment_id,
+		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
+		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
+		idempotency_key,request_hash,expires_at,processing_deadline_at)
+		VALUES($1,'subscription_transition',$2,$3,$4,$5,$6,$7,$8,$9,'open',$10,$11,$12,$13,$14,
+		$15,$16,$17,$18,'create',$19,$20,$21,$21+interval '24 hours')`,
+		session.id, transitionID, accountID, plan.ProductID, claims.App, claims.Environment, paymentID,
+		plan.PriceMinor, plan.Currency, session.tokenHash[:], checkout.CheckoutTokenVersion,
+		session.checkout.SuccessURL, session.checkout.CancelURL, branding,
+		identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
+		idempotencyKey, requestHash, session.checkout.ExpiresAt)
+	return err
+}
+
+func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUID) (checkout.ProviderObject, error) {
+	if !a.hostedCheckoutEnabled() {
+		return checkout.ProviderObject{}, errProviderOrderUnavailable
+	}
+	conn, err := a.pool.Acquire(ctx)
+	if err != nil {
+		return checkout.ProviderObject{}, err
+	}
+	defer conn.Release()
+	lockKey := "provider-object:" + paymentID.String()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended($1,0))`, lockKey); err != nil {
+		return checkout.ProviderObject{}, err
+	}
+	defer func() {
+		unlock, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlock, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, lockKey)
+	}()
+
+	var request checkout.ProviderObjectRequest
+	var identity checkout.AdapterIdentity
+	var existing, receipt *string
+	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.purpose,
+		COALESCE(cp.product_id,st.product_id),COALESCE(p.transition_id,p.credit_pack_id),cs.id,
+		p.provider,p.provider_environment,p.provider_merchant_account,cs.adapter_contract_version,
+		p.provider_object_id,p.provider_receipt
+		FROM payments p
+		JOIN checkout_sessions cs ON cs.payment_id=p.id
+		LEFT JOIN credit_packs cp ON cp.id=p.credit_pack_id
+		LEFT JOIN subscription_transitions st ON st.id=p.transition_id
+		WHERE p.id=$1 AND p.checkout_contract='hosted_v1'`, paymentID).Scan(
+		&request.PaymentID, &request.AccountID, &request.Money.AmountMinor, &request.Money.Currency,
+		&request.OperationReference, &request.Purpose, &request.ProductID, &request.SubjectID, &request.SessionID,
+		&identity.Provider, &identity.Environment, &identity.MerchantAccount, &identity.ContractVersion, &existing, &receipt)
+	if err != nil {
+		return checkout.ProviderObject{}, err
+	}
+	if identity != a.hostedCheckout.provider.Identity() || request.Validate() != nil {
+		return checkout.ProviderObject{}, fmt.Errorf("%w: persisted provider pin is invalid", errInvalidProviderOrder)
+	}
+	if existing != nil && *existing != "" {
+		return checkout.ProviderObject{ObjectReference: *existing, IdempotencyReference: valueOrEmpty(receipt), Outcome: checkout.OutcomeCreated}, nil
+	}
+	created, err := a.hostedCheckout.provider.CreateOrRecover(ctx, request)
+	if err != nil {
+		mapped := mapProviderOrderError(err)
+		_, _ = conn.Exec(ctx, `UPDATE payments SET failure_reason=$2,updated_at=now() WHERE id=$1`, paymentID, hostedProviderFailure(mapped))
+		return checkout.ProviderObject{}, mapped
+	}
+	if created.ObjectReference == "" || created.IdempotencyReference == "" {
+		return checkout.ProviderObject{}, fmt.Errorf("%w: provider object references are incomplete", errInvalidProviderOrder)
+	}
+	tag, err := conn.Exec(ctx, `UPDATE payments SET provider_object_id=$2,provider_order_id=$2,provider_receipt=$3,
+		failure_reason=NULL,updated_at=now() WHERE id=$1 AND provider_object_id IS NULL`,
+		paymentID, created.ObjectReference, created.IdempotencyReference)
+	if err != nil {
+		return checkout.ProviderObject{}, err
+	}
+	if tag.RowsAffected() != 1 {
+		var attached string
+		if err := conn.QueryRow(ctx, `SELECT provider_object_id FROM payments WHERE id=$1`, paymentID).Scan(&attached); err != nil {
+			return checkout.ProviderObject{}, err
+		}
+		if attached != created.ObjectReference {
+			return checkout.ProviderObject{}, errors.New("payment is already attached to a different provider object")
+		}
+	}
+	return created, nil
+}
+
+func hostedProviderFailure(err error) string {
+	if errors.Is(err, errInvalidProviderOrder) || errors.Is(err, errProviderOrderRejected) {
+		return "provider_invalid_response"
+	}
+	return "provider_unavailable"
+}
+
+func valueOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func (a *API) ensureTransitionPaymentObject(ctx context.Context, transitionID uuid.UUID) error {
+	var paymentID uuid.UUID
+	var contract string
+	err := a.pool.QueryRow(ctx, `SELECT id,checkout_contract FROM payments WHERE transition_id=$1`, transitionID).Scan(&paymentID, &contract)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if contract == "hosted_v1" {
+		_, err = a.ensureHostedProviderObject(ctx, paymentID)
+		return err
+	}
+	return a.ensureTransitionRazorpayOrder(ctx, transitionID)
+}
+
+func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uuid.UUID, claims *auth.Claims) (string, error) {
+	if !a.hostedCheckoutEnabled() || claims == nil {
+		return "", nil
+	}
+	var token string
+	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "checkout-token:"+transitionID.String()); err != nil {
+			return err
+		}
+		var sessionID, accountID uuid.UUID
+		var application, environment, state string
+		var expiresAt time.Time
+		err := tx.QueryRow(ctx, `SELECT id,account_id,application,environment,state,expires_at FROM checkout_sessions
+			WHERE subscription_transition_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, transitionID).
+			Scan(&sessionID, &accountID, &application, &environment, &state, &expiresAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if application != claims.App || environment != claims.Environment ||
+			(state != "open" && state != "launched" && state != "abandoned") || !time.Now().UTC().Before(expiresAt) {
+			return nil
+		}
+		issued, err := a.hostedCheckout.tokens.Issue(checkout.TokenBinding{
+			Application: application, Environment: environment, AccountID: accountID,
+			SessionID: sessionID, ExpiresAt: expiresAt.UTC(), Version: checkout.CheckoutTokenVersion,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET token_hash=$2,version=version+1,updated_at=now() WHERE id=$1`,
+			sessionID, issued.Record.Hash[:]); err != nil {
+			return err
+		}
+		token = issued.Value
+		return nil
+	})
+	return token, err
+}

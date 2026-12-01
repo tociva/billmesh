@@ -243,8 +243,12 @@ func (w *Worker) process(ctx context.Context) error {
 }
 
 func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
-	if _, err := w.pool.Exec(ctx, `UPDATE subscription_transitions SET status='expired',failure_code='checkout_expired',updated_at=now()
-		WHERE status='requires_payment' AND checkout_expires_at<=now()`); err != nil {
+	if _, err := w.pool.Exec(ctx, `WITH expired AS (
+		UPDATE subscription_transitions SET status='expired',failure_code='checkout_expired',updated_at=now()
+		WHERE status='requires_payment' AND checkout_expires_at<=now() RETURNING id
+	)
+	UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',version=version+1,updated_at=now()
+	WHERE subscription_transition_id IN (SELECT id FROM expired) AND state IN ('open','launched','abandoned')`); err != nil {
 		return err
 	}
 	rows, err := w.pool.Query(ctx, `SELECT id FROM subscription_transitions

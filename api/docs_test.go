@@ -28,7 +28,7 @@ func TestOpenAPIProtectedServiceRoutesDeclareClientProfiles(t *testing.T) {
 	document := loadDocument(t)
 	valid := map[string]bool{"catalogue": true, "billing": true, "runtime": true, "admin": true}
 	for path, item := range document.Paths {
-		if !strings.HasPrefix(path, "/v1/") || path == "/v1/public/catalog" || path == "/v1/payments/webhook" || path == "/v1/providers/razorpay/webhook" {
+		if !strings.HasPrefix(path, "/v1/") || path == "/v1/public/catalog" || path == "/v1/payments/webhook" || path == "/v1/providers/razorpay/webhook" || strings.HasPrefix(path, "/v1/hosted-checkout/") {
 			continue
 		}
 		for method, node := range item {
@@ -79,8 +79,8 @@ func TestOpenAPIDocumentDescribesEveryRegisteredRoute(t *testing.T) {
 			want[route] = true
 		}
 	}
-	if len(want) != 80 {
-		t.Fatalf("discovered %d registered routes, want 80", len(want))
+	if len(want) != 84 {
+		t.Fatalf("discovered %d registered routes, want 84", len(want))
 	}
 
 	verbs := map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "head": true, "options": true, "trace": true}

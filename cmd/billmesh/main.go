@@ -89,6 +89,9 @@ func run() error {
 		verifier := auth.NewDelegationVerifier(cfg.DelegationIssuer, cfg.DelegationAudience, cfg.DelegationDiscoveryURL, profiles, nil)
 		api := app.NewAPI(pool, verifier, nil)
 		api.ConfigureRazorpay(cfg.Razorpay)
+		if err := api.ConfigureHostedCheckout(cfg.HostedCheckout); err != nil {
+			return fmt.Errorf("configure hosted checkout: %w", err)
+		}
 		managers := make([]*bff.Manager, 0, len(cfg.BFF.Realms))
 		for _, realm := range cfg.BFF.Realms {
 			browserVerifier := auth.NewJWKSVerifier(realm.Issuer, realm.Audience, nil)

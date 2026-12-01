@@ -375,6 +375,66 @@ paths:
               schema: { $ref: "#/components/schemas/Catalogue" }
         "304": { $ref: "#/components/responses/NotModified" }
         default: { $ref: "#/components/responses/Error" }
+  /v1/hosted-checkout/session:
+    get:
+      operationId: getHostedCheckoutSession
+      tags: [Hosted Checkout]
+      summary: Read the token-bound hosted checkout display model
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutAuthorization" }
+      responses:
+        "200":
+          description: Token-bound checkout session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostedCheckoutSessionView" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/hosted-checkout/session/status:
+    get:
+      operationId: getHostedCheckoutStatus
+      tags: [Hosted Checkout]
+      summary: Refresh authoritative hosted checkout status
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutAuthorization" }
+      responses:
+        "200":
+          description: Current authoritative checkout state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostedCheckoutSessionView" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/hosted-checkout/session/launch:
+    post:
+      operationId: launchHostedCheckoutSession
+      tags: [Hosted Checkout]
+      summary: Prepare provider launch data for the token-bound hosted page
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutAuthorization" }
+      responses:
+        "200":
+          description: Hosted-page-only provider launch data.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostedProviderLaunch" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/hosted-checkout/session/cancel:
+    post:
+      operationId: cancelHostedCheckoutSession
+      tags: [Hosted Checkout]
+      summary: Cancel checkout before verified processing begins
+      security: []
+      parameters:
+        - { $ref: "#/components/parameters/CheckoutAuthorization" }
+      responses:
+        "200":
+          description: Cancelled checkout session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostedCheckoutSessionView" }
+        default: { $ref: "#/components/responses/Error" }
   /v1/admin/products:
     get:
       operationId: listAdminProducts
@@ -1377,6 +1437,12 @@ components:
       required: true
       schema: { type: string, minLength: 1, maxLength: 200 }
       description: Client-generated key scoped to the authenticated account and product.
+    CheckoutAuthorization:
+      name: Authorization
+      in: header
+      required: true
+      schema: { type: string, pattern: "^Checkout v[0-9]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" }
+      description: Opaque checkout bearer token from the Billmesh-hosted URL.
     IfMatch:
       name: If-Match
       in: header
@@ -1883,6 +1949,52 @@ components:
     UUID:
       type: string
       format: uuid
+    HostedCheckoutSessionView:
+      type: object
+      additionalProperties: false
+      required: [state, expires_at, success_url, cancel_url, failure_code, display]
+      properties:
+        state: { $ref: "#/components/schemas/PayableStatus" }
+        expires_at: { type: string, format: date-time }
+        success_url: { type: string, format: uri }
+        cancel_url: { type: string, format: uri }
+        failure_code:
+          oneOf:
+            - { $ref: "#/components/schemas/PayableFailureCode" }
+            - { type: "null" }
+        display:
+          type: object
+          additionalProperties: false
+          required: [merchant, product_name, item_name, item_description, amount_minor, currency]
+          properties:
+            merchant:
+              type: object
+              additionalProperties: false
+              required: [display_name, logo_url, accent_color]
+              properties:
+                display_name: { type: string }
+                logo_url: { type: [string, "null"], format: uri }
+                accent_color: { type: string }
+            product_name: { type: string }
+            item_name: { type: string }
+            item_description: { type: [string, "null"] }
+            amount_minor: { type: string, pattern: "^[0-9]+$" }
+            currency: { type: string, pattern: "^[A-Z]{3}$" }
+    HostedProviderLaunch:
+      type: object
+      additionalProperties: false
+      required: [adapter, mode, sdk_url, config]
+      properties:
+        adapter: { type: string }
+        mode: { type: string, enum: [sdk, redirect] }
+        sdk_url: { type: [string, "null"], format: uri }
+        config:
+          type: object
+          additionalProperties:
+            oneOf:
+              - { type: string }
+              - { type: number }
+              - { type: boolean }
     Error:
       type: object
       additionalProperties: false
