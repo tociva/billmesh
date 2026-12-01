@@ -401,8 +401,8 @@ from a browser redirect.
 ### Implementation
 
 - [x] Move Razorpay configuration and HTTP behavior behind the provider adapter.
-- [ ] Move Razorpay order creation and deterministic recovery behind the adapter.
-- [ ] Move checkout launch payload creation into the hosted-page-only adapter
+- [x] Move Razorpay order creation and deterministic recovery behind the adapter.
+- [x] Move checkout launch payload creation into the hosted-page-only adapter
   path.
 - [ ] Move signature verification, webhook parsing, and provider-state mapping
   behind the adapter.
