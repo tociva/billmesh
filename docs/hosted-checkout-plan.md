@@ -408,15 +408,15 @@ from a browser redirect.
   behind the adapter.
 - [x] Preserve raw-body verification, merchant-account validation, amount and
   currency validation, event deduplication, and conflicting-payload detection.
-- [ ] Generalize confirmation and reconciliation so they consume normalized
+- [x] Generalize confirmation and reconciliation so they consume normalized
   adapter evidence rather than Razorpay-specific request types.
-- [ ] Preserve existing provider references for support and financial audit.
-- [ ] Replace `razorpay_checkout` consumer-facing readiness language with generic
+- [x] Preserve existing provider references for support and financial audit.
+- [x] Replace `razorpay_checkout` consumer-facing readiness language with generic
   hosted-checkout capability while retaining safe internal adapter diagnostics.
 
 ### Milestone exit gate
 
-- [ ] Pass all existing Razorpay financial-integrity tests plus the generic
+- [x] Pass all existing Razorpay financial-integrity tests plus the generic
   adapter conformance suite through the hosted checkout path.
 
 ## 8. Webhooks, reconciliation, and financial fulfilment
