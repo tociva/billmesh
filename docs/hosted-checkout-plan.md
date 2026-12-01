@@ -511,19 +511,19 @@ from a browser redirect.
 
 ### Billmesh Console
 
-- [ ] Replace Razorpay-specific checkout models with the redirect-only checkout
+- [x] Replace Razorpay-specific checkout models with the redirect-only checkout
   contract.
-- [ ] Replace subscription modal checkout with navigation to the Billmesh hosted
+- [x] Replace subscription modal checkout with navigation to the Billmesh hosted
   URL and provider-neutral transition polling after return.
-- [ ] Replace credit-pack modal checkout with navigation to the Billmesh hosted
+- [x] Replace credit-pack modal checkout with navigation to the Billmesh hosted
   URL and provider-neutral purchase polling after return.
-- [ ] Remove Razorpay callback submission and the payment confirmation API call
+- [x] Remove Razorpay callback submission and the payment confirmation API call
   from Console flows.
-- [ ] Remove Razorpay script loading, CSP origins, public-key handling, provider
+- [x] Remove Razorpay script loading, CSP origins, public-key handling, provider
   order handling, and provider-specific customer messages from Console.
-- [ ] Preserve pending, delayed, failed, cancelled, expired, offline, and retry
+- [x] Preserve pending, delayed, failed, cancelled, expired, offline, and retry
   UX using only Billmesh states.
-- [ ] Clear checkout and polling state safely when authenticated workspace
+- [x] Clear checkout and polling state safely when authenticated workspace
   context changes.
 
 ### Daybook and other applications

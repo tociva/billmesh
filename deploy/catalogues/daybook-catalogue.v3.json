@@ -124,8 +124,11 @@
           "reconciliation_seconds": 300
         },
         "checkout": {
-          "allowed_redirect_origins": [],
-          "presentation": "modal",
+          "allowed_redirect_origins": [
+            "https://app.daybook.cloud",
+            "https://console.billme.sh"
+          ],
+          "presentation": "provider_hosted",
           "recurring_mandate": false,
           "confirmation": "poll_and_webhook"
         }
