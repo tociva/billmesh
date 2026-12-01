@@ -100,11 +100,15 @@ record for every successful lookup.
 
 1. Check worker health, provider API outcomes, backlog, authentication failures,
    checkpoints, and the newest reconciliation attempt.
-2. Authentication or invalid-response failures require operator attention;
-   transient failures use bounded retry with jitter.
-3. Use the audited `retry` action only after fixing the cause. Never repeatedly
+2. Check the service-level clocks: capture convergence is due within ten minutes
+   after the configured reconciliation delay, inventory checkpoints must finish
+   within 15 minutes, and finance reconciliation must complete daily.
+3. Authentication or invalid-response failures require operator attention;
+   transient failures use bounded retry with jitter and stop after eight claimed
+   attempts as `payment_unresolved`.
+4. Use the audited `retry` action only after fixing the cause. Never repeatedly
    retry a permanent mismatch.
-4. Escalate open finance mismatches to finance and payments engineering. Close
+5. Escalate open finance mismatches to finance and payments engineering. Close
    only after the backlog and all affected issues converge.
 
 ## Escalation and closure

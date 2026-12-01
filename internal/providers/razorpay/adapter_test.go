@@ -320,6 +320,46 @@ func TestCheckoutSignatureUsesStoredOrderAndConstantTimeComparison(t *testing.T)
 	}
 }
 
+func TestReconciliationInventoryIsNormalizedInsideAdapter(t *testing.T) {
+	paymentID, accountID := uuid.New(), uuid.New()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/orders":
+			writeTestJSON(w, map[string]any{"entity": "collection", "count": 1, "items": []any{map[string]any{
+				"id": "order_inventory", "entity": "order", "amount": 500, "amount_due": 500, "currency": "INR",
+				"receipt": "bm_inventory", "status": "created", "created_at": adapterTestTime.Unix(), "notes": map[string]string{
+					"billmesh_payment_id": paymentID.String(), "billmesh_account_id": accountID.String(),
+					"billmesh_environment": "test", "billmesh_operation_ref": "inventory:1",
+				},
+			}}})
+		case r.URL.Path == "/v1/payments/pay_inventory/refunds":
+			writeTestJSON(w, map[string]any{"entity": "collection", "count": 1, "items": []any{map[string]any{
+				"id": "rfnd_inventory", "entity": "refund", "payment_id": "pay_inventory", "status": "processed",
+				"amount": 200, "currency": "INR", "created_at": adapterTestTime.Unix(),
+			}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer provider.Close()
+	adapter := testAdapter(provider.URL, provider.Client())
+	objects, err := adapter.ListProviderObjects(context.Background(), checkout.ProviderInventoryRequest{
+		From: adapterTestTime.Add(-time.Hour), To: adapterTestTime.Add(time.Hour),
+	})
+	if err != nil || len(objects) != 1 {
+		t.Fatalf("objects = %+v, error = %v", objects, err)
+	}
+	object := objects[0]
+	if object.ObjectReference != "order_inventory" || object.BillmeshPaymentReference != paymentID.String() ||
+		object.BillmeshAccountReference != accountID.String() || object.Money != (checkout.Money{AmountMinor: 500, Currency: "INR"}) {
+		t.Fatalf("normalized object = %+v", object)
+	}
+	refunds, err := adapter.ListProviderRefunds(context.Background(), "pay_inventory")
+	if err != nil || len(refunds) != 1 || refunds[0].RefundReference != "rfnd_inventory" || refunds[0].Outcome != checkout.OutcomeRefunded {
+		t.Fatalf("refunds = %+v, error = %v", refunds, err)
+	}
+}
+
 func testAdapter(baseURL string, client *http.Client) *Adapter {
 	adapter := New(Config{
 		Enabled: true, Environment: "test", BaseURL: baseURL, KeyID: "rzp_test_billmesh",

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 )
 
@@ -27,12 +28,32 @@ func TestFetchCapturedProviderPaymentSelectsOnlyExactCapture(t *testing.T) {
 	defer server.Close()
 	worker := reconciliationTestWorker(server)
 
-	observation, found, err := worker.fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+	observation, err := worker.fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !found || observation.PaymentReference != "pay_captured" {
-		t.Fatalf("capture = %q, %t", observation.PaymentReference, found)
+	if observation.Outcome != checkout.OutcomeCaptured || observation.PaymentReference != "pay_captured" {
+		t.Fatalf("capture = %q, %s", observation.PaymentReference, observation.Outcome)
+	}
+}
+
+func TestProviderReconciliationNormalizesNonCapturedStates(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		outcome    checkout.PaymentOutcome
+	}{
+		{name: "unknown", body: `{"entity":"collection","count":0,"items":[]}`, outcome: checkout.OutcomeUnknown},
+		{name: "authorized", body: `{"entity":"collection","count":1,"items":[{"id":"pay_authorized","entity":"payment","order_id":"order_1","status":"authorized","amount":500,"currency":"INR"}]}`, outcome: checkout.OutcomeAuthorized},
+		{name: "refunded", body: `{"entity":"collection","count":1,"items":[{"id":"pay_refunded","entity":"payment","order_id":"order_1","status":"refunded","amount":500,"currency":"INR"}]}`, outcome: checkout.OutcomeRefunded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeTestJSON(w, test.body) }))
+			defer server.Close()
+			observation, err := reconciliationTestWorker(server).fetchProviderObservation(context.Background(), "order_1", 500, "INR")
+			if err != nil || observation.Outcome != test.outcome {
+				t.Fatalf("observation = %+v, error = %v", observation, err)
+			}
+		})
 	}
 }
 
@@ -52,7 +73,7 @@ func TestFetchCapturedProviderPaymentRejectsEveryMismatch(t *testing.T) {
 				writeTestJSON(w, `{"entity":"collection","count":1,"items":[`+test.payment+`]}`)
 			}))
 			defer server.Close()
-			_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+			_, err := reconciliationTestWorker(server).fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 			failure := classifyProviderReconciliationError(err)
 			if failure.code != test.code || !failure.permanent {
 				t.Fatalf("failure = %#v", failure)
@@ -78,7 +99,7 @@ func TestProviderReconciliationHTTPFailuresAreClassified(t *testing.T) {
 				http.Error(w, "provider failure with secret-looking text", test.status)
 			}))
 			defer server.Close()
-			_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+			_, err := reconciliationTestWorker(server).fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 			failure := classifyProviderReconciliationError(err)
 			if failure.code != test.code || failure.permanent != test.permanent {
 				t.Fatalf("failure = %#v", failure)
@@ -101,7 +122,7 @@ func TestProviderReconciliationRejectsMalformedPartialAndTrailingJSON(t *testing
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			writeTestJSON(w, body)
 		}))
-		_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+		_, err := reconciliationTestWorker(server).fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 		server.Close()
 		if err == nil {
 			t.Fatalf("response unexpectedly accepted: %s", body)
@@ -117,7 +138,7 @@ func TestProviderReconciliationRejectsMultipleCapturedPayments(t *testing.T) {
 		]}`)
 	}))
 	defer server.Close()
-	_, _, err := reconciliationTestWorker(server).fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+	_, err := reconciliationTestWorker(server).fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 	failure := classifyProviderReconciliationError(err)
 	if failure.code != "multiple_captured_payments" || !failure.permanent {
 		t.Fatalf("failure = %#v", failure)
@@ -133,7 +154,7 @@ func TestProviderReconciliationTimeoutIsRetryable(t *testing.T) {
 	worker := reconciliationTestWorker(server)
 	worker.client.Timeout = time.Millisecond
 
-	_, _, err := worker.fetchCapturedProviderPayment(context.Background(), "order_1", 500, "INR")
+	_, err := worker.fetchProviderObservation(context.Background(), "order_1", 500, "INR")
 	failure := classifyProviderReconciliationError(err)
 	if failure.code != "provider_transient" || failure.permanent {
 		t.Fatalf("failure = %#v", failure)
@@ -159,21 +180,23 @@ func TestReconciliationBackoffIsBoundedDeterministicAndJittered(t *testing.T) {
 	}
 }
 
-func TestReconciliationOrderValidationAllowsProviderLifecycleChangesOnly(t *testing.T) {
-	expected := razorpayOrderExpectation{
-		PaymentID: uuid.MustParse("00000000-0000-4000-8000-000000000001"),
-		AccountID: uuid.MustParse("00000000-0000-4000-8000-000000000002"),
-		Amount:    500, Currency: "INR", Receipt: "bm_receipt", Environment: "development", OperationRef: "purchase:1",
+func TestReconciliationObjectValidationAllowsProviderLifecycleChangesOnly(t *testing.T) {
+	expected := providerObjectExpectation{
+		paymentID: uuid.MustParse("00000000-0000-4000-8000-000000000001"),
+		accountID: uuid.MustParse("00000000-0000-4000-8000-000000000002"),
+		amount:    500, currency: "INR", receipt: "bm_receipt", environment: "development", operation: "purchase:1",
 	}
-	order := razorpayOrder{
-		ID: "order_1", Entity: "order", Amount: 500, AmountPaid: 500, AmountDue: 0, Currency: "INR",
-		Receipt: "bm_receipt", Status: "paid", Attempts: 2, Notes: expected.notes(), CreatedAt: 1,
+	object := checkout.ProviderObjectSnapshot{
+		ObjectReference: "order_1", IdempotencyReference: "bm_receipt",
+		BillmeshPaymentReference: expected.paymentID.String(), BillmeshAccountReference: expected.accountID.String(),
+		BillmeshEnvironment: "development", OperationReference: "purchase:1",
+		Money: checkout.Money{AmountMinor: 500, Currency: "INR"}, Outcome: checkout.OutcomeCaptured, OccurredAt: time.Unix(1, 0),
 	}
-	if err := validateReconciliationOrder(order, expected); err != nil {
-		t.Fatal(err)
+	if !providerObjectMatchesPayment(object, expected) {
+		t.Fatal("valid normalized provider object was rejected")
 	}
-	order.Currency = "USD"
-	if err := validateReconciliationOrder(order, expected); err == nil {
+	object.Money.Currency = "USD"
+	if providerObjectMatchesPayment(object, expected) {
 		t.Fatal("immutable currency mismatch was accepted")
 	}
 }
@@ -188,7 +211,7 @@ func TestOperatorResolutionNoteValidation(t *testing.T) {
 }
 
 func reconciliationTestWorker(server *httptest.Server) *Worker {
-	worker := &Worker{client: server.Client(), providerEnvironment: "test"}
+	worker := &Worker{client: server.Client()}
 	worker.ConfigureRazorpay(config.RazorpayConfig{
 		Enabled: true, Environment: "test", BaseURL: server.URL,
 		KeyID: "key", KeySecret: "secret", WebhookSecret: "webhook-secret",

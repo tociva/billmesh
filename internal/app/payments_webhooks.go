@@ -474,11 +474,19 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 		return err
 	}
 	if transitionStatus != "requires_payment" && transitionStatus != "processing" {
+		if err := recordLateCaptureIssue(ctx, tx, identity, paymentID, accountID, orderID, providerPaymentID,
+			"verified capture arrived after the subscription transition became "+transitionStatus); err != nil {
+			return err
+		}
 		return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.late_capture",
 			map[string]any{"payment_id": paymentID, "transition_id": transitionID, "reason": "transition_" + transitionStatus})
 	}
 	if checkoutExpires != nil && checkoutExpires.Before(time.Now().UTC()) {
 		if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='expired',failure_code='late_capture',updated_at=now() WHERE id=$1`, transitionID); err != nil {
+			return err
+		}
+		if err := recordLateCaptureIssue(ctx, tx, identity, paymentID, accountID, orderID, providerPaymentID,
+			"verified capture arrived after checkout expiry"); err != nil {
 			return err
 		}
 		return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.late_capture",
@@ -508,6 +516,15 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 	}
 	return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.succeeded",
 		map[string]any{"payment_id": paymentID, "transition_id": transitionID, "subscription_id": subscriptionID, "deferred": deferred})
+}
+
+func recordLateCaptureIssue(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, paymentID, accountID uuid.UUID,
+	objectReference, paymentReference, summary string) error {
+	return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
+		Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
+		AccountID: &accountID, PaymentID: &paymentID, Type: "late_capture",
+		OrderID: objectReference, PaymentRef: paymentReference, Summary: summary,
+	})
 }
 
 func refundSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {

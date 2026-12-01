@@ -56,20 +56,21 @@ func TestRazorpayLateCaptureIsRetainedWithoutActivatingCancelledOrExpiredTransit
 			}
 
 			var transitionStatus, paymentStatus, storedPaymentID, reason string
-			var subscriptions, lateEvents, providerEvents int
+			var subscriptions, lateEvents, providerEvents, lateIssues int
 			err := pool.QueryRow(context.Background(), `SELECT t.status,p.status,p.provider_payment_id,
 				(SELECT count(*) FROM subscriptions s WHERE s.account_id=t.account_id AND s.product_id=t.product_id),
 				(SELECT count(*) FROM outbox_events e WHERE e.aggregate_type='payment' AND e.aggregate_id=p.id AND e.event_type='payment.late_capture'),
 				COALESCE((SELECT e.payload->>'reason' FROM outbox_events e WHERE e.aggregate_type='payment' AND e.aggregate_id=p.id AND e.event_type='payment.late_capture' ORDER BY e.created_at DESC LIMIT 1),''),
-				(SELECT count(*) FROM provider_events pe WHERE pe.provider_event_id=$2 AND pe.processed_at IS NOT NULL)
+				(SELECT count(*) FROM provider_events pe WHERE pe.provider_event_id=$2 AND pe.processed_at IS NOT NULL),
+				(SELECT count(*) FROM reconciliation_issues ri WHERE ri.payment_id=p.id AND ri.issue_type='late_capture' AND ri.status='open')
 				FROM subscription_transitions t JOIN payments p ON p.transition_id=t.id WHERE t.id=$1`, transition.ID, eventID).
-				Scan(&transitionStatus, &paymentStatus, &storedPaymentID, &subscriptions, &lateEvents, &reason, &providerEvents)
+				Scan(&transitionStatus, &paymentStatus, &storedPaymentID, &subscriptions, &lateEvents, &reason, &providerEvents, &lateIssues)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if transitionStatus != terminal || paymentStatus != "captured" || storedPaymentID != providerPaymentID || subscriptions != 0 || lateEvents != 1 || reason == "" || providerEvents != 1 {
-				t.Fatalf("late capture was not retained safely: transition=%s payment=%s provider_payment=%s subscriptions=%d events=%d reason=%q provider_events=%d",
-					transitionStatus, paymentStatus, storedPaymentID, subscriptions, lateEvents, reason, providerEvents)
+			if transitionStatus != terminal || paymentStatus != "captured" || storedPaymentID != providerPaymentID || subscriptions != 0 || lateEvents != 1 || reason == "" || providerEvents != 1 || lateIssues != 1 {
+				t.Fatalf("late capture was not retained safely: transition=%s payment=%s provider_payment=%s subscriptions=%d events=%d reason=%q provider_events=%d issues=%d",
+					transitionStatus, paymentStatus, storedPaymentID, subscriptions, lateEvents, reason, providerEvents, lateIssues)
 			}
 
 			after := testkit.Decode[snapshotResponse](t, h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/billing-snapshot?product=daybook", nil, token))

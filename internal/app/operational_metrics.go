@@ -26,11 +26,14 @@ func (w *Worker) refreshOperationalMetricsIfDue(ctx context.Context) error {
 }
 
 func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
+	identity := w.providerIdentity()
 	paymentStates := []string{"created", "authorized", "captured", "failed", "refunded"}
 	for _, state := range paymentStates {
 		w.metrics.set("billmesh_razorpay_payment_records", metricLabels{"state": state}, 0)
 	}
-	rows, err := w.pool.Query(ctx, `SELECT status::text,count(*) FROM payments WHERE provider='razorpay' AND provider_environment=$1 GROUP BY status`, w.providerEnvironment)
+	rows, err := w.pool.Query(ctx, `SELECT status::text,count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
+		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider')) GROUP BY status`,
+		identity.Provider, identity.Environment, identity.MerchantAccount)
 	if err != nil {
 		return err
 	}
@@ -50,18 +53,20 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	rows.Close()
 
 	var count int64
-	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE provider='razorpay' AND provider_environment=$1
-		AND status IN ('created','authorized') AND provider_order_id IS NOT NULL
-		AND reconciliation_outcome IS DISTINCT FROM 'attention_required'`, w.providerEnvironment).Scan(&count); err != nil {
+	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
+		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		AND status IN ('created','authorized') AND COALESCE(provider_object_id,provider_order_id) IS NOT NULL
+		AND reconciliation_outcome IS DISTINCT FROM 'attention_required'`, identity.Provider, identity.Environment, identity.MerchantAccount).Scan(&count); err != nil {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_reconciliation_backlog", nil, float64(count))
 
-	issueTypes := []string{"provider_authentication", "provider_order_missing", "provider_response_invalid", "orphan_order", "captured_payment_missing", "capture_mismatch", "invoice_mismatch", "ledger_mismatch", "refund_mismatch"}
+	issueTypes := []string{"provider_authentication", "provider_order_missing", "provider_response_invalid", "orphan_order", "captured_payment_missing", "capture_mismatch", "invoice_mismatch", "ledger_mismatch", "refund_mismatch", "late_capture", "payment_unresolved", "provider_terminal_state"}
 	for _, issueType := range issueTypes {
 		w.metrics.set("billmesh_razorpay_reconciliation_issues", metricLabels{"type": issueType}, 0)
 	}
-	rows, err = w.pool.Query(ctx, `SELECT issue_type,count(*) FROM reconciliation_issues WHERE provider='razorpay' AND provider_environment=$1 AND status<>'resolved' GROUP BY issue_type`, w.providerEnvironment)
+	rows, err = w.pool.Query(ctx, `SELECT issue_type,count(*) FROM reconciliation_issues WHERE provider=$1 AND provider_environment=$2
+		AND provider_merchant_account=$3 AND status<>'resolved' GROUP BY issue_type`, identity.Provider, identity.Environment, identity.MerchantAccount)
 	if err != nil {
 		return err
 	}
@@ -79,11 +84,13 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	}
 	rows.Close()
 
-	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments p WHERE p.provider='razorpay' AND p.provider_environment=$1 AND p.status='captured' AND (
+	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments p WHERE p.provider=$1 AND p.provider_environment=$2
+		AND (p.provider_merchant_account=$3 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.status='captured' AND (
 		NOT EXISTS(SELECT 1 FROM invoices i WHERE i.payment_id=p.id) OR
 		(p.credit_pack_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM credit_grants g WHERE g.operation_ref='payment:'||p.id::text)) OR
 		(p.transition_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM subscription_transitions t WHERE t.id=p.transition_id AND t.status='completed'))
-	)`, w.providerEnvironment).Scan(&count); err != nil {
+	)`, identity.Provider, identity.Environment, identity.MerchantAccount).Scan(&count); err != nil {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_captured_unfulfilled", nil, float64(count))

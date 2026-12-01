@@ -47,7 +47,7 @@ func TestHostedCheckoutMigrationFromFreshDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	requireMigrationVersion(t, ctx, pool, 28)
+	requireMigrationVersion(t, ctx, pool, 29)
 	for _, table := range []string{"checkout_sessions", "credit_pack_purchases"} {
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx,
@@ -63,7 +63,7 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	requireMigrationVersion(t, ctx, pool, 28)
+	requireMigrationVersion(t, ctx, pool, 29)
 	testkit.Truncate(t, pool)
 
 	accountID := uuid.New()
@@ -79,6 +79,8 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 		'test','merchant-test','hosted_v1')`, paymentID, accountID, operationRef)
 	require.NoError(t, err)
 
+	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
+	requireMigrationVersion(t, ctx, pool, 28)
 	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
 	requireMigrationVersion(t, ctx, pool, 27)
 	err = database.Migrate(ctx, databaseURL, "down")
@@ -97,7 +99,7 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 
 	t.Cleanup(func() {
 		if migrateErr := database.Migrate(ctx, databaseURL, "up"); migrateErr != nil {
-			t.Errorf("restore migration 28 during cleanup: %v", migrateErr)
+			t.Errorf("restore migration 29 during cleanup: %v", migrateErr)
 			return
 		}
 		if _, deleteErr := pool.Exec(ctx, `DELETE FROM payments WHERE id=$1`, legacyPaymentID); deleteErr != nil {
@@ -123,7 +125,7 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, database.Migrate(ctx, databaseURL, "up"))
-	requireMigrationVersion(t, ctx, pool, 28)
+	requireMigrationVersion(t, ctx, pool, 29)
 
 	var purpose, contract, merchantAccount, providerObjectID string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT purpose,checkout_contract,
@@ -134,6 +136,8 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 	require.Equal(t, "legacy-unscoped", merchantAccount)
 	require.Equal(t, legacyOrderID, providerObjectID)
 
+	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
+	requireMigrationVersion(t, ctx, pool, 28)
 	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
 	requireMigrationVersion(t, ctx, pool, 27)
 	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
@@ -148,7 +152,7 @@ func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
 	require.Equal(t, legacyOrderID, restoredOrderID)
 
 	require.NoError(t, database.Migrate(ctx, databaseURL, "up"))
-	requireMigrationVersion(t, ctx, pool, 28)
+	requireMigrationVersion(t, ctx, pool, 29)
 }
 
 func requireDatabaseURL(t *testing.T) string {

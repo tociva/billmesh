@@ -336,6 +336,34 @@ type RefundRequest struct {
 	IdempotencyReference string
 }
 
+// ProviderInventoryRequest bounds an adapter-owned provider object scan. The
+// adapter translates provider pagination and wire fields into normalized
+// snapshots before reconciliation sees them.
+type ProviderInventoryRequest struct {
+	From time.Time
+	To   time.Time
+}
+
+type ProviderObjectSnapshot struct {
+	ObjectReference          string
+	IdempotencyReference     string
+	BillmeshPaymentReference string
+	BillmeshAccountReference string
+	BillmeshEnvironment      string
+	OperationReference       string
+	Money                    Money
+	Outcome                  PaymentOutcome
+	OccurredAt               time.Time
+}
+
+type ProviderRefundSnapshot struct {
+	PaymentReference string
+	RefundReference  string
+	Money            Money
+	Outcome          PaymentOutcome
+	OccurredAt       time.Time
+}
+
 // ProviderObservation is validated again by generic orchestration against the
 // persisted adapter pin and expected money before it may affect Billmesh state.
 type ProviderObservation struct {
@@ -392,6 +420,16 @@ type ProviderAdapter interface {
 	FetchPayment(context.Context, FetchRequest) (ProviderObservation, error)
 	Cancel(context.Context, CancelRequest) (ProviderObservation, error)
 	Refund(context.Context, RefundRequest) (ProviderObservation, error)
+}
+
+// ReconciliationAdapter is implemented by providers eligible for background
+// recovery and financial reconciliation. Adding such a provider does not
+// require worker changes; provider wire formats and pagination stay inside the
+// adapter.
+type ReconciliationAdapter interface {
+	ProviderAdapter
+	ListProviderObjects(context.Context, ProviderInventoryRequest) ([]ProviderObjectSnapshot, error)
+	ListProviderRefunds(context.Context, string) ([]ProviderRefundSnapshot, error)
 }
 
 func sortedStrings(values []string) []string {

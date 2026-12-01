@@ -69,6 +69,31 @@ open reconciliation issue. Orphan discovery also uses the Billmesh identifiers
 stored in Razorpay order notes to reattach an exact ambiguous order or raise an
 issue when no safe local mapping exists.
 
+### Reconciliation service levels
+
+- Missing-webhook capture recovery begins after the product's snapshotted
+  `reconciliation_seconds` delay (300 seconds by default) and the next worker
+  cycle. When Razorpay is reachable, an exact capture should converge in that
+  first attempt.
+- Provider inventory is scanned at most once every five minutes per provider,
+  environment, and merchant account. Each scan covers the preceding 24 hours.
+- Transient payment-fetch failures use deterministic exponential backoff with
+  ±20% jitter. Automatic processing is bounded to eight claimed attempts; the
+  eighth unresolved attempt stops scheduling and opens `payment_unresolved`.
+- Authentication, malformed response, missing object, multiple capture, refund,
+  terminal-state, immutable-field, and late-capture disagreements enter
+  `attention_required` immediately and create or update an operator-visible
+  reconciliation issue.
+- Finance reconciliation runs at least daily for captured and refunded
+  payments. Any invoice, grant, ledger, credit-note, capture, or refund mismatch
+  remains open until an audited operator action resolves it.
+
+Page payments engineering when a captured payment has not converged within ten
+minutes of its configured reconciliation delay, when any automatic attempt
+reaches `attention_required`, or when the inventory checkpoint has not completed
+for 15 minutes. Provider outage time is excluded from the first target but not
+from paging and incident ownership.
+
 Operators use the Admin API rather than editing financial tables:
 
 - `GET /v1/admin/reconciliation/issues?status=open` lists unresolved issues.

@@ -452,18 +452,18 @@ from a browser redirect.
 
 ### Reconciliation
 
-- [ ] Generalize reconciliation workers and checkpoints by provider adapter.
-- [ ] Recover captured payments when a webhook is delayed or permanently lost.
-- [ ] Reconcile unknown, authorized, captured, refunded, and conflicting states
+- [x] Generalize reconciliation workers and checkpoints by provider adapter.
+- [x] Recover captured payments when a webhook is delayed or permanently lost.
+- [x] Reconcile unknown, authorized, captured, refunded, and conflicting states
   without trusting browser evidence.
-- [ ] Create operator-visible issues for orphan objects, amount or currency
+- [x] Create operator-visible issues for orphan objects, amount or currency
   mismatch, late capture, missing fulfilment, refund mismatch, and adapter error.
-- [ ] Add bounded retry, backoff, dead-letter or attention-required behavior, and
+- [x] Add bounded retry, backoff, dead-letter or attention-required behavior, and
   documented service-level objectives.
 
 ### Milestone exit gate
 
-- [ ] Prove duplicate, delayed, reversed-order, missing-webhook, reconciliation,
+- [x] Prove duplicate, delayed, reversed-order, missing-webhook, reconciliation,
   refund, and concurrent evidence paths converge without duplicate fulfilment.
 
 ## 9. Paid-purpose integration

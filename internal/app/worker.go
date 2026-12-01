@@ -17,9 +17,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 	"github.com/tociva/billmesh/internal/products"
-	razorpayprovider "github.com/tociva/billmesh/internal/providers/razorpay"
 	"github.com/tociva/billmesh/internal/wallets"
 )
 
@@ -28,8 +28,7 @@ type Worker struct {
 	client               *http.Client
 	interval             time.Duration
 	log                  *slog.Logger
-	provider             *razorpayprovider.Adapter
-	providerEnvironment  string
+	provider             checkout.ReconciliationAdapter
 	metrics              *paymentMetrics
 	rawPayloadRetention  time.Duration
 	lastRetentionCleanup time.Time
@@ -53,13 +52,17 @@ func (w *Worker) ConfigureOperationalRetention(rawPayloadRetention time.Duration
 }
 
 func (w *Worker) ConfigureRazorpay(provider config.RazorpayConfig) {
-	w.provider = newRazorpayProvider(provider, w.client)
-	w.provider.SetRequestObserver(func(operation string, response *http.Response, err error, duration time.Duration) {
+	adapter := newRazorpayProvider(provider, w.client)
+	adapter.SetRequestObserver(func(operation string, response *http.Response, err error, duration time.Duration) {
 		if w.metrics != nil {
 			w.metrics.providerCall(operation, response, err, duration)
 		}
 	})
-	w.providerEnvironment = provider.Environment
+	w.ConfigurePaymentProvider(adapter)
+}
+
+func (w *Worker) ConfigurePaymentProvider(provider checkout.ReconciliationAdapter) {
+	w.provider = provider
 }
 func (w *Worker) Run(ctx context.Context) error {
 	ticker := time.NewTicker(w.interval)
