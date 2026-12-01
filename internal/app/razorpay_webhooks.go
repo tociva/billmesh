@@ -478,6 +478,8 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 		}
 
 		switch observation.ProviderEventType {
+		case "payment.authorized":
+			err = applyProviderProcessing(ctx, tx, observation)
 		case "payment.captured", "order.paid":
 			err = applyProviderCapture(ctx, tx, observation)
 		case "payment.failed":

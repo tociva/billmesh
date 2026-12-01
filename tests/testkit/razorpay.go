@@ -45,6 +45,11 @@ func RazorpayPaymentCaptured(eventID, orderID, paymentID string, amount int64, c
 	return razorpayFixture(eventID, "payment.captured", []string{"payment"}, map[string]map[string]any{"payment": {"entity": payment}})
 }
 
+func RazorpayPaymentAuthorized(eventID, orderID, paymentID string, amount int64, currency string) RazorpayWebhookFixture {
+	payment := razorpayPaymentEntity(orderID, paymentID, "authorized", amount, currency)
+	return razorpayFixture(eventID, "payment.authorized", []string{"payment"}, map[string]map[string]any{"payment": {"entity": payment}})
+}
+
 func RazorpayPaymentFailed(eventID, orderID, paymentID string, amount int64, currency string) RazorpayWebhookFixture {
 	payment := razorpayPaymentEntity(orderID, paymentID, "failed", amount, currency)
 	return razorpayFixture(eventID, "payment.failed", []string{"payment"}, map[string]map[string]any{"payment": {"entity": payment}})

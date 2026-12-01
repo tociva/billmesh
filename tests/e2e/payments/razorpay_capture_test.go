@@ -21,12 +21,13 @@ func TestRazorpayAuthorizedPaymentDoesNotFulfil(t *testing.T) {
 	h, pool, _, _, order := captureOrderFixture(t, "authorized-only")
 	config := order.Checkout.ClientConfig
 	eventID := testkit.Unique("evt_authorized")
+	providerPaymentID := testkit.Unique("pay_authorized")
 	raw := []byte(fmt.Sprintf(`{"entity":"event","account_id":"%s","event":"payment.authorized","payload":{"payment":{"entity":{"id":"%s","entity":"payment","order_id":"%s","status":"authorized","amount":%d,"currency":"%s"}}}}`,
-		testkit.RazorpayTestAccountID, testkit.Unique("pay_authorized"), config.OrderID, config.AmountMinor, config.Currency))
+		testkit.RazorpayTestAccountID, providerPaymentID, config.OrderID, config.AmountMinor, config.Currency))
 	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayWebhookFixture{EventID: eventID, Raw: raw}, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("signed payment.authorized returned %d", status)
 	}
-	assertUnfulfilledPayment(t, pool, order.PaymentID, eventID, true)
+	assertUnfulfilledPaymentState(t, pool, order.PaymentID, eventID, true, "authorized", providerPaymentID)
 }
 
 func TestRazorpayCaptureRejectsCrossEnvironmentOrder(t *testing.T) {
@@ -186,6 +187,10 @@ func captureOrderFixture(t *testing.T, prefix string) (*testkit.HTTP, *pgxpool.P
 }
 
 func assertUnfulfilledPayment(t *testing.T, pool *pgxpool.Pool, paymentID, eventID string, eventPersisted bool) {
+	assertUnfulfilledPaymentState(t, pool, paymentID, eventID, eventPersisted, "created", "")
+}
+
+func assertUnfulfilledPaymentState(t *testing.T, pool *pgxpool.Pool, paymentID, eventID string, eventPersisted bool, expectedStatus, expectedProviderPaymentID string) {
 	t.Helper()
 	var status string
 	var providerPaymentID *string
@@ -204,7 +209,9 @@ func assertUnfulfilledPayment(t *testing.T, pool *pgxpool.Pool, paymentID, event
 	if eventPersisted {
 		wantEvents = 1
 	}
-	if status != "created" || providerPaymentID != nil || grants != 0 || ledger != 0 || invoices != 0 || events != wantEvents {
+	providerPaymentMatches := expectedProviderPaymentID == "" && providerPaymentID == nil ||
+		expectedProviderPaymentID != "" && providerPaymentID != nil && *providerPaymentID == expectedProviderPaymentID
+	if status != expectedStatus || !providerPaymentMatches || grants != 0 || ledger != 0 || invoices != 0 || events != wantEvents {
 		t.Fatalf("unexpected unfulfilled state: status=%s provider_payment=%v grants=%d ledger=%d invoices=%d events=%d want_events=%d",
 			status, providerPaymentID, grants, ledger, invoices, events, wantEvents)
 	}

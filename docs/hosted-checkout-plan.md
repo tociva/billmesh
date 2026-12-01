@@ -476,10 +476,10 @@ from a browser redirect.
   payment.
 - [x] Align checkout-session expiry exactly with transition expiry.
 - [x] Keep free and period-end transitions working without a checkout session.
-- [ ] Complete transitions only from normalized authoritative payment evidence.
-- [ ] Preserve transition polling, ETags, billing revisions, snapshots, invoices,
+- [x] Complete transitions only from normalized authoritative payment evidence.
+- [x] Preserve transition polling, ETags, billing revisions, snapshots, invoices,
   entitlements, and application events.
-- [ ] Apply the approved late-capture and cancellation policy without silently
+- [x] Apply the approved late-capture and cancellation policy without silently
   granting or retaining funds incorrectly.
 
 ### Credit-pack purchases

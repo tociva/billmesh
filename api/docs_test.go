@@ -190,9 +190,10 @@ func registeredRoutes(t *testing.T, filename string) map[string]bool {
 	if err != nil {
 		t.Fatalf("read %s: %v", filename, err)
 	}
-	matches := regexp.MustCompile(`HandleFunc\("([A-Z]+) ([^"]+)"`).FindAllStringSubmatch(string(raw), -1)
-	routes := make(map[string]bool, len(matches))
-	for _, match := range matches {
+	functionMatches := regexp.MustCompile(`HandleFunc\("([A-Z]+) ([^"]+)"`).FindAllStringSubmatch(string(raw), -1)
+	handlerMatches := regexp.MustCompile(`Handle\("([A-Z]+) (/v1/[^"]+)"`).FindAllStringSubmatch(string(raw), -1)
+	routes := make(map[string]bool, len(functionMatches)+len(handlerMatches))
+	for _, match := range append(functionMatches, handlerMatches...) {
 		routes[match[1]+" "+match[2]] = true
 	}
 	return routes

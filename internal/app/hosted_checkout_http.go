@@ -17,6 +17,7 @@ import (
 
 type hostedCheckoutSessionRow struct {
 	id, accountID, paymentID uuid.UUID
+	transitionID, purchaseID *uuid.UUID
 	application, environment string
 	state, purpose           string
 	failureCode              *string
@@ -89,10 +90,11 @@ func (a *API) loadHostedCheckoutSession(ctx context.Context, token string) (host
 	}
 	hash := sha256.Sum256([]byte(token))
 	var row hostedCheckoutSessionRow
-	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.application,cs.environment,cs.state,cs.purpose,cs.failure_code,
+	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.subscription_transition_id,cs.credit_pack_purchase_id,
+		cs.application,cs.environment,cs.state,cs.purpose,cs.failure_code,
 		cs.expires_at,cs.success_url,cs.cancel_url,cs.branding_snapshot,p.provider_object_id,cs.created_at,cs.token_version
 		FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id WHERE cs.token_hash=$1`, hash[:]).Scan(
-		&row.id, &row.accountID, &row.paymentID, &row.application, &row.environment, &row.state, &row.purpose,
+		&row.id, &row.accountID, &row.paymentID, &row.transitionID, &row.purchaseID, &row.application, &row.environment, &row.state, &row.purpose,
 		&row.failureCode, &row.expiresAt, &row.successURL, &row.cancelURL, &row.branding, &row.providerObject,
 		&row.createdAt, &row.tokenVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -203,15 +205,35 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		var state, paymentStatus string
-		if err := tx.QueryRow(r.Context(), `SELECT cs.state,p.status FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
-			WHERE cs.id=$1 FOR UPDATE OF cs,p`, row.id).Scan(&state, &paymentStatus); err != nil {
+		var paymentStatus string
+		if err := tx.QueryRow(r.Context(), `SELECT status FROM payments WHERE id=$1 FOR UPDATE`, row.paymentID).Scan(&paymentStatus); err != nil {
+			return err
+		}
+		var subjectStatus string
+		if row.purpose == string(checkout.PurposeSubscriptionTransition) {
+			if row.transitionID == nil {
+				return errors.New("checkout transition is missing")
+			}
+			if err := tx.QueryRow(r.Context(), `SELECT status FROM subscription_transitions WHERE id=$1 FOR UPDATE`, *row.transitionID).Scan(&subjectStatus); err != nil {
+				return err
+			}
+		} else {
+			if row.purchaseID == nil {
+				return errors.New("checkout purchase is missing")
+			}
+			if err := tx.QueryRow(r.Context(), `SELECT status FROM credit_pack_purchases WHERE id=$1 FOR UPDATE`, *row.purchaseID).Scan(&subjectStatus); err != nil {
+				return err
+			}
+		}
+		var state string
+		if err := tx.QueryRow(r.Context(), `SELECT state FROM checkout_sessions WHERE id=$1 FOR UPDATE`, row.id).Scan(&state); err != nil {
 			return err
 		}
 		if state == "cancelled" {
 			return nil
 		}
-		if (state != "open" && state != "launched" && state != "abandoned") || paymentStatus != "created" {
+		if subjectStatus != "requires_payment" || (state != "open" && state != "launched" && state != "abandoned") ||
+			(paymentStatus != "created" && paymentStatus != "failed") {
 			return errors.New("checkout is not cancellable")
 		}
 		if _, err := tx.Exec(r.Context(), `UPDATE checkout_sessions SET state='cancelled',failure_code='checkout_cancelled',
@@ -220,10 +242,10 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		}
 		if row.purpose == string(checkout.PurposeSubscriptionTransition) {
 			_, err = tx.Exec(r.Context(), `UPDATE subscription_transitions SET status='cancelled',failure_code='checkout_cancelled',updated_at=now()
-				WHERE id=(SELECT subscription_transition_id FROM checkout_sessions WHERE id=$1) AND status='requires_payment'`, row.id)
+				WHERE id=$1 AND status='requires_payment'`, *row.transitionID)
 		} else {
 			_, err = tx.Exec(r.Context(), `UPDATE credit_pack_purchases SET status='cancelled',failure_code='checkout_cancelled',revision=revision+1,updated_at=now()
-				WHERE id=(SELECT credit_pack_purchase_id FROM checkout_sessions WHERE id=$1) AND status='requires_payment'`, row.id)
+				WHERE id=$1 AND status='requires_payment'`, *row.purchaseID)
 		}
 		return err
 	})

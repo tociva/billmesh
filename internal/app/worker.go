@@ -243,6 +243,56 @@ func (w *Worker) process(ctx context.Context) error {
 }
 
 func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
+	timedOutRows, err := w.pool.Query(ctx, `SELECT id,payment_id,subscription_transition_id FROM checkout_sessions
+		WHERE state='processing' AND processing_deadline_at<=now() AND subscription_transition_id IS NOT NULL
+		ORDER BY processing_deadline_at,id LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	type timedOutSession struct{ sessionID, paymentID, transitionID uuid.UUID }
+	var timedOut []timedOutSession
+	for timedOutRows.Next() {
+		var item timedOutSession
+		if err := timedOutRows.Scan(&item.sessionID, &item.paymentID, &item.transitionID); err != nil {
+			timedOutRows.Close()
+			return err
+		}
+		timedOut = append(timedOut, item)
+	}
+	if err := timedOutRows.Err(); err != nil {
+		timedOutRows.Close()
+		return err
+	}
+	timedOutRows.Close()
+	for _, item := range timedOut {
+		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+			var paymentStatus, transitionStatus, sessionState string
+			var deadline time.Time
+			if err := tx.QueryRow(ctx, `SELECT status FROM payments WHERE id=$1 FOR UPDATE`, item.paymentID).Scan(&paymentStatus); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT status FROM subscription_transitions WHERE id=$1 FOR UPDATE`, item.transitionID).Scan(&transitionStatus); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT state,processing_deadline_at FROM checkout_sessions WHERE id=$1 FOR UPDATE`, item.sessionID).
+				Scan(&sessionState, &deadline); err != nil {
+				return err
+			}
+			if sessionState != "processing" || transitionStatus != "processing" || deadline.After(time.Now().UTC()) ||
+				paymentStatus == "captured" || paymentStatus == "refunded" {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='failed',failure_code='payment_processing_timeout',
+				version=version+1,updated_at=now() WHERE id=$1`, item.sessionID); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='failed',
+				failure_code='payment_processing_timeout',updated_at=now() WHERE id=$1`, item.transitionID)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
 	if _, err := w.pool.Exec(ctx, `WITH expired AS (
 		UPDATE subscription_transitions SET status='expired',failure_code='checkout_expired',updated_at=now()
 		WHERE status='requires_payment' AND checkout_expires_at<=now() RETURNING id
@@ -270,7 +320,7 @@ func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
 	for _, id := range ids {
 		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			return applySubscriptionTransition(ctx, tx, id, "")
-		}); err != nil && !errors.Is(err, errTransitionNotPayable) {
+		}); err != nil && !errors.Is(err, errTransitionNotPayable) && !errors.Is(err, errTransitionPaymentMissing) {
 			return err
 		}
 	}

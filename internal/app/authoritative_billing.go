@@ -26,6 +26,7 @@ var (
 	errTransitionRevisionChanged = errors.New("billing state changed while creating the transition")
 	errTransitionReplay          = errors.New("subscription transition idempotent replay")
 	errTransitionNotPayable      = errors.New("subscription transition no longer accepts payment")
+	errTransitionPaymentMissing  = errors.New("paid subscription transition requires a verified captured payment")
 	errOnboardingPlan            = errors.New("product policy requires an active default Free plan")
 	errOnboardingEligibility     = errors.New("customer is not eligible for the product default Free plan")
 )
@@ -736,22 +737,52 @@ func (a *API) cancelSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 	}
 	var affected int64
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), `UPDATE subscription_transitions t SET status='cancelled',
-			failure_code=CASE WHEN EXISTS(SELECT 1 FROM checkout_sessions cs WHERE cs.subscription_transition_id=t.id)
-				THEN 'checkout_cancelled' ELSE failure_code END,updated_at=now()
-			WHERE id=$1 AND account_id=$2 AND status IN ('requires_payment','processing')
-			AND NOT EXISTS(SELECT 1 FROM checkout_sessions cs WHERE cs.subscription_transition_id=t.id
-				AND cs.state IN ('processing','completed'))`, id, accountID)
+		var paymentStatus string
+		err := tx.QueryRow(r.Context(), `SELECT status FROM payments WHERE transition_id=$1 FOR UPDATE`, id).Scan(&paymentStatus)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err == nil && (paymentStatus == "authorized" || paymentStatus == "captured" || paymentStatus == "refunded") {
+			return nil
+		}
+		var transitionStatus string
+		err = tx.QueryRow(r.Context(), `SELECT status FROM subscription_transitions WHERE id=$1 AND account_id=$2 FOR UPDATE`, id, accountID).
+			Scan(&transitionStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if transitionStatus != "requires_payment" && transitionStatus != "processing" {
+			return nil
+		}
+		var sessionState string
+		err = tx.QueryRow(r.Context(), `SELECT state FROM checkout_sessions WHERE subscription_transition_id=$1 FOR UPDATE`, id).
+			Scan(&sessionState)
+		sessionExists := err == nil
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		err = nil
+		if sessionExists && (sessionState == "processing" || sessionState == "completed") {
+			return nil
+		}
+		failureCode := any(nil)
+		if sessionExists {
+			failureCode = "checkout_cancelled"
+		}
+		tag, err := tx.Exec(r.Context(), `UPDATE subscription_transitions SET status='cancelled',
+			failure_code=COALESCE($3,failure_code),updated_at=now() WHERE id=$1 AND account_id=$2`, id, accountID, failureCode)
 		if err != nil {
 			return err
 		}
 		affected = tag.RowsAffected()
-		if affected != 1 {
-			return nil
+		if sessionExists {
+			_, err = tx.Exec(r.Context(), `UPDATE checkout_sessions SET state='cancelled',failure_code='checkout_cancelled',
+				cancelled_at=COALESCE(cancelled_at,now()),version=version+1,updated_at=now()
+				WHERE subscription_transition_id=$1 AND state IN ('open','launched','abandoned')`, id)
 		}
-		_, err = tx.Exec(r.Context(), `UPDATE checkout_sessions SET state='cancelled',failure_code='checkout_cancelled',
-			cancelled_at=COALESCE(cancelled_at,now()),version=version+1,updated_at=now()
-			WHERE subscription_transition_id=$1 AND state IN ('open','launched','abandoned')`, id)
 		return err
 	})
 	if err != nil {
@@ -1058,6 +1089,25 @@ func (a *API) requestCurrentCancellation(w http.ResponseWriter, r *http.Request)
 }
 
 func applySubscriptionTransition(ctx context.Context, tx pgx.Tx, transitionID uuid.UUID, providerPaymentID string) error {
+	var expectedModel string
+	if err := tx.QueryRow(ctx, `SELECT billing_model FROM subscription_transitions WHERE id=$1`, transitionID).Scan(&expectedModel); err != nil {
+		return err
+	}
+	var paymentStatus string
+	var capturedPaymentID *string
+	if expectedModel == "paid" {
+		err := tx.QueryRow(ctx, `SELECT status,provider_payment_id FROM payments WHERE transition_id=$1 FOR UPDATE`, transitionID).
+			Scan(&paymentStatus, &capturedPaymentID)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && (paymentStatus != "captured" || capturedPaymentID == nil || *capturedPaymentID == "") {
+			return errTransitionPaymentMissing
+		}
+		if err != nil {
+			return err
+		}
+		if providerPaymentID != "" && providerPaymentID != *capturedPaymentID {
+			return errProviderEvidenceMismatch
+		}
+	}
 	var accountID, productID, targetPlanID uuid.UUID
 	var subscriptionID *uuid.UUID
 	var targetVersion, price, credits, policyVersion, entitlementSchemaVersion int64
@@ -1079,6 +1129,9 @@ func applySubscriptionTransition(ctx context.Context, tx pgx.Tx, transitionID uu
 	}
 	if status == "cancelled" || status == "failed" || status == "expired" {
 		return errTransitionNotPayable
+	}
+	if model != expectedModel {
+		return errors.New("subscription transition billing model changed during fulfilment")
 	}
 	if effective == "period_end" && (effectiveAt == nil || effectiveAt.After(time.Now().UTC())) {
 		return errors.New("subscription transition is not yet effective")

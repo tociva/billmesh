@@ -75,9 +75,10 @@ func (a *Adapter) ParseAndVerifyWebhook(_ context.Context, request checkout.Webh
 	}
 
 	switch envelope.Event {
-	case "payment.captured", "payment.failed":
+	case "payment.authorized", "payment.captured", "payment.failed":
 		payment := envelope.Payload.Payment.Entity
 		if payment.Entity != "payment" || payment.ID == "" || payment.OrderID == "" || payment.Amount <= 0 || payment.Currency == "" ||
+			(envelope.Event == "payment.authorized" && payment.Status != "authorized") ||
 			(envelope.Event == "payment.captured" && payment.Status != "captured") || (envelope.Event == "payment.failed" && payment.Status != "failed") {
 			return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, errors.New("contradictory payment entity"))
 		}

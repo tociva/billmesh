@@ -55,22 +55,23 @@ func TestRazorpayLateCaptureIsRetainedWithoutActivatingCancelledOrExpiredTransit
 				t.Fatalf("late capture returned %d", status)
 			}
 
-			var transitionStatus, paymentStatus, storedPaymentID, reason string
+			var transitionStatus, paymentStatus, storedPaymentID, reason, refundMode string
 			var subscriptions, lateEvents, providerEvents, lateIssues int
 			err := pool.QueryRow(context.Background(), `SELECT t.status,p.status,p.provider_payment_id,
 				(SELECT count(*) FROM subscriptions s WHERE s.account_id=t.account_id AND s.product_id=t.product_id),
 				(SELECT count(*) FROM outbox_events e WHERE e.aggregate_type='payment' AND e.aggregate_id=p.id AND e.event_type='payment.late_capture'),
 				COALESCE((SELECT e.payload->>'reason' FROM outbox_events e WHERE e.aggregate_type='payment' AND e.aggregate_id=p.id AND e.event_type='payment.late_capture' ORDER BY e.created_at DESC LIMIT 1),''),
 				(SELECT count(*) FROM provider_events pe WHERE pe.provider_event_id=$2 AND pe.processed_at IS NOT NULL),
-				(SELECT count(*) FROM reconciliation_issues ri WHERE ri.payment_id=p.id AND ri.issue_type='late_capture' AND ri.status='open')
+				(SELECT count(*) FROM reconciliation_issues ri WHERE ri.payment_id=p.id AND ri.issue_type='late_capture' AND ri.status='open'),
+				COALESCE((SELECT ri.details->>'refund_mode' FROM reconciliation_issues ri WHERE ri.payment_id=p.id AND ri.issue_type='late_capture' AND ri.status='open' LIMIT 1),'')
 				FROM subscription_transitions t JOIN payments p ON p.transition_id=t.id WHERE t.id=$1`, transition.ID, eventID).
-				Scan(&transitionStatus, &paymentStatus, &storedPaymentID, &subscriptions, &lateEvents, &reason, &providerEvents, &lateIssues)
+				Scan(&transitionStatus, &paymentStatus, &storedPaymentID, &subscriptions, &lateEvents, &reason, &providerEvents, &lateIssues, &refundMode)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if transitionStatus != terminal || paymentStatus != "captured" || storedPaymentID != providerPaymentID || subscriptions != 0 || lateEvents != 1 || reason == "" || providerEvents != 1 || lateIssues != 1 {
-				t.Fatalf("late capture was not retained safely: transition=%s payment=%s provider_payment=%s subscriptions=%d events=%d reason=%q provider_events=%d issues=%d",
-					transitionStatus, paymentStatus, storedPaymentID, subscriptions, lateEvents, reason, providerEvents, lateIssues)
+			if transitionStatus != terminal || paymentStatus != "captured" || storedPaymentID != providerPaymentID || subscriptions != 0 || lateEvents != 1 || reason == "" || providerEvents != 1 || lateIssues != 1 || refundMode != "operator_assisted_refund" {
+				t.Fatalf("late capture was not retained safely: transition=%s payment=%s provider_payment=%s subscriptions=%d events=%d reason=%q provider_events=%d issues=%d refund_mode=%s",
+					transitionStatus, paymentStatus, storedPaymentID, subscriptions, lateEvents, reason, providerEvents, lateIssues, refundMode)
 			}
 
 			after := testkit.Decode[snapshotResponse](t, h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/billing-snapshot?product=daybook", nil, token))
@@ -127,6 +128,51 @@ func TestRazorpayDuplicateCaptureCompletesSubscriptionExactlyOnce(t *testing.T) 
 	if transitionStatus != "completed" || paymentStatus != "captured" || subscriptions != 1 || history != 1 || invoices != 1 || completedEvents != 1 || succeededEvents != 1 {
 		t.Fatalf("duplicate capture changed subscription result: transition=%s payment=%s subscriptions=%d history=%d invoices=%d completed_events=%d succeeded_events=%d",
 			transitionStatus, paymentStatus, subscriptions, history, invoices, completedEvents, succeededEvents)
+	}
+}
+
+func TestRazorpayAuthorizationBlocksSubscriptionCancellationWithoutFulfilling(t *testing.T) {
+	h := testkit.NewHTTP(t)
+	org := testkit.Unique("authorized-subscription")
+	token := h.IssueToken(t, org, "daybook", []string{"billing:read", "billing:write"}, nil)
+	testkit.CreateFixtureAccount(t, h, org, token)
+	planID := testkit.FixturePlan(t, h, "daybook", "paid", token)
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": planID}, token,
+		http.Header{"Idempotency-Key": []string{testkit.Unique("authorized-transition")}})
+	if status != http.StatusCreated {
+		t.Fatalf("create paid transition returned %d: %s", status, raw)
+	}
+	transition := testkit.Decode[transitionResponse](t, raw)
+	if transition.Checkout == nil {
+		t.Fatalf("paid transition omitted checkout: %s", raw)
+	}
+	config := transition.Checkout.ClientConfig
+	providerPaymentID := testkit.Unique("pay_authorized_subscription")
+	authorized := testkit.RazorpayPaymentAuthorized(testkit.Unique("evt_authorized_subscription"), config.OrderID,
+		providerPaymentID, config.AmountMinor, config.Currency)
+	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", authorized, "test-webhook-secret"); status != http.StatusNoContent {
+		t.Fatalf("payment.authorized returned %d", status)
+	}
+
+	status, cancelRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions/"+transition.ID+"/cancel", nil, token,
+		http.Header{"Idempotency-Key": []string{testkit.Unique("cancel-authorized")}})
+	if status != http.StatusConflict {
+		t.Fatalf("authorized transition cancellation returned %d: %s", status, cancelRaw)
+	}
+
+	pool := subscriptionE2EPool(t)
+	var transitionStatus, paymentStatus, storedPaymentID string
+	var subscriptions, invoices int
+	if err := pool.QueryRow(context.Background(), `SELECT t.status,p.status,p.provider_payment_id,
+		(SELECT count(*) FROM subscriptions s WHERE s.account_id=t.account_id AND s.product_id=t.product_id),
+		(SELECT count(*) FROM invoices i WHERE i.payment_id=p.id)
+		FROM subscription_transitions t JOIN payments p ON p.transition_id=t.id WHERE t.id=$1`, transition.ID).
+		Scan(&transitionStatus, &paymentStatus, &storedPaymentID, &subscriptions, &invoices); err != nil {
+		t.Fatal(err)
+	}
+	if transitionStatus != "processing" || paymentStatus != "authorized" || storedPaymentID != providerPaymentID || subscriptions != 0 || invoices != 0 {
+		t.Fatalf("authorization changed value or remained cancellable: transition=%s payment=%s provider_payment=%s subscriptions=%d invoices=%d",
+			transitionStatus, paymentStatus, storedPaymentID, subscriptions, invoices)
 	}
 }
 

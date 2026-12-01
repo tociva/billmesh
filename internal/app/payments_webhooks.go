@@ -332,6 +332,57 @@ func applyProviderCapture(ctx context.Context, tx pgx.Tx, observation checkout.P
 	return checkout.ApplyCapturedObservation(ctx, expected, observation, transactionCaptureFulfiller{tx: tx})
 }
 
+func applyProviderProcessing(ctx context.Context, tx pgx.Tx, observation checkout.ProviderObservation) error {
+	var paymentID uuid.UUID
+	var purpose, status, currency string
+	var amount int64
+	var existingPaymentReference *string
+	err := tx.QueryRow(ctx, `SELECT id,purpose,status,provider_payment_id,amount_minor,currency FROM payments
+		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
+		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
+		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
+		Scan(&paymentID, &purpose, &status, &existingPaymentReference, &amount, &currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errProviderEvidenceMismatch
+	}
+	if err != nil {
+		return err
+	}
+	if !checkout.Purpose(purpose).Valid() || !observation.Supported ||
+		(observation.Outcome != checkout.OutcomeAuthorized && observation.Outcome != checkout.OutcomePending) ||
+		strings.TrimSpace(observation.PaymentReference) == "" ||
+		observation.Validate(observation.Identity, checkout.Money{AmountMinor: amount, Currency: currency}) != nil {
+		return errProviderEvidenceMismatch
+	}
+	if status == "captured" || status == "refunded" {
+		return nil
+	}
+	if status == "authorized" {
+		if existingPaymentReference == nil || *existingPaymentReference != observation.PaymentReference {
+			return errConflictingProviderEvent
+		}
+		return nil
+	}
+	if status != "created" && status != "failed" {
+		return errProviderEvidenceMismatch
+	}
+	if _, err := tx.Exec(ctx, `UPDATE payments SET status='authorized',provider_payment_id=$2,
+		failure_reason=NULL,updated_at=now() WHERE id=$1`, paymentID, observation.PaymentReference); err != nil {
+		return err
+	}
+	if purpose != string(checkout.PurposeSubscriptionTransition) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='processing',failure_code=NULL,updated_at=now()
+		WHERE id=(SELECT transition_id FROM payments WHERE id=$1) AND status='requires_payment'`, paymentID); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE checkout_sessions SET state='processing',failure_code=NULL,
+		version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned')`, paymentID)
+	return err
+}
+
 func applyProviderFailure(ctx context.Context, tx pgx.Tx, observation checkout.ProviderObservation) error {
 	var paymentID, accountID uuid.UUID
 	var purpose, status, currency string
@@ -372,6 +423,27 @@ func applyProviderFailure(ctx context.Context, tx pgx.Tx, observation checkout.P
 	if _, err := tx.Exec(ctx, `UPDATE payments SET status='failed',provider_payment_id=$2,
 		failure_reason='provider reported failure',updated_at=now() WHERE id=$1`, paymentID, observation.PaymentReference); err != nil {
 		return err
+	}
+	if purpose == string(checkout.PurposeSubscriptionTransition) {
+		if observation.Retryable {
+			if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='requires_payment',failure_code=NULL,updated_at=now()
+				WHERE id=(SELECT transition_id FROM payments WHERE id=$1) AND status IN ('requires_payment','processing')`, paymentID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='open',failure_code=NULL,
+				version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, paymentID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='failed',failure_code='payment_failed',updated_at=now()
+				WHERE id=(SELECT transition_id FROM payments WHERE id=$1) AND status IN ('requires_payment','processing')`, paymentID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='failed',failure_code='payment_failed',
+				version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, paymentID); err != nil {
+				return err
+			}
+		}
 	}
 	return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.failed",
 		map[string]any{"payment_id": paymentID, "reason": "provider_reported_failure"})
@@ -463,6 +535,9 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 		}
 		return nil
 	}
+	if currentStatus == "authorized" && (existingPaymentID == nil || *existingPaymentID != providerPaymentID) {
+		return errConflictingProviderEvent
+	}
 	if _, err := tx.Exec(ctx, `UPDATE payments SET status='captured',provider_payment_id=$2,updated_at=now() WHERE id=$1`, paymentID, providerPaymentID); err != nil {
 		return err
 	}
@@ -532,6 +607,9 @@ func recordLateCaptureIssue(ctx context.Context, tx pgx.Tx, identity checkout.Ad
 		Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 		AccountID: &accountID, PaymentID: &paymentID, Type: "late_capture",
 		OrderID: objectReference, PaymentRef: paymentReference, Summary: summary,
+		Details: map[string]any{
+			"refund_mode": "operator_assisted_refund", "resource_reopened": false, "purpose_fulfilled": false,
+		},
 	})
 }
 

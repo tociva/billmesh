@@ -141,6 +141,7 @@ func TestWebhookVerificationAndStateMapping(t *testing.T) {
 		payment string
 		refund  string
 	}{
+		{name: "authorized", outcome: checkout.OutcomeAuthorized, object: "order_0", payment: "pay_0", body: `{"entity":"event","account_id":"acc_billmesh","event":"payment.authorized","payload":{"payment":{"entity":{"id":"pay_0","entity":"payment","order_id":"order_0","status":"authorized","amount":500,"currency":"INR"}}}}`},
 		{name: "captured", outcome: checkout.OutcomeCaptured, object: "order_1", payment: "pay_1", body: `{"entity":"event","account_id":"acc_billmesh","event":"payment.captured","payload":{"payment":{"entity":{"id":"pay_1","entity":"payment","order_id":"order_1","status":"captured","amount":500,"currency":"INR"}}},"created_at":1796040000}`},
 		{name: "failed", outcome: checkout.OutcomeFailed, object: "order_2", payment: "pay_2", body: `{"entity":"event","account_id":"acc_billmesh","event":"payment.failed","payload":{"payment":{"entity":{"id":"pay_2","entity":"payment","order_id":"order_2","status":"failed","amount":500,"currency":"INR"}}}}`},
 		{name: "order paid", outcome: checkout.OutcomeCaptured, object: "order_3", payment: "pay_3", body: `{"entity":"event","account_id":"acc_billmesh","event":"order.paid","payload":{"payment":{"entity":{"id":"pay_3","entity":"payment","order_id":"order_3","status":"captured","amount":500,"currency":"INR"}},"order":{"entity":{"id":"order_3","entity":"order","status":"paid","amount":500,"currency":"INR"}}}}`},
