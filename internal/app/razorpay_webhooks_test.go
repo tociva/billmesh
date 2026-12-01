@@ -89,7 +89,7 @@ func TestRazorpayWebhookRejectsUnsafeTransportAndParserInputsBeforePersistence(t
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(ioDiscard{}, nil)))
 	api.ConfigureRazorpay(config.RazorpayConfig{
 		Enabled: true, Environment: "test", BaseURL: "https://provider.invalid",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
 	})
 	malformed := []byte(`{"entity":`)
 
@@ -120,6 +120,18 @@ func TestRazorpayWebhookRejectsUnsafeTransportAndParserInputsBeforePersistence(t
 				t.Fatalf("status = %d, want %d", response.Code, test.want)
 			}
 		})
+	}
+}
+
+func TestRazorpayWebhookHasIsolatedAndLegacyRoutes(t *testing.T) {
+	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(ioDiscard{}, nil)))
+	for _, route := range []string{"/v1/providers/razorpay/webhook", "/v1/payments/webhook"} {
+		request := httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}"))
+		response := httptest.NewRecorder()
+		api.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("route %s status = %d", route, response.Code)
+		}
 	}
 }
 

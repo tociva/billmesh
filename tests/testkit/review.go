@@ -296,13 +296,16 @@ func exerciseReviewSubscription(t *testing.T, h *HTTP, id, org, token string) {
 		transition := Decode[struct {
 			Checkout struct {
 				ClientConfig struct {
-					OrderID string `json:"order_id"`
+					OrderID     string `json:"order_id"`
+					AmountMinor int64  `json:"amount_minor"`
+					Currency    string `json:"currency"`
 				} `json:"client_config"`
 			} `json:"checkout"`
 		}](t, raw)
 		if status := h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{
 			"id": Unique("failed-payment"), "type": "payment.failed", "payment_id": Unique("provider-payment"),
 			"order_id": transition.Checkout.ClientConfig.OrderID, "status": "failed",
+			"amount_minor": transition.Checkout.ClientConfig.AmountMinor, "currency": transition.Checkout.ClientConfig.Currency,
 		}, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: failed payment webhook returned %d", id, status)
 		}

@@ -189,10 +189,12 @@ func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliation
 			return err
 		}
 		var eventID uuid.UUID
-		if err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,billmesh_payment_id,provider_order_id,provider_payment_id)
-			VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(provider,provider_event_id) DO UPDATE
+		if err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,billmesh_payment_id,provider_order_id,provider_payment_id,
+			provider_environment,provider_merchant_account,received_at)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(provider,provider_environment,provider_merchant_account,provider_event_id) DO UPDATE
 			SET provider_event_id=excluded.provider_event_id RETURNING id`, observation.Identity.Provider, observation.EventReference,
-			observation.ProviderEventType, payload, item.id, observation.ObjectReference, observation.PaymentReference).Scan(&eventID); err != nil {
+			observation.ProviderEventType, payload, item.id, observation.ObjectReference, observation.PaymentReference,
+			observation.Identity.Environment, observation.Identity.MerchantAccount, observation.OccurredAt).Scan(&eventID); err != nil {
 			return err
 		}
 		if err := applyProviderCapture(ctx, tx, observation); err != nil {
@@ -261,7 +263,8 @@ func (w *Worker) recordReconciliationAttention(ctx context.Context, item reconci
 			return err
 		}
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
-			Environment: w.providerEnvironment, AccountID: &item.accountID, PaymentID: &item.id,
+			Environment: w.providerEnvironment, MerchantAccount: w.providerMerchantAccount(),
+			AccountID: &item.accountID, PaymentID: &item.id,
 			Type: issueType, OrderID: item.orderID, PaymentRef: providerPaymentID, Summary: summary,
 		})
 	})
@@ -347,7 +350,8 @@ func decodeProviderCollection(reader io.Reader, target any) error {
 }
 
 type reconciliationIssue struct {
-	Environment               string
+	Provider, Environment     string
+	MerchantAccount           string
 	AccountID, PaymentID      *uuid.UUID
 	Type, OrderID, PaymentRef string
 	RefundRef, Summary        string
@@ -355,17 +359,31 @@ type reconciliationIssue struct {
 }
 
 func upsertReconciliationIssue(ctx context.Context, tx pgx.Tx, issue reconciliationIssue) error {
+	if issue.Provider == "" {
+		issue.Provider = "razorpay"
+	}
+	if issue.MerchantAccount == "" {
+		issue.MerchantAccount = "legacy-unscoped"
+	}
 	if issue.Details == nil {
 		issue.Details = map[string]any{}
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO reconciliation_issues(provider,provider_environment,account_id,payment_id,issue_type,
+	_, err := tx.Exec(ctx, `INSERT INTO reconciliation_issues(provider,provider_environment,provider_merchant_account,account_id,payment_id,issue_type,
 		provider_order_id,provider_payment_id,provider_refund_id,summary,details)
-		VALUES('razorpay',$1,$2,$3,$4,NULLIF($5,''),NULLIF($6,''),NULLIF($7,''),$8,$9)
-		ON CONFLICT (provider,provider_environment,issue_type,COALESCE(payment_id,'00000000-0000-0000-0000-000000000000'::uuid),
+		VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10,$11)
+		ON CONFLICT (provider,provider_environment,provider_merchant_account,issue_type,COALESCE(payment_id,'00000000-0000-0000-0000-000000000000'::uuid),
 			COALESCE(provider_order_id,''),COALESCE(provider_payment_id,''),COALESCE(provider_refund_id,'')) WHERE status<>'resolved'
 		DO UPDATE SET last_detected_at=now(),summary=excluded.summary,details=excluded.details,version=reconciliation_issues.version+1`,
-		issue.Environment, issue.AccountID, issue.PaymentID, issue.Type, issue.OrderID, issue.PaymentRef, issue.RefundRef, issue.Summary, issue.Details)
+		issue.Provider, issue.Environment, issue.MerchantAccount, issue.AccountID, issue.PaymentID, issue.Type,
+		issue.OrderID, issue.PaymentRef, issue.RefundRef, issue.Summary, issue.Details)
 	return err
+}
+
+func (w *Worker) providerMerchantAccount() string {
+	if w.provider != nil && strings.TrimSpace(w.provider.AccountID()) != "" {
+		return w.provider.AccountID()
+	}
+	return "legacy-unscoped"
 }
 
 func (w *Worker) reconcileProviderInventory(ctx context.Context) error {
@@ -373,15 +391,17 @@ func (w *Worker) reconcileProviderInventory(ctx context.Context) error {
 		return nil
 	}
 	claimed := false
+	merchantAccount := w.providerMerchantAccount()
 	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment)
-			VALUES('razorpay',$1) ON CONFLICT DO NOTHING`, w.providerEnvironment); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment,provider_merchant_account)
+			VALUES('razorpay',$1,$2) ON CONFLICT DO NOTHING`, w.providerEnvironment, merchantAccount); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `UPDATE provider_reconciliation_checkpoints SET last_inventory_at=now(),
 			last_inventory_outcome='in_progress',updated_at=now() WHERE provider='razorpay' AND provider_environment=$1
-			AND COALESCE(last_inventory_at,'epoch') <= now()-($2::bigint * interval '1 second') RETURNING true`,
-			w.providerEnvironment, int64(providerInventoryInterval/time.Second)).Scan(&claimed)
+			AND provider_merchant_account=$2
+			AND COALESCE(last_inventory_at,'epoch') <= now()-($3::bigint * interval '1 second') RETURNING true`,
+			w.providerEnvironment, merchantAccount, int64(providerInventoryInterval/time.Second)).Scan(&claimed)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -392,7 +412,7 @@ func (w *Worker) reconcileProviderInventory(ctx context.Context) error {
 	orders, err := w.fetchProviderOrders(ctx, time.Now().UTC().Add(-24*time.Hour), time.Now().UTC().Add(time.Minute))
 	if err != nil {
 		_, _ = w.pool.Exec(ctx, `UPDATE provider_reconciliation_checkpoints SET last_inventory_outcome='failed',updated_at=now()
-			WHERE provider='razorpay' AND provider_environment=$1`, w.providerEnvironment)
+			WHERE provider='razorpay' AND provider_environment=$1 AND provider_merchant_account=$2`, w.providerEnvironment, merchantAccount)
 		failure := classifyProviderReconciliationError(err)
 		if failure.permanent {
 			issueType := "provider_response_invalid"
@@ -401,7 +421,7 @@ func (w *Worker) reconcileProviderInventory(ctx context.Context) error {
 			}
 			issueErr := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 				return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
-					Environment: w.providerEnvironment, Type: issueType,
+					Environment: w.providerEnvironment, MerchantAccount: merchantAccount, Type: issueType,
 					Summary: "provider inventory reconciliation requires operator attention",
 				})
 			})
@@ -417,7 +437,7 @@ func (w *Worker) reconcileProviderInventory(ctx context.Context) error {
 		}
 	}
 	_, err = w.pool.Exec(ctx, `UPDATE provider_reconciliation_checkpoints SET last_inventory_outcome='completed',updated_at=now()
-		WHERE provider='razorpay' AND provider_environment=$1`, w.providerEnvironment)
+		WHERE provider='razorpay' AND provider_environment=$1 AND provider_merchant_account=$2`, w.providerEnvironment, merchantAccount)
 	return err
 }
 
@@ -479,7 +499,8 @@ func (w *Worker) reconcileProviderOrder(ctx context.Context, order razorpayOrder
 	if validationErr := validateReconciliationOrder(order, expected); validationErr != nil {
 		return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
-				Environment: w.providerEnvironment, AccountID: &accountID, PaymentID: &paymentID,
+				Environment: w.providerEnvironment, MerchantAccount: w.providerMerchantAccount(),
+				AccountID: &accountID, PaymentID: &paymentID,
 				Type: "orphan_order", OrderID: order.ID, Summary: "provider order does not match its Billmesh payment",
 			})
 		})
@@ -522,7 +543,8 @@ func (w *Worker) recordOrphanOrder(ctx context.Context, order razorpayOrder, pay
 	}
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
-			Environment: w.providerEnvironment, PaymentID: paymentID, Type: issueType,
+			Environment: w.providerEnvironment, MerchantAccount: w.providerMerchantAccount(),
+			PaymentID: paymentID, Type: issueType,
 			OrderID: order.ID, PaymentRef: observation.PaymentReference, Summary: summary,
 		})
 	})
@@ -705,7 +727,8 @@ func (w *Worker) recordFinanceIssueWithRefund(ctx context.Context, paymentID, ac
 			return err
 		}
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
-			Environment: w.providerEnvironment, AccountID: &accountID, PaymentID: &paymentID,
+			Environment: w.providerEnvironment, MerchantAccount: w.providerMerchantAccount(),
+			AccountID: &accountID, PaymentID: &paymentID,
 			Type: issueType, OrderID: orderID, PaymentRef: paymentRef, RefundRef: refundRef, Summary: summary,
 		})
 	})

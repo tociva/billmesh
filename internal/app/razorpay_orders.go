@@ -86,12 +86,12 @@ func (a *API) ensureStoredRazorpayOrder(ctx context.Context, paymentID uuid.UUID
 	var expected razorpayOrderExpectation
 	var productID, subjectID uuid.UUID
 	var purpose string
-	var existing *string
+	var existing, priorFailure *string
 	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.provider_receipt,p.provider_environment,
-		p.created_at,p.provider_order_id,p.purpose,COALESCE(cp.product_id,st.product_id),COALESCE(p.transition_id,p.credit_pack_id)
+		p.created_at,p.provider_order_id,p.failure_reason,p.purpose,COALESCE(cp.product_id,st.product_id),COALESCE(p.transition_id,p.credit_pack_id)
 		FROM payments p LEFT JOIN credit_packs cp ON cp.id=p.credit_pack_id LEFT JOIN subscription_transitions st ON st.id=p.transition_id
 		WHERE p.id=$1 AND p.provider='razorpay'`, paymentID).Scan(&expected.PaymentID, &expected.AccountID, &expected.Amount, &expected.Currency,
-		&expected.OperationRef, &expected.Receipt, &expected.Environment, &expected.CreatedAt, &existing, &purpose, &productID, &subjectID)
+		&expected.OperationRef, &expected.Receipt, &expected.Environment, &expected.CreatedAt, &existing, &priorFailure, &purpose, &productID, &subjectID)
 	if err != nil {
 		return razorpayOrder{}, err
 	}
@@ -105,10 +105,16 @@ func (a *API) ensureStoredRazorpayOrder(ctx context.Context, paymentID uuid.UUID
 	if a.metrics != nil {
 		a.metrics.orderCreate("attempt", 0)
 	}
-	created, err := a.provider.CreateOrRecoverAt(ctx, checkout.ProviderObjectRequest{
+	request := checkout.ProviderObjectRequest{
 		SessionID: paymentID, PaymentID: paymentID, AccountID: expected.AccountID, ProductID: productID, SubjectID: subjectID,
 		Purpose: checkout.Purpose(purpose), Money: checkout.Money{AmountMinor: expected.Amount, Currency: expected.Currency}, OperationReference: expected.OperationRef,
-	}, expected.CreatedAt)
+	}
+	var created checkout.ProviderObject
+	if priorFailure != nil && *priorFailure != "" {
+		created, err = a.provider.RecoverOrCreateAt(ctx, request, expected.CreatedAt)
+	} else {
+		created, err = a.provider.CreateOrRecoverAt(ctx, request, expected.CreatedAt)
+	}
 	if err != nil {
 		mapped := mapProviderOrderError(err)
 		reason, outcome := "provider_unavailable", "ambiguous"
@@ -127,7 +133,12 @@ func (a *API) ensureStoredRazorpayOrder(ctx context.Context, paymentID uuid.UUID
 	if a.metrics != nil {
 		a.metrics.orderCreate("success", time.Since(started))
 	}
-	return a.attachRazorpayOrder(ctx, conn, expected, razorpayOrder{ID: created.ObjectReference})
+	attached, err := a.attachRazorpayOrder(ctx, conn, expected, razorpayOrder{ID: created.ObjectReference})
+	if err != nil {
+		_, _ = conn.Exec(ctx, `UPDATE payments SET failure_reason='provider_attach_failed',updated_at=now() WHERE id=$1`, paymentID)
+		return razorpayOrder{}, err
+	}
+	return attached, nil
 }
 
 func mapProviderOrderError(err error) error {
@@ -136,7 +147,7 @@ func mapProviderOrderError(err error) error {
 		return fmt.Errorf("%w: %v", errProviderOrderUnavailable, err)
 	}
 	switch failure.Code() {
-	case checkout.ProviderFailureMalformedResponse, checkout.ProviderFailureConflict, checkout.ProviderFailureAuthentication, checkout.ProviderFailureUnsupportedCurrency:
+	case checkout.ProviderFailureMalformedResponse, checkout.ProviderFailureAuthentication, checkout.ProviderFailureUnsupportedCurrency:
 		return fmt.Errorf("%w: %s", errInvalidProviderOrder, failure.Code())
 	default:
 		return fmt.Errorf("%w: %s", errProviderOrderUnavailable, failure.Code())

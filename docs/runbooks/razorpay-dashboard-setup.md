@@ -41,7 +41,7 @@ are the final real-environment procedure and must not be performed early.
 | Razorpay mode | Test Mode |
 | Billmesh environment | `development` |
 | API base URL | `https://api.razorpay.com` |
-| Public webhook URL | `https://api-dev.billme.sh/v1/payments/webhook` |
+| Public webhook URL | `https://api-dev.billme.sh/v1/providers/razorpay/webhook` |
 | Capture policy | Automatic Capture for all authorised Orders API payments |
 | Active events | `payment.captured`, `payment.failed`, `order.paid`, `refund.processed` |
 | API secret location | GitHub environment `billmesh-development-api` |
@@ -130,7 +130,7 @@ Run the secret-free negative probe:
 
 ```sh
 tools/api/ci/verify-razorpay-webhook-route.sh \
-  https://api-dev.billme.sh/v1/payments/webhook
+  https://api-dev.billme.sh/v1/providers/razorpay/webhook
 ```
 
 Success means the public request reached the Billmesh webhook handler and was
@@ -145,7 +145,7 @@ or service routing before creating the webhook.
 1. Confirm the Dashboard still shows **Test Mode**.
 2. Open **Account & Settings → Webhooks → Add New Webhook**.
 3. Enter the exact URL
-   `https://api-dev.billme.sh/v1/payments/webhook`.
+   `https://api-dev.billme.sh/v1/providers/razorpay/webhook`.
 4. Enter the independent value stored as `RAZORPAY_WEBHOOK_SECRET`. It must not
    equal `RAZORPAY_KEY_SECRET` and must not be stored in the inventory.
 5. Enter the monitored operational alert email.
@@ -203,7 +203,7 @@ tools/api/ci/upload-development-github-environment.sh \
   --check tmp/development.env
 
 tools/api/ci/verify-razorpay-webhook-route.sh \
-  https://api-dev.billme.sh/v1/payments/webhook
+  https://api-dev.billme.sh/v1/providers/razorpay/webhook
 ```
 
 The first successful Test Mode transaction and signed delivery belong to Phase

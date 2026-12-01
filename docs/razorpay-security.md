@@ -38,11 +38,11 @@ The Helm chart creates only a `ClusterIP` service. It must not be changed to a
 `NodePort` or `LoadBalancer`, and the application service must not be exposed
 directly. The existing Cloudflare Tunnel or equivalent edge is responsible for:
 
-- accepting only HTTPS on public TCP 443 for `/v1/payments/webhook`;
+- accepting only HTTPS on public TCP 443 for `/v1/providers/razorpay/webhook`;
 - redirecting or rejecting public plaintext HTTP rather than forwarding it;
 - using TLS 1.2 or newer with a currently trusted certificate;
 - forwarding internally to the ClusterIP service on HTTP/TCP 80;
-- limiting the route to `POST /v1/payments/webhook` where the edge supports
+- limiting the route to `POST /v1/providers/razorpay/webhook` where the edge supports
   path and method policy; and
 - preserving duplicate header fields so Billmesh can reject ambiguity.
 

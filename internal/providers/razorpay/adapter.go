@@ -88,7 +88,9 @@ func (a *Adapter) PublicKey() string   { return a.config.KeyID }
 func (a *Adapter) CheckoutURL() string { return a.config.CheckoutURL }
 func (a *Adapter) AccountID() string   { return a.config.AccountID }
 
-func (a *Adapter) WebhookConfigured() bool { return a.config.WebhookSecret != "" }
+func (a *Adapter) WebhookConfigured() bool {
+	return a.config.WebhookSecret != "" && a.config.AccountID != ""
+}
 
 func (a *Adapter) SetRequestObserver(observer func(string, *http.Response, error, time.Duration)) {
 	a.requestObserver = observer
@@ -195,6 +197,17 @@ func (a *Adapter) CreateOrRecover(ctx context.Context, request checkout.Provider
 }
 
 func (a *Adapter) CreateOrRecoverAt(ctx context.Context, request checkout.ProviderObjectRequest, createdAt time.Time) (checkout.ProviderObject, error) {
+	return a.createOrRecoverAt(ctx, request, createdAt, false)
+}
+
+// RecoverOrCreateAt is used after Billmesh has already attempted this persisted
+// payment operation. It avoids repeating a provider mutation when the earlier
+// attempt committed remotely but its response or local attachment failed.
+func (a *Adapter) RecoverOrCreateAt(ctx context.Context, request checkout.ProviderObjectRequest, createdAt time.Time) (checkout.ProviderObject, error) {
+	return a.createOrRecoverAt(ctx, request, createdAt, true)
+}
+
+func (a *Adapter) createOrRecoverAt(ctx context.Context, request checkout.ProviderObjectRequest, createdAt time.Time, recoverFirst bool) (checkout.ProviderObject, error) {
 	if err := request.Validate(); err != nil {
 		return checkout.ProviderObject{}, checkout.NewAdapterError("create", checkout.ProviderFailureConflict, false, err)
 	}
@@ -208,14 +221,28 @@ func (a *Adapter) CreateOrRecoverAt(ctx context.Context, request checkout.Provid
 		createdAt = a.now()
 	}
 	expected := orderExpectation{request: request, receipt: Receipt(a.config.Environment, request.OperationReference), createdAt: createdAt.UTC()}
+	if recoverFirst {
+		recovered, err := a.recoverOrder(ctx, expected)
+		if err == nil {
+			return providerObject(recovered, expected.receipt), nil
+		}
+		var adapterErr *checkout.AdapterError
+		if !errors.As(err, &adapterErr) || adapterErr.Code() != checkout.ProviderFailureNotFound {
+			return checkout.ProviderObject{}, err
+		}
+	}
 	created, err := a.createOrRecoverOrder(ctx, expected)
 	if err != nil {
 		return checkout.ProviderObject{}, err
 	}
+	return providerObject(created, expected.receipt), nil
+}
+
+func providerObject(created order, receipt string) checkout.ProviderObject {
 	return checkout.ProviderObject{
-		ObjectReference: created.ID, IdempotencyReference: expected.receipt,
+		ObjectReference: created.ID, IdempotencyReference: receipt,
 		Outcome: checkout.OutcomeCreated, Retryable: true,
-	}, nil
+	}
 }
 
 func (a *Adapter) createOrRecoverOrder(ctx context.Context, expected orderExpectation) (order, error) {
@@ -228,8 +255,15 @@ func (a *Adapter) createOrRecoverOrder(ctx context.Context, expected orderExpect
 		lastErr = err
 		var adapterErr *checkout.AdapterError
 		if errors.As(err, &adapterErr) && !adapterErr.Retryable() {
-			if recovered, recoveryErr := a.recoverOrder(ctx, expected); recoveryErr == nil {
-				return recovered, nil
+			// A malformed or rejected response is not evidence that the provider
+			// committed the expected object. Surface it on this attempt; a later
+			// idempotent retry may recover the stored object after provider behavior
+			// returns to normal. Conflicts can represent an already-committed receipt,
+			// so they remain eligible for immediate deterministic recovery.
+			if adapterErr.Code() == checkout.ProviderFailureConflict {
+				if recovered, recoveryErr := a.recoverOrder(ctx, expected); recoveryErr == nil {
+					return recovered, nil
+				}
 			}
 			return order{}, err
 		}
@@ -318,7 +352,7 @@ func (a *Adapter) recoverOrder(ctx context.Context, expected orderExpectation) (
 		}
 	}
 	if match == nil {
-		return order{}, checkout.NewAdapterError("recover", checkout.ProviderFailureUnavailable, true, errors.New("order not found"))
+		return order{}, checkout.NewAdapterError("recover", checkout.ProviderFailureNotFound, false, errors.New("order not found"))
 	}
 	return *match, nil
 }
@@ -564,8 +598,12 @@ func classifyHTTP(operation string, status int) error {
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureRateLimited, true, nil)
 	case status == http.StatusNotFound:
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureNotFound, false, nil)
+	case status == http.StatusConflict:
+		return checkout.NewAdapterError(operation, checkout.ProviderFailureConflict, false, nil)
 	case status >= 500:
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureUnavailable, true, nil)
+	case status >= 400:
+		return checkout.NewAdapterError(operation, checkout.ProviderFailureMalformedResponse, false, nil)
 	default:
 		return checkout.NewAdapterError(operation, checkout.ProviderFailureConflict, false, nil)
 	}

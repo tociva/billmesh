@@ -99,11 +99,17 @@ func TestRazorpayWebhookDurableAcknowledgementRotationAndDeadline(t *testing.T) 
 	var stored []byte
 	var digest string
 	var processed bool
-	if err := pool.QueryRow(context.Background(), `SELECT raw_payload,payload_sha256,processed_at IS NOT NULL FROM provider_events WHERE provider_event_id='evt_current_secret'`).Scan(&stored, &digest, &processed); err != nil {
+	var providerEnvironment, merchantAccount string
+	var receivedAt time.Time
+	if err := pool.QueryRow(context.Background(), `SELECT raw_payload,payload_sha256,processed_at IS NOT NULL,
+		provider_environment,provider_merchant_account,received_at FROM provider_events
+		WHERE provider_event_id='evt_current_secret'`).Scan(&stored, &digest, &processed, &providerEnvironment, &merchantAccount, &receivedAt); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(stored, raw) || len(digest) != 64 || !processed {
-		t.Fatalf("provider event was not durably stored: raw=%t digest=%q processed=%t", bytes.Equal(stored, raw), digest, processed)
+	if !bytes.Equal(stored, raw) || len(digest) != 64 || !processed || providerEnvironment != "test" ||
+		merchantAccount != testkit.RazorpayTestAccountID || receivedAt.IsZero() {
+		t.Fatalf("provider event was not durably scoped: raw=%t digest=%q processed=%t environment=%q merchant=%q received=%s",
+			bytes.Equal(stored, raw), digest, processed, providerEnvironment, merchantAccount, receivedAt)
 	}
 
 	// A retry through a new client models a delivery after the original response
@@ -149,6 +155,30 @@ func TestRazorpayWebhookConcurrentDeduplicationSurvivesAPIRecreation(t *testing.
 		t.Fatalf("replay after API recreation returned %d", status)
 	}
 	assertProviderEventCount(t, pool, eventID, 1)
+}
+
+func TestRazorpayWebhookEventIdentityIsScopedByEnvironmentAndMerchant(t *testing.T) {
+	pool := e2ePool(t)
+	eventID := testkit.Unique("evt_scoped_identity")
+	scopes := []struct {
+		environment string
+		merchant    string
+	}{
+		{environment: "scope-a", merchant: "acc_scope_one"},
+		{environment: "scope-b", merchant: "acc_scope_one"},
+		{environment: "scope-a", merchant: "acc_scope_two"},
+	}
+	for _, scope := range scopes {
+		api := app.NewAPI(pool, nil, nil)
+		api.ConfigureRazorpay(config.RazorpayConfig{
+			Environment: scope.environment, WebhookSecret: "test-webhook-secret", AccountID: scope.merchant,
+		})
+		raw := []byte(fmt.Sprintf(`{"entity":"event","account_id":%q,"event":"invoice.paid","payload":{}}`, scope.merchant))
+		if status := serveRazorpayWebhook(api.Handler(), eventID, raw, "test-webhook-secret"); status != http.StatusNoContent {
+			t.Fatalf("scope %s/%s returned %d", scope.environment, scope.merchant, status)
+		}
+	}
+	assertProviderEventCount(t, pool, eventID, len(scopes))
 }
 
 func TestRazorpayWebhookOrderingAndBusinessIdempotency(t *testing.T) {
@@ -205,7 +235,7 @@ func TestRazorpayWebhookOrderingAndBusinessIdempotency(t *testing.T) {
 
 func postRazorpayWebhook(t *testing.T, h *testkit.HTTP, eventID string, raw []byte, signature string) int {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, h.BaseURL+"/v1/payments/webhook", bytes.NewReader(raw))
+	req, err := http.NewRequest(http.MethodPost, h.BaseURL+"/v1/providers/razorpay/webhook", bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +255,7 @@ func postRazorpayWebhook(t *testing.T, h *testkit.HTTP, eventID string, raw []by
 }
 
 func serveRazorpayWebhook(handler http.Handler, eventID string, raw []byte, secret string) int {
-	req := httptest.NewRequest(http.MethodPost, "/v1/payments/webhook", bytes.NewReader(raw))
+	req := httptest.NewRequest(http.MethodPost, "/v1/providers/razorpay/webhook", bytes.NewReader(raw))
 	req.Header.Set("X-Razorpay-Event-Id", eventID)
 	req.Header.Set("X-Razorpay-Signature", testkit.RazorpayWebhookSignature(raw, secret))
 	response := httptest.NewRecorder()

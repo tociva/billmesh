@@ -182,9 +182,10 @@ func (a *API) writeCreditPackOrder(w http.ResponseWriter, r *http.Request, payme
 	writeJSON(w, statusCode, paymentOrderResponse{PaymentID: paymentID, CreditPackID: packID, Credits: credits, Checkout: checkout})
 }
 
-func refundPayment(ctx context.Context, tx pgx.Tx, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
+func refundPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
 	var purpose string
-	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider='razorpay' AND provider_payment_id=$1`, providerPaymentID).Scan(&purpose); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3`,
+		identity.Provider, identity.Environment, providerPaymentID).Scan(&purpose); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: provider payment is unknown", errRefundMismatch)
 		}

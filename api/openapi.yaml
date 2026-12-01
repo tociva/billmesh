@@ -1027,9 +1027,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CheckoutConfirmationResult" }
         default: { $ref: "#/components/responses/Error" }
-  /v1/payments/webhook:
+  /v1/providers/razorpay/webhook:
     post:
-      operationId: receivePaymentWebhook
+      operationId: receiveRazorpayWebhook
       tags: [Payments]
       summary: Receive a signed Razorpay payment event
       security:
@@ -1045,6 +1045,32 @@ paths:
           required: true
           schema: { type: string }
           description: Lowercase hexadecimal HMAC-SHA256 of the raw request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentWebhook" }
+      responses:
+        "204": { $ref: "#/components/responses/NoContent" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/payments/webhook:
+    post:
+      operationId: receiveLegacyPaymentWebhook
+      deprecated: true
+      tags: [Payments]
+      summary: Receive a signed Razorpay payment event on the legacy route
+      description: Use `/v1/providers/razorpay/webhook` for new provider dashboard registrations.
+      security:
+        - razorpaySignature: []
+      parameters:
+        - name: X-Razorpay-Event-Id
+          in: header
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
+        - name: X-Razorpay-Signature
+          in: header
+          required: true
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -2687,8 +2713,11 @@ components:
     PaymentSupportProviderEvent:
       type: object
       additionalProperties: false
-      required: [event_id, event_type, provider_order_id, provider_payment_id, provider_refund_id, request_id, processed_at, created_at]
+      required: [provider, provider_environment, provider_merchant_account, event_id, event_type, provider_order_id, provider_payment_id, provider_refund_id, request_id, processed_at, received_at, created_at]
       properties:
+        provider: { type: string }
+        provider_environment: { type: string }
+        provider_merchant_account: { type: string }
         event_id: { type: string }
         event_type: { type: string }
         provider_order_id: { type: [string, "null"] }
@@ -2696,6 +2725,7 @@ components:
         provider_refund_id: { type: [string, "null"] }
         request_id: { type: [string, "null"] }
         processed_at: { type: [string, "null"], format: date-time }
+        received_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
     PaymentSupportLookup:
       type: object

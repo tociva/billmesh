@@ -115,6 +115,9 @@ func (a *API) Handler() http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", a.ready)
+	mux.HandleFunc("POST /v1/providers/razorpay/webhook", a.paymentWebhook)
+	// Retain the legacy callback while provider dashboards migrate to the
+	// adapter-isolated route above.
 	mux.HandleFunc("POST /v1/payments/webhook", a.paymentWebhook)
 	mux.HandleFunc("GET /v1/public/catalog", a.publicCatalogue)
 	protected := http.NewServeMux()

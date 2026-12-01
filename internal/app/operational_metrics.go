@@ -123,14 +123,14 @@ func (w *Worker) purgeExpiredRazorpayPayloads(ctx context.Context) error {
 	}
 	cutoff := time.Now().UTC().Add(-w.rawPayloadRetention)
 	var pending int64
-	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM provider_events WHERE provider='razorpay' AND raw_payload IS NOT NULL AND created_at<$1`, cutoff).Scan(&pending); err != nil {
+	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM provider_events WHERE provider='razorpay' AND raw_payload IS NOT NULL AND received_at<$1`, cutoff).Scan(&pending); err != nil {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_raw_payloads_pending_purge", nil, float64(pending))
 	if _, err := w.pool.Exec(ctx, `UPDATE provider_events SET raw_payload=NULL,
 		payload=jsonb_strip_nulls(jsonb_build_object('retained',false,'provider_order_id',provider_order_id,
 		'provider_payment_id',provider_payment_id,'provider_refund_id',provider_refund_id))
-		WHERE provider='razorpay' AND raw_payload IS NOT NULL AND created_at<$1`, cutoff); err != nil {
+		WHERE provider='razorpay' AND raw_payload IS NOT NULL AND received_at<$1`, cutoff); err != nil {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_raw_payloads_pending_purge", nil, 0)

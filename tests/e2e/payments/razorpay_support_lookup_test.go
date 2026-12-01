@@ -77,7 +77,8 @@ func TestRazorpaySupportLookupCorrelatesSafeReferencesAndAuditsAccess(t *testing
 		t.Fatalf("non-admin support lookup status = %d", status)
 	}
 
-	if _, err := pool.Exec(context.Background(), `UPDATE provider_events SET created_at=now()-interval '31 days' WHERE provider_event_id=$1`, eventID); err != nil {
+	if _, err := pool.Exec(context.Background(), `UPDATE provider_events SET created_at=now()-interval '31 days',
+		received_at=now()-interval '31 days' WHERE provider_event_id=$1`, eventID); err != nil {
 		t.Fatal(err)
 	}
 	worker := app.NewWorker(pool, h.Client, time.Hour, nil)

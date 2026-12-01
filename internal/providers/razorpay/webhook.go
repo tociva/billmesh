@@ -45,6 +45,9 @@ type webhookPayload struct {
 }
 
 func (a *Adapter) ParseAndVerifyWebhook(_ context.Context, request checkout.WebhookRequest) (checkout.ProviderObservation, error) {
+	if a.config.AccountID == "" {
+		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureDisabled, false, ErrWebhookMerchantMismatch)
+	}
 	eventID, ok := singleHeader(request.Headers, "X-Razorpay-Event-Id")
 	if !ok || !eventIDPattern.MatchString(eventID) {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookPayloadInvalid)
@@ -60,7 +63,7 @@ func (a *Adapter) ParseAndVerifyWebhook(_ context.Context, request checkout.Webh
 	if err := json.Unmarshal(request.Body, &envelope); err != nil || envelope.Entity != "event" || envelope.Event == "" || envelope.AccountID == "" {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookPayloadInvalid)
 	}
-	if a.config.AccountID != "" && envelope.AccountID != a.config.AccountID {
+	if envelope.AccountID != a.config.AccountID {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("webhook", checkout.ProviderFailureInvalidWebhook, false, ErrWebhookMerchantMismatch)
 	}
 	occurredAt := request.ReceivedAt.UTC()

@@ -29,6 +29,9 @@ type supportPaymentRecord struct {
 }
 
 type supportProviderEvent struct {
+	Provider          string     `json:"provider"`
+	Environment       string     `json:"provider_environment"`
+	MerchantAccount   string     `json:"provider_merchant_account"`
 	EventID           string     `json:"event_id"`
 	EventType         string     `json:"event_type"`
 	ProviderOrderID   *string    `json:"provider_order_id"`
@@ -36,6 +39,7 @@ type supportProviderEvent struct {
 	ProviderRefundID  *string    `json:"provider_refund_id"`
 	RequestID         *string    `json:"request_id"`
 	ProcessedAt       *time.Time `json:"processed_at"`
+	ReceivedAt        time.Time  `json:"received_at"`
 	CreatedAt         time.Time  `json:"created_at"`
 }
 
@@ -162,7 +166,8 @@ func (a *API) supportPayment(r *http.Request, id uuid.UUID) (supportPaymentRecor
 }
 
 func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentIDs []uuid.UUID) ([]supportProviderEvent, error) {
-	query := `SELECT provider_event_id,event_type,provider_order_id,provider_payment_id,provider_refund_id,request_id,processed_at,created_at
+	query := `SELECT provider,provider_environment,provider_merchant_account,provider_event_id,event_type,
+		provider_order_id,provider_payment_id,provider_refund_id,request_id,processed_at,received_at,created_at
 		FROM provider_events WHERE provider='razorpay' AND `
 	var argument any = value
 	switch key {
@@ -186,8 +191,9 @@ func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentI
 	events := make([]supportProviderEvent, 0)
 	for rows.Next() {
 		var event supportProviderEvent
-		if err := rows.Scan(&event.EventID, &event.EventType, &event.ProviderOrderID, &event.ProviderPaymentID, &event.ProviderRefundID,
-			&event.RequestID, &event.ProcessedAt, &event.CreatedAt); err != nil {
+		if err := rows.Scan(&event.Provider, &event.Environment, &event.MerchantAccount, &event.EventID, &event.EventType,
+			&event.ProviderOrderID, &event.ProviderPaymentID, &event.ProviderRefundID,
+			&event.RequestID, &event.ProcessedAt, &event.ReceivedAt, &event.CreatedAt); err != nil {
 			return nil, err
 		}
 		events = append(events, event)

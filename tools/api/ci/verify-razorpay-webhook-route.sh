@@ -16,7 +16,7 @@ esac
 authority_and_path=${webhook_url#https://}
 authority=${authority_and_path%%/*}
 path=${authority_and_path#"$authority"}
-[ "$path" = '/v1/payments/webhook' ] || fail 'webhook URL must use the exact /v1/payments/webhook path'
+[ "$path" = '/v1/providers/razorpay/webhook' ] || fail 'webhook URL must use the exact /v1/providers/razorpay/webhook path'
 printf '%s\n' "$authority" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$' || fail 'webhook URL must contain a valid hostname without a custom port'
 if printf '%s\n' "$authority" | grep -Eiq '^(localhost|.*\.localhost|.*\.local|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'; then
   fail 'webhook URL must use a public hostname'

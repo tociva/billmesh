@@ -189,6 +189,21 @@ func TestWebhookRejectsChangedRawBodyMerchantMismatchAndDuplicateHeaders(t *test
 	}
 }
 
+func TestWebhookRequiresConfiguredMerchantIdentity(t *testing.T) {
+	adapter := New(Config{WebhookSecret: "webhook-secret", Environment: "test"}, nil)
+	raw := []byte(`{"entity":"event","account_id":"acc_untrusted","event":"invoice.paid","payload":{}}`)
+	_, err := adapter.ParseAndVerifyWebhook(context.Background(), checkout.WebhookRequest{
+		Headers: map[string][]string{
+			"X-Razorpay-Event-Id":  {"evt_missing_merchant"},
+			"X-Razorpay-Signature": {testSignature(raw, "webhook-secret")},
+		},
+		Body: raw, ReceivedAt: adapterTestTime,
+	})
+	if !isFailure(err, checkout.ProviderFailureDisabled) || adapter.WebhookConfigured() {
+		t.Fatalf("unscoped webhook configuration was accepted: %v", err)
+	}
+}
+
 func TestFetchAndRefundProduceNormalizedEvidence(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -272,7 +287,8 @@ func TestProviderFaultsMapToStableSafeCategories(t *testing.T) {
 		{status: http.StatusNotFound, code: checkout.ProviderFailureNotFound},
 		{status: http.StatusTooManyRequests, code: checkout.ProviderFailureRateLimited, retryable: true},
 		{status: http.StatusServiceUnavailable, code: checkout.ProviderFailureUnavailable, retryable: true},
-		{status: http.StatusBadRequest, code: checkout.ProviderFailureConflict},
+		{status: http.StatusBadRequest, code: checkout.ProviderFailureMalformedResponse},
+		{status: http.StatusConflict, code: checkout.ProviderFailureConflict},
 	} {
 		err := classifyHTTP("test", test.status)
 		var adapterErr *checkout.AdapterError

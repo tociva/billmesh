@@ -20,7 +20,7 @@ capture:
 
 webhook:
   webhook_id: replace_with_dashboard_webhook_id
-  webhook_url: https://api-dev.billme.sh/v1/payments/webhook
+  webhook_url: https://api-dev.billme.sh/v1/providers/razorpay/webhook
   enabled: true
   enabled_events:
     - payment.captured

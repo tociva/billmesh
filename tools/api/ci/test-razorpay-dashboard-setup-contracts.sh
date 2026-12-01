@@ -23,7 +23,7 @@ for file in "$runbook" "$inventory" "$verifier" "$test_compose"; do
   [ -f "$file" ] || fail "missing operational asset: $file"
 done
 
-require_text "$runbook" 'https://api-dev.billme.sh/v1/payments/webhook'
+require_text "$runbook" 'https://api-dev.billme.sh/v1/providers/razorpay/webhook'
 require_text "$runbook" 'payment.captured'
 require_text "$runbook" 'payment.failed'
 require_text "$runbook" 'order.paid'
@@ -73,15 +73,15 @@ printf '401'
 EOF
 chmod +x "$fake_bin/curl"
 
-PATH="$fake_bin:$PATH" "$verifier" 'https://api-dev.billme.sh/v1/payments/webhook' >"$temporary_dir/valid.log"
+PATH="$fake_bin:$PATH" "$verifier" 'https://api-dev.billme.sh/v1/providers/razorpay/webhook' >"$temporary_dir/valid.log"
 require_text "$temporary_dir/valid.log" 'Billmesh Razorpay webhook route is publicly reachable.'
 pass 'route verifier accepts an application-authenticated 401 response'
 
 for invalid in \
-  'http://api-dev.billme.sh/v1/payments/webhook' \
-  'https://localhost/v1/payments/webhook' \
-  'https://api-dev.billme.sh/v1/payments/webhook?debug=true' \
-  'https://user@api-dev.billme.sh/v1/payments/webhook' \
+  'http://api-dev.billme.sh/v1/providers/razorpay/webhook' \
+  'https://localhost/v1/providers/razorpay/webhook' \
+  'https://api-dev.billme.sh/v1/providers/razorpay/webhook?debug=true' \
+  'https://user@api-dev.billme.sh/v1/providers/razorpay/webhook' \
   'https://api-dev.billme.sh/v1/other'; do
   if PATH="$fake_bin:$PATH" "$verifier" "$invalid" >"$temporary_dir/invalid.log" 2>&1; then
     fail "route verifier accepted invalid URL: $invalid"

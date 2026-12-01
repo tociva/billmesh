@@ -211,9 +211,9 @@ func TestRazorpayInventoryDetectsOrphanedCapturedPayment(t *testing.T) {
 	addRazorpayPayment(t, h, map[string]any{
 		"id": providerPaymentID, "order_id": orderID, "status": "captured", "amount": 8800, "currency": "INR",
 	})
-	if _, err := pool.Exec(context.Background(), `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment,last_inventory_at)
-		VALUES('razorpay','test',now()-interval '1 hour') ON CONFLICT(provider,provider_environment)
-		DO UPDATE SET last_inventory_at=excluded.last_inventory_at`); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment,provider_merchant_account,last_inventory_at)
+		VALUES('razorpay','test',$1,now()-interval '1 hour') ON CONFLICT(provider,provider_environment,provider_merchant_account)
+		DO UPDATE SET last_inventory_at=excluded.last_inventory_at`, testkit.RazorpayTestAccountID); err != nil {
 		t.Fatal(err)
 	}
 	waitForReconciliation(t, func() bool {
@@ -230,9 +230,9 @@ func TestRazorpayInventoryReattachesAmbiguousLocalOrder(t *testing.T) {
 		WHERE id=$1`, order.PaymentID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment,last_inventory_at)
-		VALUES('razorpay','test',now()-interval '1 hour') ON CONFLICT(provider,provider_environment)
-		DO UPDATE SET last_inventory_at=excluded.last_inventory_at`); err != nil {
+	if _, err := pool.Exec(context.Background(), `INSERT INTO provider_reconciliation_checkpoints(provider,provider_environment,provider_merchant_account,last_inventory_at)
+		VALUES('razorpay','test',$1,now()-interval '1 hour') ON CONFLICT(provider,provider_environment,provider_merchant_account)
+		DO UPDATE SET last_inventory_at=excluded.last_inventory_at`, testkit.RazorpayTestAccountID); err != nil {
 		t.Fatal(err)
 	}
 	waitForReconciliation(t, func() bool {
@@ -336,7 +336,7 @@ func TestRazorpayFinanceReconciliationFindsLedgerAndRefundMismatches(t *testing.
 func configpkg(baseURL, environment string) config.RazorpayConfig {
 	return config.RazorpayConfig{
 		Enabled: true, BaseURL: baseURL, KeyID: "rzp_test_billmesh", KeySecret: "test-provider-secret",
-		Environment: environment,
+		Environment: environment, AccountID: testkit.RazorpayTestAccountID,
 	}
 }
 

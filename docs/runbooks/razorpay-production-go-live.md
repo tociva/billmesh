@@ -61,7 +61,7 @@ history, logs, analytics, or the evidence record.
 ## 3. Configure the independent Live webhook
 
 1. Approve the exact production HTTPS URL ending in
-   `/v1/payments/webhook`. The route must be public on TCP 443 and must not be
+   `/v1/providers/razorpay/webhook`. The route must be public on TCP 443 and must not be
    protected by an interactive access challenge.
 2. Before saving the Dashboard webhook, run the secret-free route probe against
    the exact approved URL:

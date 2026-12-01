@@ -26,8 +26,10 @@ general consumer SDK until their publication contract is explicitly approved.
 
 - `/v1/admin/*` is the administrative control plane and requires administrative
   authorization. It must not appear in a normal application client.
-- `POST /v1/payments/webhook` is a Razorpay callback authenticated with the
-  provider signature, not an application operation.
+- `POST /v1/providers/razorpay/webhook` is the adapter-isolated Razorpay callback
+  authenticated with the provider signature, not an application operation.
+  `POST /v1/payments/webhook` remains a deprecated compatibility alias while
+  existing provider dashboard registrations migrate.
 - `/api/v1/*` is the browser BFF surface and uses an opaque browser session plus
   CSRF protection for unsafe requests.
 - `/healthz`, `/readyz`, `/docs/*`, and `/openapi.yaml` are health and

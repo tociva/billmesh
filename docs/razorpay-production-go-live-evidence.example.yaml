@@ -35,7 +35,7 @@ configuration:
 
 webhook:
   webhook_id: replace_with_live_webhook_id
-  exact_url: https://replace-with-approved-production-host/v1/payments/webhook
+  exact_url: https://replace-with-approved-production-host/v1/providers/razorpay/webhook
   alert_email_owner: replace_with_monitored_owner
   enabled_events:
     - payment.captured

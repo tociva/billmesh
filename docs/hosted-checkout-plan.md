@@ -423,16 +423,16 @@ from a browser redirect.
 
 ### Ingress and deduplication
 
-- [ ] Give each adapter an explicit provider webhook route or equally isolated
+- [x] Give each adapter an explicit provider webhook route or equally isolated
   verified dispatch mechanism.
-- [ ] Verify signatures over exact raw request bytes before parsing or mutation.
-- [ ] Resolve the expected provider environment and merchant account without
+- [x] Verify signatures over exact raw request bytes before parsing or mutation.
+- [x] Resolve the expected provider environment and merchant account without
   trusting payload-supplied tenancy.
-- [ ] Durably record verified provider event identity, payload digest, safe
+- [x] Durably record verified provider event identity, payload digest, safe
   references, and receipt time before acknowledging success.
-- [ ] Deduplicate by provider, environment, merchant account, and provider event
+- [x] Deduplicate by provider, environment, merchant account, and provider event
   identity while rejecting conflicting payload reuse.
-- [ ] Acknowledge valid unsupported events without mutating financial state.
+- [x] Acknowledge valid unsupported events without mutating financial state.
 
 ### Normalization and application
 
