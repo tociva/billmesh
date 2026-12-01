@@ -32,6 +32,16 @@ type paymentOrderResponse struct {
 	Checkout     checkoutResponse `json:"checkout"`
 }
 
+type creditPackPurchaseResponse struct {
+	ID           uuid.UUID `json:"id"`
+	CreditPackID uuid.UUID `json:"credit_pack_id"`
+	Credits      int64     `json:"credits"`
+	Status       string    `json:"status"`
+	FailureCode  *string   `json:"failure_code"`
+	Revision     int64     `json:"revision"`
+	Checkout     any       `json:"checkout"`
+}
+
 type paymentResponse struct {
 	ID                uuid.UUID `json:"id"`
 	Provider          string    `json:"provider"`

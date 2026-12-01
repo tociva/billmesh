@@ -83,6 +83,40 @@ func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, clai
 	return err
 }
 
+func (a *API) insertHostedCreditPackPayment(ctx context.Context, tx pgx.Tx, claims *auth.Claims, session issuedHostedSession,
+	purchaseID, paymentID, accountID uuid.UUID, pack creditPackCheckoutSpec, idempotencyKey, requestHash, requestID string) error {
+	identity := a.hostedCheckout.provider.Identity()
+	if err := identity.Validate(); err != nil {
+		return err
+	}
+	operationRef := "credit-pack-purchase:" + purchaseID.String()
+	if _, err := tx.Exec(ctx, `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,credit_pack_id,credits,
+		operation_ref,purpose,checkout_expires_at,provider_environment,provider_merchant_account,checkout_contract,request_id)
+		VALUES($1,$2,$3,'created',$4,$5,$6,$7,$8,'credit_pack_purchase',$9,$10,$11,'hosted_v1',$12)`,
+		paymentID, accountID, identity.Provider, pack.AmountMinor, pack.Currency, pack.ID, pack.Credits, operationRef,
+		session.checkout.ExpiresAt, identity.Environment, identity.MerchantAccount, requestID); err != nil {
+		return err
+	}
+	branding := map[string]any{
+		"merchant":     map[string]any{"display_name": "Billmesh", "logo_url": nil, "accent_color": "#2563EB"},
+		"product_name": pack.ProductName, "item_name": pack.Name, "item_description": "Credit pack",
+		"amount_minor": fmt.Sprint(pack.AmountMinor), "currency": pack.Currency,
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
+		id,purpose,credit_pack_purchase_id,account_id,product_id,application,environment,payment_id,
+		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
+		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
+		idempotency_key,request_hash,expires_at,processing_deadline_at)
+		VALUES($1,'credit_pack_purchase',$2,$3,$4,$5,$6,$7,$8,$9,'open',$10,$11,$12,$13,$14,
+		$15,$16,$17,$18,'create',$19,$20,$21,$21+interval '24 hours')`,
+		session.id, purchaseID, accountID, pack.ProductID, claims.App, claims.Environment, paymentID,
+		pack.AmountMinor, pack.Currency, session.tokenHash[:], checkout.CheckoutTokenVersion,
+		session.checkout.SuccessURL, session.checkout.CancelURL, branding,
+		identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
+		idempotencyKey, requestHash, session.checkout.ExpiresAt)
+	return err
+}
+
 func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUID) (checkout.ProviderObject, error) {
 	if !a.hostedCheckoutEnabled() {
 		return checkout.ProviderObject{}, errProviderOrderUnavailable
@@ -106,13 +140,11 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 	var identity checkout.AdapterIdentity
 	var existing, receipt *string
 	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.purpose,
-		COALESCE(cp.product_id,st.product_id),COALESCE(p.transition_id,p.credit_pack_id),cs.id,
+		cs.product_id,COALESCE(p.transition_id,cs.credit_pack_purchase_id),cs.id,
 		p.provider,p.provider_environment,p.provider_merchant_account,cs.adapter_contract_version,
 		p.provider_object_id,p.provider_receipt
 		FROM payments p
 		JOIN checkout_sessions cs ON cs.payment_id=p.id
-		LEFT JOIN credit_packs cp ON cp.id=p.credit_pack_id
-		LEFT JOIN subscription_transitions st ON st.id=p.transition_id
 		WHERE p.id=$1 AND p.checkout_contract='hosted_v1'`, paymentID).Scan(
 		&request.PaymentID, &request.AccountID, &request.Money.AmountMinor, &request.Money.Currency,
 		&request.OperationReference, &request.Purpose, &request.ProductID, &request.SubjectID, &request.SessionID,
@@ -184,6 +216,19 @@ func (a *API) ensureTransitionPaymentObject(ctx context.Context, transitionID uu
 	return a.ensureTransitionRazorpayOrder(ctx, transitionID)
 }
 
+func (a *API) ensureCreditPackPurchasePaymentObject(ctx context.Context, purchaseID uuid.UUID) error {
+	var paymentID uuid.UUID
+	err := a.pool.QueryRow(ctx, `SELECT payment_id FROM checkout_sessions WHERE credit_pack_purchase_id=$1`, purchaseID).Scan(&paymentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = a.ensureHostedProviderObject(ctx, paymentID)
+	return err
+}
+
 func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uuid.UUID, claims *auth.Claims) (string, error) {
 	if !a.hostedCheckoutEnabled() || claims == nil {
 		return "", nil
@@ -198,6 +243,48 @@ func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uui
 		var expiresAt time.Time
 		err := tx.QueryRow(ctx, `SELECT id,account_id,application,environment,state,expires_at FROM checkout_sessions
 			WHERE subscription_transition_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, transitionID).
+			Scan(&sessionID, &accountID, &application, &environment, &state, &expiresAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if application != claims.App || environment != claims.Environment ||
+			(state != "open" && state != "launched" && state != "abandoned") || !time.Now().UTC().Before(expiresAt) {
+			return nil
+		}
+		issued, err := a.hostedCheckout.tokens.Issue(checkout.TokenBinding{
+			Application: application, Environment: environment, AccountID: accountID,
+			SessionID: sessionID, ExpiresAt: expiresAt.UTC(), Version: checkout.CheckoutTokenVersion,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET token_hash=$2,version=version+1,updated_at=now() WHERE id=$1`,
+			sessionID, issued.Record.Hash[:]); err != nil {
+			return err
+		}
+		token = issued.Value
+		return nil
+	})
+	return token, err
+}
+
+func (a *API) reissueHostedCreditPackToken(ctx context.Context, purchaseID uuid.UUID, claims *auth.Claims) (string, error) {
+	if !a.hostedCheckoutEnabled() || claims == nil {
+		return "", nil
+	}
+	var token string
+	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "checkout-token:"+purchaseID.String()); err != nil {
+			return err
+		}
+		var sessionID, accountID uuid.UUID
+		var application, environment, state string
+		var expiresAt time.Time
+		err := tx.QueryRow(ctx, `SELECT id,account_id,application,environment,state,expires_at FROM checkout_sessions
+			WHERE credit_pack_purchase_id=$1 ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, purchaseID).
 			Scan(&sessionID, &accountID, &application, &environment, &state, &expiresAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil

@@ -95,6 +95,9 @@ func (w *Worker) process(ctx context.Context) error {
 	if err := w.processSubscriptionTransitions(ctx); err != nil {
 		return err
 	}
+	if err := w.processCreditPackPurchases(ctx); err != nil {
+		return err
+	}
 	if err := w.processSubscriptions(ctx); err != nil {
 		return err
 	}
@@ -325,6 +328,66 @@ func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (w *Worker) processCreditPackPurchases(ctx context.Context) error {
+	timedOutRows, err := w.pool.Query(ctx, `SELECT id,payment_id,credit_pack_purchase_id FROM checkout_sessions
+		WHERE state='processing' AND processing_deadline_at<=now() AND credit_pack_purchase_id IS NOT NULL
+		ORDER BY processing_deadline_at,id LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	type timedOutPurchase struct{ sessionID, paymentID, purchaseID uuid.UUID }
+	var timedOut []timedOutPurchase
+	for timedOutRows.Next() {
+		var item timedOutPurchase
+		if err := timedOutRows.Scan(&item.sessionID, &item.paymentID, &item.purchaseID); err != nil {
+			timedOutRows.Close()
+			return err
+		}
+		timedOut = append(timedOut, item)
+	}
+	if err := timedOutRows.Err(); err != nil {
+		timedOutRows.Close()
+		return err
+	}
+	timedOutRows.Close()
+	for _, item := range timedOut {
+		if err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+			var paymentStatus, purchaseStatus, sessionState string
+			var deadline time.Time
+			if err := tx.QueryRow(ctx, `SELECT status FROM payments WHERE id=$1 FOR UPDATE`, item.paymentID).Scan(&paymentStatus); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT status FROM credit_pack_purchases WHERE id=$1 FOR UPDATE`, item.purchaseID).Scan(&purchaseStatus); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT state,processing_deadline_at FROM checkout_sessions WHERE id=$1 FOR UPDATE`, item.sessionID).
+				Scan(&sessionState, &deadline); err != nil {
+				return err
+			}
+			if sessionState != "processing" || purchaseStatus != "processing" || deadline.After(time.Now().UTC()) ||
+				paymentStatus == "captured" || paymentStatus == "refunded" {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='failed',failure_code='payment_processing_timeout',
+				version=version+1,updated_at=now() WHERE id=$1`, item.sessionID); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='failed',failure_code='payment_processing_timeout',
+				revision=revision+1,updated_at=now() WHERE id=$1`, item.purchaseID)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	_, err = w.pool.Exec(ctx, `WITH expired AS (
+		UPDATE credit_pack_purchases SET status='expired',failure_code='checkout_expired',revision=revision+1,updated_at=now()
+		WHERE status='requires_payment' AND checkout_expires_at<=now() RETURNING id
+	)
+	UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',version=version+1,updated_at=now()
+	WHERE credit_pack_purchase_id IN (SELECT id FROM expired) AND state IN ('open','launched','abandoned')`)
+	return err
 }
 
 func (w *Worker) processSubscriptions(ctx context.Context) error {

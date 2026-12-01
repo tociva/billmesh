@@ -79,8 +79,8 @@ func TestOpenAPIDocumentDescribesEveryRegisteredRoute(t *testing.T) {
 			want[route] = true
 		}
 	}
-	if len(want) != 84 {
-		t.Fatalf("discovered %d registered routes, want 84", len(want))
+	if len(want) != 86 {
+		t.Fatalf("discovered %d registered routes, want 86", len(want))
 	}
 
 	verbs := map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "head": true, "options": true, "trace": true}

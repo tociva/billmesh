@@ -1066,6 +1066,44 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PaymentOrder" }
         default: { $ref: "#/components/responses/Error" }
+  /v1/credit-pack-purchases:
+    post:
+      operationId: createCreditPackPurchase
+      tags: [Payments]
+      summary: Create a provider-neutral hosted checkout for a credit-pack purchase
+      x-required-client-profile: billing
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody: { $ref: "#/components/requestBodies/CreateCreditPackPurchase" }
+      responses:
+        "200":
+          description: Existing idempotent credit-pack purchase.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPackPurchase" }
+        "201":
+          description: Credit-pack purchase and hosted checkout created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPackPurchase" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/credit-pack-purchases/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+    get:
+      operationId: getCreditPackPurchase
+      tags: [Payments]
+      summary: Poll the authoritative credit-pack purchase lifecycle
+      x-required-client-profile: billing
+      responses:
+        "200":
+          description: Current provider-neutral purchase state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditPackPurchase" }
+        default: { $ref: "#/components/responses/Error" }
   /v1/payments/{id}/confirm:
     parameters:
       - { $ref: "#/components/parameters/ID" }
@@ -1879,6 +1917,18 @@ components:
             required: [credit_pack_id]
             properties:
               credit_pack_id: { $ref: "#/components/schemas/UUID" }
+    CreateCreditPackPurchase:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [credit_pack_id, success_url, cancel_url]
+            properties:
+              credit_pack_id: { $ref: "#/components/schemas/UUID" }
+              success_url: { type: string, format: uri }
+              cancel_url: { type: string, format: uri }
     RegisterWebhook:
       required: true
       content:

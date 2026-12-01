@@ -371,12 +371,17 @@ func applyProviderProcessing(ctx context.Context, tx pgx.Tx, observation checkou
 		failure_reason=NULL,updated_at=now() WHERE id=$1`, paymentID, observation.PaymentReference); err != nil {
 		return err
 	}
-	if purpose != string(checkout.PurposeSubscriptionTransition) {
-		return nil
-	}
-	if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='processing',failure_code=NULL,updated_at=now()
-		WHERE id=(SELECT transition_id FROM payments WHERE id=$1) AND status='requires_payment'`, paymentID); err != nil {
-		return err
+	if purpose == string(checkout.PurposeSubscriptionTransition) {
+		if _, err := tx.Exec(ctx, `UPDATE subscription_transitions SET status='processing',failure_code=NULL,updated_at=now()
+			WHERE id=(SELECT transition_id FROM payments WHERE id=$1) AND status='requires_payment'`, paymentID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='processing',failure_code=NULL,
+			revision=revision+1,updated_at=now() WHERE id=(SELECT credit_pack_purchase_id FROM checkout_sessions WHERE payment_id=$1)
+			AND status='requires_payment'`, paymentID); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE checkout_sessions SET state='processing',failure_code=NULL,
 		version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned')`, paymentID)
@@ -444,6 +449,26 @@ func applyProviderFailure(ctx context.Context, tx pgx.Tx, observation checkout.P
 				return err
 			}
 		}
+	} else if observation.Retryable {
+		if _, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='requires_payment',failure_code=NULL,
+			revision=revision+1,updated_at=now() WHERE id=(SELECT credit_pack_purchase_id FROM checkout_sessions WHERE payment_id=$1)
+			AND status IN ('requires_payment','processing')`, paymentID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='open',failure_code=NULL,
+			version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, paymentID); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='failed',failure_code='payment_failed',
+			revision=revision+1,updated_at=now() WHERE id=(SELECT credit_pack_purchase_id FROM checkout_sessions WHERE payment_id=$1)
+			AND status IN ('requires_payment','processing')`, paymentID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='failed',failure_code='payment_failed',
+			version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, paymentID); err != nil {
+			return err
+		}
 	}
 	return accountEvent(ctx, tx, accountID, "payment", paymentID, "payment.failed",
 		map[string]any{"payment_id": paymentID, "reason": "provider_reported_failure"})
@@ -464,14 +489,19 @@ func (f transactionCaptureFulfiller) FulfillCreditPackPurchase(ctx context.Conte
 func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, orderID, paymentID string) error {
 	var payment, account, pack, product uuid.UUID
 	var credits, amount int64
-	var currency string
-	err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.credit_pack_id,cp.product_id,p.credits,p.amount_minor,p.currency
+	var currency, checkoutContract string
+	var purchaseID *uuid.UUID
+	var validityDays *int
+	err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.credit_pack_id,cp.product_id,p.credits,p.amount_minor,p.currency,
+		p.checkout_contract,cs.credit_pack_purchase_id,cp.validity_days
 		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id
+		LEFT JOIN checkout_sessions cs ON cs.payment_id=p.id
 		WHERE p.provider=$1 AND p.provider_environment=$2 AND COALESCE(p.provider_object_id,p.provider_order_id)=$3
 		AND p.purpose='credit_pack_purchase'
 		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
 		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p`, identity.Provider, identity.Environment,
-		orderID, identity.MerchantAccount).Scan(&payment, &account, &pack, &product, &credits, &amount, &currency)
+		orderID, identity.MerchantAccount).Scan(&payment, &account, &pack, &product, &credits, &amount, &currency,
+		&checkoutContract, &purchaseID, &validityDays)
 	if err != nil {
 		return err
 	}
@@ -486,8 +516,43 @@ func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.
 		}
 		return nil
 	}
+	if current == "authorized" && (existingPaymentID == nil || *existingPaymentID != paymentID) {
+		return errConflictingProviderEvent
+	}
 	if _, err = tx.Exec(ctx, `UPDATE payments SET status='captured',provider_payment_id=$2,updated_at=now() WHERE id=$1`, payment, paymentID); err != nil {
 		return err
+	}
+	if checkoutContract == "hosted_v1" && purchaseID != nil {
+		var purchaseStatus string
+		var checkoutExpiresAt time.Time
+		if err := tx.QueryRow(ctx, `SELECT status,checkout_expires_at FROM credit_pack_purchases WHERE id=$1 FOR UPDATE`, *purchaseID).
+			Scan(&purchaseStatus, &checkoutExpiresAt); err != nil {
+			return err
+		}
+		if purchaseStatus != string(checkout.StatusRequiresPayment) && purchaseStatus != string(checkout.StatusProcessing) {
+			if err := recordLateCaptureIssue(ctx, tx, identity, payment, account, orderID, paymentID,
+				"verified capture arrived after the credit-pack purchase became "+purchaseStatus); err != nil {
+				return err
+			}
+			return accountEvent(ctx, tx, account, "payment", payment, "payment.late_capture",
+				map[string]any{"payment_id": payment, "credit_pack_purchase_id": *purchaseID, "reason": "purchase_" + purchaseStatus})
+		}
+		if !time.Now().UTC().Before(checkoutExpiresAt) {
+			if _, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='expired',failure_code='checkout_expired',
+				revision=revision+1,updated_at=now() WHERE id=$1`, *purchaseID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='expired',failure_code='checkout_expired',
+				version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, payment); err != nil {
+				return err
+			}
+			if err := recordLateCaptureIssue(ctx, tx, identity, payment, account, orderID, paymentID,
+				"verified capture arrived after checkout expiry"); err != nil {
+				return err
+			}
+			return accountEvent(ctx, tx, account, "payment", payment, "payment.late_capture",
+				map[string]any{"payment_id": payment, "credit_pack_purchase_id": *purchaseID, "reason": "checkout_expired"})
+		}
 	}
 	var wallet uuid.UUID
 	if err = tx.QueryRow(ctx, `INSERT INTO wallets(account_id,product_id) VALUES($1,$2) ON CONFLICT(account_id,product_id) DO UPDATE SET account_id=excluded.account_id RETURNING id`, account, product).Scan(&wallet); err != nil {
@@ -495,22 +560,40 @@ func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.
 	}
 	operation := "payment:" + payment.String()
 	var grant uuid.UUID
-	err = tx.QueryRow(ctx, `INSERT INTO credit_grants(wallet_id,source,operation_ref,amount,remaining) VALUES($1,'purchase',$2,$3,$3) ON CONFLICT(operation_ref) DO NOTHING RETURNING id`, wallet, operation, credits).Scan(&grant)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+	var grantExpiresAt *time.Time
+	if validityDays != nil {
+		value := time.Now().UTC().AddDate(0, 0, *validityDays)
+		grantExpiresAt = &value
 	}
+	err = tx.QueryRow(ctx, `INSERT INTO credit_grants(wallet_id,source,operation_ref,amount,remaining,expires_at)
+		VALUES($1,'purchase',$2,$3,$3,$4) ON CONFLICT(operation_ref) DO NOTHING RETURNING id`, wallet, operation, credits, grantExpiresAt).Scan(&grant)
+	grantCreated := !errors.Is(err, pgx.ErrNoRows)
 	if err != nil {
-		return err
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE wallets SET available=available+$2 WHERE id=$1`, wallet, credits); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO credit_ledger(wallet_id,grant_id,operation_ref,kind,available_delta,reserved_delta) VALUES($1,$2,$3,'grant',$4,0)`, wallet, grant, "grant:"+operation, credits); err != nil {
-		return err
+	if grantCreated {
+		if _, err = tx.Exec(ctx, `UPDATE wallets SET available=available+$2 WHERE id=$1`, wallet, credits); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO credit_ledger(wallet_id,grant_id,operation_ref,kind,available_delta,reserved_delta) VALUES($1,$2,$3,'grant',$4,0)`, wallet, grant, "grant:"+operation, credits); err != nil {
+			return err
+		}
 	}
 	invoiceNumber := "INV-" + time.Now().UTC().Format("20060102") + "-" + payment.String()[:8]
 	if _, err = tx.Exec(ctx, `INSERT INTO invoices(account_id,payment_id,billing_operation_ref,invoice_number,status,currency,subtotal_minor,total_minor,finalized_at,paid_at) VALUES($1,$2,$3,$4,'paid',$5,$6,$6,now(),now()) ON CONFLICT(billing_operation_ref) DO NOTHING`, account, payment, operation, invoiceNumber, currency, amount); err != nil {
 		return err
+	}
+	if checkoutContract == "hosted_v1" && purchaseID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE credit_pack_purchases SET status='completed',failure_code=NULL,
+			revision=revision+1,updated_at=now() WHERE id=$1 AND status IN ('requires_payment','processing')`, *purchaseID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE checkout_sessions SET state='completed',completed_at=COALESCE(completed_at,now()),
+			version=version+1,updated_at=now() WHERE payment_id=$1 AND state IN ('open','launched','abandoned','processing')`, payment); err != nil {
+			return err
+		}
 	}
 	return appEvent(ctx, tx, "wallet", wallet, "payment.succeeded", map[string]any{"payment_id": payment, "credits": credits})
 }

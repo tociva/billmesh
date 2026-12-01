@@ -1,6 +1,8 @@
 .git
 .github
 .terraform
+**/.terraform
+**/.terraform/**
 billmesh
 coverage.out
 .env

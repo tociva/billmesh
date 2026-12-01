@@ -484,16 +484,16 @@ from a browser redirect.
 
 ### Credit-pack purchases
 
-- [ ] Define a provider-neutral credit-pack purchase resource if the existing
+- [x] Define a provider-neutral credit-pack purchase resource if the existing
   payment-order response cannot expose a clear common lifecycle.
-- [ ] Replace direct Razorpay payment creation with generic checkout-session
+- [x] Replace direct Razorpay payment creation with generic checkout-session
   creation inside the credit-pack purchase transaction or recovery workflow.
-- [ ] Return the same hosted redirect contract used by subscription transitions.
-- [ ] Align checkout-session expiry with the credit-pack purchase expiry.
-- [ ] Grant credits only from normalized authoritative capture evidence.
-- [ ] Preserve idempotent grants, ledger entries, invoices, refunds, expiry, and
+- [x] Return the same hosted redirect contract used by subscription transitions.
+- [x] Align checkout-session expiry with the credit-pack purchase expiry.
+- [x] Grant credits only from normalized authoritative capture evidence.
+- [x] Preserve idempotent grants, ledger entries, invoices, refunds, expiry, and
   purchase polling.
-- [ ] Apply the approved late-capture and cancellation policy without duplicate
+- [x] Apply the approved late-capture and cancellation policy without duplicate
   or stranded credits.
 
 ### Future purposes

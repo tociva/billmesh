@@ -166,6 +166,8 @@ func (a *API) Handler() http.Handler {
 	protected.HandleFunc("PATCH /v1/admin/plans/{id}", a.requireCatalogueAdmin("plan.update", "plan", a.updatePlan))
 	protected.HandleFunc("POST /v1/admin/credit-packs", a.requireAdmin("credit_pack.create", "credit_pack", a.createCreditPack))
 	protected.HandleFunc("GET /v1/credit-packs", auth.RequireClient(catalogueClients, false, a.listCreditPacks))
+	protected.HandleFunc("POST /v1/credit-pack-purchases", auth.RequireClient(billingClients, true, a.createCreditPackPurchase))
+	protected.HandleFunc("GET /v1/credit-pack-purchases/{id}", auth.RequireClient(billingClients, true, a.getCreditPackPurchase))
 	protected.HandleFunc("POST /v1/subscriptions/current/cancellation", auth.RequireClient(billingClients, true, a.requestCurrentCancellation))
 	protected.HandleFunc("POST /v1/subscription-transitions", auth.RequireClient(billingClients, true, a.createSubscriptionTransition))
 	protected.HandleFunc("GET /v1/subscription-transitions/{id}", auth.RequireClient(billingClients, true, a.getSubscriptionTransition))
