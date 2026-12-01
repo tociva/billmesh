@@ -14,9 +14,11 @@ import (
 )
 
 type hostedCheckoutRuntime struct {
-	baseURL  string
-	tokens   *checkout.TokenManager
-	provider checkout.ProviderAdapter
+	baseURL     string
+	tokens      *checkout.TokenManager
+	provider    checkout.ProviderAdapter
+	returnURLs  map[string]*checkout.ReturnURLPolicy
+	fallbackURL string
 }
 
 type issuedHostedSession struct {
@@ -34,6 +36,9 @@ func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expir
 	if !a.hostedCheckoutEnabled() || claims == nil {
 		return issuedHostedSession{}, errors.New("hosted checkout is not configured")
 	}
+	if err := a.validateHostedReturnURLs(claims.App, claims.Environment, successURL, cancelURL); err != nil {
+		return issuedHostedSession{}, err
+	}
 	sessionID := uuid.New()
 	issued, err := a.hostedCheckout.tokens.Issue(checkout.TokenBinding{
 		Application: claims.App, Environment: claims.Environment, AccountID: accountID,
@@ -47,6 +52,25 @@ func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expir
 		return issuedHostedSession{}, err
 	}
 	return issuedHostedSession{id: sessionID, token: issued.Value, tokenHash: issued.Record.Hash, checkout: public}, nil
+}
+
+func returnURLPolicyKey(application, environment string) string {
+	return application + "\x00" + environment
+}
+
+func (a *API) hostedReturnURLPolicy(application, environment string) *checkout.ReturnURLPolicy {
+	if a.hostedCheckout == nil {
+		return nil
+	}
+	return a.hostedCheckout.returnURLs[returnURLPolicyKey(application, environment)]
+}
+
+func (a *API) validateHostedReturnURLs(application, environment, successURL, cancelURL string) error {
+	policy := a.hostedReturnURLPolicy(application, environment)
+	if policy == nil {
+		return fmt.Errorf("no hosted checkout return URLs registered for application %q environment %q", application, environment)
+	}
+	return policy.ValidateCreation(successURL, cancelURL)
 }
 
 func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, claims *auth.Claims, session issuedHostedSession,

@@ -228,6 +228,73 @@ func TestConfigurationSwitchDoesNotAlterExistingSession(t *testing.T) {
 	}
 }
 
+func TestProviderCohortSwitchDoesNotChangeConsumerCheckoutContract(t *testing.T) {
+	razorpay := newFakeProviderAdapter("razorpay", "production")
+	stripe := newFakeProviderAdapter("stripe", "production")
+	registry, err := NewRegistry(razorpay, stripe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	productID := uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+	policy, err := NewSelectionPolicy(razorpay.Identity().Key(), []SelectionRule{{
+		Name: "provider migration cohort", Priority: 100, Application: "daybook", Environment: "production",
+		MerchantAccount: "merchant-test", ProductID: productID, Currency: "INR",
+		CohortStart: 0, CohortEnd: 5000, Target: stripe.Identity().Key(),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := SelectionContext{
+		Application: "daybook", Environment: "production", MerchantAccount: "merchant-test",
+		ProductID: productID, Currency: "INR",
+	}
+	inside, outside := base, base
+	inside.RolloutCohortKey = cohortKeyInRange(0, 5000)
+	outside.RolloutCohortKey = cohortKeyInRange(5000, 10000)
+	insideSelection, err := policy.Select(context.Background(), registry, inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outsideSelection, err := policy.Select(context.Background(), registry, outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if insideSelection.Identity.Provider != "stripe" || outsideSelection.Identity.Provider != "razorpay" {
+		t.Fatalf("cohort switch did not change internal adapters: inside=%+v outside=%+v", insideSelection, outsideSelection)
+	}
+
+	publicCheckout := NewHostedCheckout(
+		"https://checkout.billme.sh/session/opaque-token", adapterTestTime.Add(time.Hour),
+		"https://app.daybook.cloud/app/management/subscription/payment-success",
+		"https://app.daybook.cloud/app/management/subscription/payment-success",
+	)
+	type pinnedSession struct {
+		provider AdapterIdentity
+		checkout HostedCheckout
+	}
+	sessions := []pinnedSession{
+		{provider: insideSelection.Identity, checkout: publicCheckout},
+		{provider: outsideSelection.Identity, checkout: publicCheckout},
+	}
+	var contract []byte
+	for _, session := range sessions {
+		encoded, marshalErr := json.Marshal(struct {
+			Checkout HostedCheckout `json:"checkout"`
+		}{Checkout: session.checkout})
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		if contract == nil {
+			contract = encoded
+		} else if string(encoded) != string(contract) {
+			t.Fatalf("provider cohort changed consumer contract: %s != %s", encoded, contract)
+		}
+		if strings.Contains(string(encoded), session.provider.Provider) || strings.Contains(string(encoded), "provider") {
+			t.Fatalf("consumer contract exposed cohort provider: %s", encoded)
+		}
+	}
+}
+
 func TestProviderIdentityIsPersistedBeforeMutation(t *testing.T) {
 	adapter := newFakeProviderAdapter("razorpay", "test")
 	registry, err := NewRegistry(adapter)

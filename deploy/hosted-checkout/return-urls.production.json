@@ -1,0 +1,13 @@
+[
+  {
+    "application": "daybook",
+    "environment": "production",
+    "urls": [
+      "https://app.daybook.cloud/app/management/subscription/payment-success",
+      "https://console.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=cancel",
+      "https://console.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=success",
+      "https://console.billme.sh/app?checkout_return=subscription_transition&checkout_result=cancel",
+      "https://console.billme.sh/app?checkout_return=subscription_transition&checkout_result=success"
+    ]
+  }
+]

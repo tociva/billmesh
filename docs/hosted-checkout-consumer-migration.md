@@ -108,6 +108,19 @@ Every exact URL must be registered for its Billmesh application and environment
 before rollout. Wildcard origins and arbitrary client-supplied URLs are not
 accepted.
 
+The reviewed runtime registries are maintained in
+`deploy/hosted-checkout/return-urls.development.json` and
+`deploy/hosted-checkout/return-urls.production.json`. Deploy the applicable
+document as the single-line `HOSTED_CHECKOUT_RETURN_URLS` value. Billmesh fails
+startup when hosted checkout is enabled without a non-empty registry, rejects
+unregistered URLs at resource creation, and revalidates snapshotted URLs before
+returning them to the hosted browser.
+
+Registry keys use the authenticated Billmesh application and environment—not
+the browser application's name. Consequently, Daybook and Billmesh Console
+return URLs used to manage the Daybook product are registered together under
+the `daybook` application key.
+
 | Application | Environment | Success URL | Cancellation URL | Owner | Verified |
 |---|---|---|---|---|---|
 | Billmesh Console subscriptions | local | `http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=success` | `http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=cancel` | Console | [ ] |

@@ -528,16 +528,16 @@ from a browser redirect.
 
 ### Daybook and other applications
 
-- [ ] Publish a migration guide showing create, redirect, return, and poll for
+- [x] Publish a migration guide showing create, redirect, return, and poll for
   subscriptions and credit packs.
-- [ ] Provide provider-neutral SDK types or generated clients from OpenAPI.
-- [ ] Remove provider SDKs, provider CSP entries, provider callback handlers,
+- [x] Provide provider-neutral SDK types or generated clients from OpenAPI.
+- [x] Remove provider SDKs, provider CSP entries, provider callback handlers,
   public keys, order/session IDs, and confirmation requests from each consumer.
 - [ ] Register exact success and cancellation URLs for every application and
   environment.
-- [ ] Ensure return pages display pending state until Billmesh polling reaches a
+- [x] Ensure return pages display pending state until Billmesh polling reaches a
   final state.
-- [ ] Add consumer contract tests that fail if provider-specific checkout fields
+- [x] Add consumer contract tests that fail if provider-specific checkout fields
   or branching reappear.
 
 ### Milestone exit gate

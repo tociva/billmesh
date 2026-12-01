@@ -2,17 +2,27 @@ package config
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 )
 
+type HostedCheckoutReturnURLConfig struct {
+	Application string   `json:"application"`
+	Environment string   `json:"environment"`
+	URLs        []string `json:"urls"`
+}
+
 type HostedCheckoutConfig struct {
-	Enabled  bool
-	BaseURL  string
-	TokenKey []byte
+	Enabled    bool
+	BaseURL    string
+	TokenKey   []byte
+	ReturnURLs []HostedCheckoutReturnURLConfig
 }
 
 func loadHostedCheckout() (HostedCheckoutConfig, error) {
@@ -40,5 +50,29 @@ func loadHostedCheckout() (HostedCheckoutConfig, error) {
 	if err != nil || len(key) < 32 {
 		return HostedCheckoutConfig{}, errors.New("HOSTED_CHECKOUT_TOKEN_KEY must be base64url without padding and decode to at least 32 bytes")
 	}
-	return HostedCheckoutConfig{Enabled: true, BaseURL: baseURL, TokenKey: key}, nil
+	registrations, err := loadHostedCheckoutReturnURLs()
+	if err != nil {
+		return HostedCheckoutConfig{}, err
+	}
+	return HostedCheckoutConfig{Enabled: true, BaseURL: baseURL, TokenKey: key, ReturnURLs: registrations}, nil
+}
+
+func loadHostedCheckoutReturnURLs() ([]HostedCheckoutReturnURLConfig, error) {
+	raw := strings.TrimSpace(os.Getenv("HOSTED_CHECKOUT_RETURN_URLS"))
+	if raw == "" {
+		return nil, errors.New("HOSTED_CHECKOUT_RETURN_URLS is required when hosted checkout is enabled")
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var registrations []HostedCheckoutReturnURLConfig
+	if err := decoder.Decode(&registrations); err != nil {
+		return nil, fmt.Errorf("HOSTED_CHECKOUT_RETURN_URLS must be a valid JSON array: %w", err)
+	}
+	if len(registrations) == 0 {
+		return nil, errors.New("HOSTED_CHECKOUT_RETURN_URLS must contain at least one application registration")
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, errors.New("HOSTED_CHECKOUT_RETURN_URLS must contain one JSON array")
+	}
+	return registrations, nil
 }

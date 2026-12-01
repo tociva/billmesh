@@ -89,6 +89,7 @@ trap cleanup EXIT HUP INT TERM
     HOSTED_CHECKOUT_ENABLED \
     HOSTED_CHECKOUT_BASE_URL \
     HOSTED_CHECKOUT_TOKEN_KEY \
+    HOSTED_CHECKOUT_RETURN_URLS \
     SSL_CERT_FILE; do
     write_optional "$key"
   done

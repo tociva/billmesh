@@ -130,6 +130,21 @@ func (row hostedCheckoutSessionRow) view() (hostedCheckoutSessionView, error) {
 	}, nil
 }
 
+func (a *API) hostedCheckoutSessionView(row hostedCheckoutSessionRow) (hostedCheckoutSessionView, error) {
+	view, err := row.view()
+	if err != nil {
+		return hostedCheckoutSessionView{}, err
+	}
+	policy := a.hostedReturnURLPolicy(row.application, row.environment)
+	if policy == nil {
+		view.SuccessURL, view.CancelURL = a.hostedCheckout.fallbackURL, a.hostedCheckout.fallbackURL
+		return view, nil
+	}
+	view.SuccessURL = policy.ResolveBeforeRedirect(row.successURL).URL
+	view.CancelURL = policy.ResolveBeforeRedirect(row.cancelURL).URL
+	return view, nil
+}
+
 func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 	token, ok := checkoutBearer(r)
 	if !ok {
@@ -145,7 +160,7 @@ func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, status, "checkout_token_invalid", "checkout token is invalid or expired")
 		return
 	}
-	view, err := row.view()
+	view, err := a.hostedCheckoutSessionView(row)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "secure checkout is unavailable")
 		return
@@ -254,7 +269,7 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	row.state, row.failureCode = "cancelled", pointerTo("checkout_cancelled")
-	view, err := row.view()
+	view, err := a.hostedCheckoutSessionView(row)
 	if err != nil {
 		writeDBError(w, err)
 		return

@@ -346,6 +346,10 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_required", "hosted checkout requires success_url and cancel_url")
 		return
 	}
+	if useHostedCheckout && (claims == nil || a.validateHostedReturnURLs(claims.App, claims.Environment, in.SuccessURL, in.CancelURL) != nil) {
+		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not registered for the application and environment")
+		return
+	}
 
 	transitionID := uuid.New()
 	paymentID := uuid.New()

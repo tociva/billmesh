@@ -1,0 +1,18 @@
+[
+  {
+    "application": "daybook",
+    "environment": "development",
+    "urls": [
+      "https://app-dev.daybook.cloud/app/management/subscription/payment-success",
+      "https://app-local.daybook.cloud/app/management/subscription/payment-success",
+      "http://localhost:4200/app?checkout_return=credit_pack_purchase&checkout_result=cancel",
+      "http://localhost:4200/app?checkout_return=credit_pack_purchase&checkout_result=success",
+      "http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=cancel",
+      "http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=success",
+      "https://console-dev.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=cancel",
+      "https://console-dev.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=success",
+      "https://console-dev.billme.sh/app?checkout_return=subscription_transition&checkout_result=cancel",
+      "https://console-dev.billme.sh/app?checkout_return=subscription_transition&checkout_result=success"
+    ]
+  }
+]

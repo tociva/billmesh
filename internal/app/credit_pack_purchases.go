@@ -87,6 +87,10 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not allowed by the product billing policy")
 		return
 	}
+	if err := a.validateHostedReturnURLs(claims.App, claims.Environment, in.SuccessURL, in.CancelURL); err != nil {
+		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not registered for the application and environment")
+		return
+	}
 	digest := sha256.Sum256([]byte(in.CreditPackID.String() + "\n" + in.SuccessURL + "\n" + in.CancelURL))
 	requestHash := hex.EncodeToString(digest[:])
 

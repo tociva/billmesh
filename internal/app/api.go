@@ -98,7 +98,33 @@ func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error 
 	if err != nil {
 		return err
 	}
-	a.hostedCheckout = &hostedCheckoutRuntime{baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider}
+	fallbackURL := hosted.BaseURL + "/return-unavailable"
+	returnURLs := make(map[string]*checkout.ReturnURLPolicy, len(hosted.ReturnURLs))
+	for _, registered := range hosted.ReturnURLs {
+		if registered.Application != strings.TrimSpace(registered.Application) || registered.Environment != strings.TrimSpace(registered.Environment) {
+			return errors.New("hosted checkout return URL application and environment must be normalized")
+		}
+		key := returnURLPolicyKey(registered.Application, registered.Environment)
+		if _, exists := returnURLs[key]; exists {
+			return fmt.Errorf("duplicate hosted checkout return URL registration for application %q environment %q", registered.Application, registered.Environment)
+		}
+		templates := make([]checkout.ReturnURLRegistration, 0, len(registered.URLs))
+		for _, template := range registered.URLs {
+			templates = append(templates, checkout.ReturnURLRegistration{Template: template})
+		}
+		policy, err := checkout.NewReturnURLPolicy(registered.Application, registered.Environment, templates, fallbackURL)
+		if err != nil {
+			return fmt.Errorf("configure hosted checkout return URLs: %w", err)
+		}
+		returnURLs[key] = policy
+	}
+	if len(returnURLs) == 0 {
+		return errors.New("hosted checkout requires registered return URLs")
+	}
+	a.hostedCheckout = &hostedCheckoutRuntime{
+		baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider,
+		returnURLs: returnURLs, fallbackURL: fallbackURL,
+	}
 	return nil
 }
 

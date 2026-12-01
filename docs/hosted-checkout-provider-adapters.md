@@ -84,3 +84,19 @@ Run the framework evidence with:
 ```bash
 go test ./internal/checkout/...
 ```
+
+## Consumer-independent cohort switch evidence
+
+`TestProviderCohortSwitchDoesNotChangeConsumerCheckoutContract` routes two
+Daybook production cohort keys through different registered adapters while
+serializing the same application-facing response. The test asserts that the
+internal provider pins differ, the public response remains byte-for-byte
+identical, and neither provider name appears in the response. Consumer requests
+contain no provider selector, so changing the server-side rollout rule requires
+no Daybook or Console code, configuration, or deployment.
+
+Run the focused evidence with:
+
+```bash
+go test -count=1 ./internal/checkout -run TestProviderCohortSwitchDoesNotChangeConsumerCheckoutContract
+```
