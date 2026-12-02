@@ -373,8 +373,8 @@ from a browser redirect.
 - [x] Add component tests for every visual state and error boundary.
 - [x] Add accessibility tests for keyboard, focus, labels, live regions,
   contrast, zoom, and reduced motion.
-- [ ] Add responsive browser tests for supported desktop and mobile layouts.
-- [ ] Add browser tests for refresh, back navigation, duplicate tabs, expired
+- [x] Add responsive browser tests for supported desktop and mobile layouts.
+- [x] Add browser tests for refresh, back navigation, duplicate tabs, expired
   URLs, offline recovery, delayed webhook, and provider outage.
 - [x] Add tests proving only the Billmesh-hosted app imports provider SDK code.
 
@@ -576,8 +576,8 @@ from a browser redirect.
 
 ### Automated topology
 
-- [ ] Extend the fake-provider topology to exercise the generic adapter contract.
-- [ ] Add a second fake provider with different identifiers and event ordering to
+- [x] Extend the fake-provider topology to exercise the generic adapter contract.
+- [x] Add a second fake provider with different identifiers and event ordering to
   prove the consumer contract is not accidentally Razorpay-shaped.
 - [ ] Add hosted-checkout browser automation with realistic provider launch,
   success, failure, dismissal, processing, and expiry behavior.
