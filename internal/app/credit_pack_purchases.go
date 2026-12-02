@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/tociva/billmesh/internal/auth"
 	"github.com/tociva/billmesh/internal/checkout"
@@ -188,6 +189,7 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "persist_session", err)
 		writeDBError(w, err)
 		return
 	}
@@ -200,11 +202,29 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		if isProviderOrderError(err) {
 			writeProviderOrderError(w, err)
 		} else {
+			a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "attach_provider_object", err)
 			writeDBError(w, err)
 		}
 		return
 	}
 	a.writeCreditPackPurchaseWithToken(w, r, purchaseID, http.StatusCreated, session.token)
+}
+
+func (a *API) logHostedCreditPackDatabaseFailure(requestID, stage string, err error) {
+	if a == nil || a.log == nil || err == nil {
+		return
+	}
+	code, constraint := "non_postgres", ""
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		code, constraint = pgErr.Code, pgErr.ConstraintName
+	}
+	a.log.Error("hosted credit-pack database failure",
+		"request_id", requestID,
+		"stage", stage,
+		"sqlstate", code,
+		"constraint", constraint,
+	)
 }
 
 func (a *API) getCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +251,7 @@ func (a *API) writeCreditPackPurchaseWithToken(w http.ResponseWriter, r *http.Re
 		WHERE cp.id=$1 AND cp.account_id=$2`, id, accountID).Scan(&result.ID, &result.CreditPackID, &result.Credits,
 		&result.Status, &result.FailureCode, &result.Revision, &expiresAt, &successURL, &cancelURL)
 	if err != nil {
+		a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "read_purchase", err)
 		writeDBError(w, err)
 		return
 	}

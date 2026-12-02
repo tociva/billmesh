@@ -339,7 +339,10 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	requiresPayment := plan.BillingModel == "paid" && (!hasCurrent || current.BillingModel == "free" || operation == "upgrade" || operation == "reactivate")
-	useHostedCheckout := requiresPayment && a.hostedCheckoutEnabled()
+	// During the rollout window, callers that supply the registered return URLs
+	// opt into hosted checkout. Legacy callers remain on their existing checkout
+	// contract until Phase 13 removes that compatibility path.
+	useHostedCheckout := requiresPayment && a.hostedCheckoutEnabled() && (in.SuccessURL != "" || in.CancelURL != "")
 	if requiresPayment && !plan.CheckoutEnabled {
 		writeError(w, http.StatusConflict, "checkout is not available for this plan")
 		return

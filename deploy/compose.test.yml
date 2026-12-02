@@ -96,6 +96,10 @@ services:
       RAZORPAY_ACCOUNT_ID: acc_billmesh_test
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET: test-previous-webhook-secret
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT: "2099-01-01T00:00:00Z"
+      HOSTED_CHECKOUT_ENABLED: "true"
+      HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
+      HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       AUTH_FAILURES_PER_MINUTE: "1000"
       MUTATION_BURST: "500"

@@ -51,7 +51,10 @@ test-e2e:
 	cleanup() { $(E2E_COMPOSE) down -v --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
 	$(E2E_COMPOSE) down -v --remove-orphans; \
-	$(E2E_COMPOSE) up --build --abort-on-container-exit --exit-code-from e2e e2e
+	if ! $(E2E_COMPOSE) up --build --abort-on-container-exit --exit-code-from e2e e2e; then \
+		$(E2E_COMPOSE) logs --no-color api worker; \
+		exit 1; \
+	fi
 
 test-performance:
 	@set -eu; \

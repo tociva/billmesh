@@ -32,6 +32,15 @@ SET billing_policy = jsonb_set(billing_policy, '{checkout,presentation}', '"moda
 WHERE slug IN ('daybook', 'taskmesh')
   AND billing_policy->'checkout'->>'presentation' = 'provider_hosted';
 
+UPDATE products
+SET billing_policy = jsonb_set(
+  billing_policy,
+  '{checkout,allowed_redirect_origins}',
+  '["https://app.daybook.test"]'::jsonb,
+  false
+)
+WHERE slug = 'daybook';
+
 INSERT INTO plans(
   product_id, slug, plan_family_id, name, price_minor, currency, included_credits,
   entitlements, active, billing_interval, billing_model, selectable,
