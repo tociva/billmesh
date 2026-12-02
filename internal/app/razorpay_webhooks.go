@@ -441,78 +441,80 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 		receivedAt = time.Now().UTC()
 	}
 	duplicate := false
-	err := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
-		if observation.ProviderEventType == "refund.processed" && observation.RefundReference != "" {
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
-				observation.Identity.Provider+":refund:"+observation.RefundReference); err != nil {
-				return err
+	err := retryCheckoutDatabaseOperation(ctx, func() error {
+		return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+			if observation.ProviderEventType == "refund.processed" && observation.RefundReference != "" {
+				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
+					observation.Identity.Provider+":refund:"+observation.RefundReference); err != nil {
+					return err
+				}
 			}
-		}
-		var inserted uuid.UUID
-		var billmeshPaymentID *uuid.UUID
-		if observation.ObjectReference != "" {
-			var paymentID uuid.UUID
-			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
+			var inserted uuid.UUID
+			var billmeshPaymentID *uuid.UUID
+			if observation.ObjectReference != "" {
+				var paymentID uuid.UUID
+				if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
 				AND COALESCE(provider_object_id,provider_order_id)=$3
 				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
 				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
-				observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
-				billmeshPaymentID = &paymentID
-			} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-				return lookupErr
-			}
-		} else if observation.PaymentReference != "" {
-			var paymentID uuid.UUID
-			if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
+					observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
+					billmeshPaymentID = &paymentID
+				} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
+					return lookupErr
+				}
+			} else if observation.PaymentReference != "" {
+				var paymentID uuid.UUID
+				if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
 				AND provider_payment_id=$3
 				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
 				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
-				observation.Identity.Environment, observation.PaymentReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
-				billmeshPaymentID = &paymentID
-			} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-				return lookupErr
+					observation.Identity.Environment, observation.PaymentReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
+					billmeshPaymentID = &paymentID
+				} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
+					return lookupErr
+				}
 			}
-		}
-		err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,raw_payload,payload_sha256,provider_account_id,
+			err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,raw_payload,payload_sha256,provider_account_id,
 			billmesh_payment_id,request_id,provider_order_id,provider_payment_id,provider_refund_id,provider_environment,provider_merchant_account,received_at)
 			VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,$14,$15)
 			ON CONFLICT(provider,provider_environment,provider_merchant_account,provider_event_id) DO NOTHING RETURNING id`,
-			observation.Identity.Provider, observation.EventReference, observation.ProviderEventType, string(raw), raw, digest, observation.Identity.MerchantAccount,
-			billmeshPaymentID, requestID, observation.ObjectReference, observation.PaymentReference, observation.RefundReference,
-			observation.Identity.Environment, observation.Identity.MerchantAccount, receivedAt).Scan(&inserted)
-		if errors.Is(err, pgx.ErrNoRows) {
-			duplicate = true
-			var identical bool
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(payload_sha256=$5,raw_payload=$6,false) AND event_type=$7
+				observation.Identity.Provider, observation.EventReference, observation.ProviderEventType, string(raw), raw, digest, observation.Identity.MerchantAccount,
+				billmeshPaymentID, requestID, observation.ObjectReference, observation.PaymentReference, observation.RefundReference,
+				observation.Identity.Environment, observation.Identity.MerchantAccount, receivedAt).Scan(&inserted)
+			if errors.Is(err, pgx.ErrNoRows) {
+				duplicate = true
+				var identical bool
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(payload_sha256=$5,raw_payload=$6,false) AND event_type=$7
 				FROM provider_events WHERE provider=$1 AND provider_environment=$2 AND provider_merchant_account=$3 AND provider_event_id=$4`,
-				observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
-				observation.EventReference, digest, raw, observation.ProviderEventType).Scan(&identical); err != nil {
+					observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
+					observation.EventReference, digest, raw, observation.ProviderEventType).Scan(&identical); err != nil {
+					return err
+				}
+				if !identical {
+					return errConflictingProviderEvent
+				}
+				return nil
+			}
+			if err != nil {
 				return err
 			}
-			if !identical {
-				return errConflictingProviderEvent
-			}
-			return nil
-		}
-		if err != nil {
-			return err
-		}
 
-		switch observation.ProviderEventType {
-		case "payment.authorized":
-			err = applyProviderProcessing(ctx, tx, observation)
-		case "payment.captured", "order.paid":
-			err = applyProviderCapture(ctx, tx, observation)
-		case "payment.failed":
-			err = applyProviderFailure(ctx, tx, observation)
-		case "refund.processed":
-			err = refundPayment(ctx, tx, observation.Identity, observation.PaymentReference, observation.RefundReference,
-				observation.Money.AmountMinor, observation.Money.Currency)
-		}
-		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE provider_events SET processed_at=now() WHERE id=$1`, inserted)
-		}
-		return err
+			switch observation.ProviderEventType {
+			case "payment.authorized":
+				err = applyProviderProcessing(ctx, tx, observation)
+			case "payment.captured", "order.paid":
+				err = applyProviderCapture(ctx, tx, observation)
+			case "payment.failed":
+				err = applyProviderFailure(ctx, tx, observation)
+			case "refund.processed":
+				err = refundPayment(ctx, tx, observation.Identity, observation.PaymentReference, observation.RefundReference,
+					observation.Money.AmountMinor, observation.Money.Currency)
+			}
+			if err == nil {
+				_, err = tx.Exec(ctx, `UPDATE provider_events SET processed_at=now() WHERE id=$1`, inserted)
+			}
+			return err
+		})
 	})
 	return duplicate, err
 }

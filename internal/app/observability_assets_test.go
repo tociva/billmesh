@@ -208,4 +208,20 @@ func TestHostedCheckoutOperationalAssetsCoverProviderNeutralOperations(t *testin
 			t.Fatalf("hosted checkout evidence template lacks %q", required)
 		}
 	}
+
+	sloRaw, err := os.ReadFile(filepath.Join(root, "docs", "hosted-checkout-slos.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slos := strings.ToLower(string(sloRaw))
+	for _, required := range []string{
+		"hosted-page availability", "99.95%", "checkout-session creation", "99.9%",
+		"webhook acknowledgement", "payment convergence", "reconciliation recovery",
+		"p95 <= 1 second", "within 10 minutes", "within 15 minutes", "error budget",
+		"billmesh_checkout_processing_age_seconds", "billmesh_payment_reconciliation_total",
+	} {
+		if !strings.Contains(slos, required) {
+			t.Fatalf("hosted checkout SLO contract lacks %q", required)
+		}
+	}
 }

@@ -386,88 +386,90 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 	if hasCurrent {
 		subscriptionID = &current.ID
 	}
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, accountID.String()+":"+plan.ProductID.String()); err != nil {
-			return err
-		}
-		var replayID uuid.UUID
-		var replayHash string
-		err := tx.QueryRow(r.Context(), `SELECT id,request_hash FROM subscription_transitions
-			WHERE account_id=$1 AND product_id=$2 AND idempotency_key=$3`, accountID, plan.ProductID, idempotencyKey).Scan(&replayID, &replayHash)
-		if err == nil {
-			resolvedID, replayErr := resolvePayableReplay(checkout.PurposeSubscriptionTransition, replayID, replayHash, requestHash)
-			if replayErr != nil {
-				return replayErr
-			}
-			transitionID = resolvedID
-			return errTransitionReplay
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		var lockedRevision int64
-		if err := tx.QueryRow(r.Context(), `SELECT revision FROM billing_state_revisions WHERE account_id=$1 AND product_id=$2 FOR UPDATE`, accountID, plan.ProductID).Scan(&lockedRevision); err != nil {
-			return err
-		}
-		if lockedRevision != revision {
-			return errTransitionRevisionChanged
-		}
-		if plan.BillingModel == "free" {
-			var customerID *uuid.UUID
-			if err := tx.QueryRow(r.Context(), `SELECT customer_id FROM billing_accounts WHERE id=$1`, accountID).Scan(&customerID); err != nil {
+	err = retryCheckoutDatabaseOperation(r.Context(), func() error {
+		return pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, accountID.String()+":"+plan.ProductID.String()); err != nil {
 				return err
 			}
-			if customerID != nil {
-				if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "free-customer:"+customerID.String()); err != nil {
+			var replayID uuid.UUID
+			var replayHash string
+			err := tx.QueryRow(r.Context(), `SELECT id,request_hash FROM subscription_transitions
+			WHERE account_id=$1 AND product_id=$2 AND idempotency_key=$3`, accountID, plan.ProductID, idempotencyKey).Scan(&replayID, &replayHash)
+			if err == nil {
+				resolvedID, replayErr := resolvePayableReplay(checkout.PurposeSubscriptionTransition, replayID, replayHash, requestHash)
+				if replayErr != nil {
+					return replayErr
+				}
+				transitionID = resolvedID
+				return errTransitionReplay
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			var lockedRevision int64
+			if err := tx.QueryRow(r.Context(), `SELECT revision FROM billing_state_revisions WHERE account_id=$1 AND product_id=$2 FOR UPDATE`, accountID, plan.ProductID).Scan(&lockedRevision); err != nil {
+				return err
+			}
+			if lockedRevision != revision {
+				return errTransitionRevisionChanged
+			}
+			if plan.BillingModel == "free" {
+				var customerID *uuid.UUID
+				if err := tx.QueryRow(r.Context(), `SELECT customer_id FROM billing_accounts WHERE id=$1`, accountID).Scan(&customerID); err != nil {
 					return err
 				}
+				if customerID != nil {
+					if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "free-customer:"+customerID.String()); err != nil {
+						return err
+					}
+				}
+				eligible, err := freePlanEligible(r.Context(), tx, accountID, plan.ProductID, plan.BillingPolicy.Customer.FreeAllowance)
+				if err != nil {
+					return err
+				}
+				if !eligible {
+					return errFreePlanIneligible
+				}
 			}
-			eligible, err := freePlanEligible(r.Context(), tx, accountID, plan.ProductID, plan.BillingPolicy.Customer.FreeAllowance)
-			if err != nil {
+			var pending bool
+			if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM subscription_transitions WHERE account_id=$1 AND product_id=$2 AND status IN ('requires_payment','processing'))`, accountID, plan.ProductID).Scan(&pending); err != nil {
 				return err
 			}
-			if !eligible {
-				return errFreePlanIneligible
+			if pending {
+				return errTransitionConflict
 			}
-		}
-		var pending bool
-		if err := tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM subscription_transitions WHERE account_id=$1 AND product_id=$2 AND status IN ('requires_payment','processing'))`, accountID, plan.ProductID).Scan(&pending); err != nil {
-			return err
-		}
-		if pending {
-			return errTransitionConflict
-		}
-		_, err = tx.Exec(r.Context(), `INSERT INTO subscription_transitions(id,account_id,product_id,subscription_id,target_plan_id,target_plan_family_id,target_plan_version,
+			_, err = tx.Exec(r.Context(), `INSERT INTO subscription_transitions(id,account_id,product_id,subscription_id,target_plan_id,target_plan_family_id,target_plan_version,
 			target_plan_name,target_plan_description,billing_model,price_minor,currency,billing_interval,included_credits,entitlements,
 			entitlement_schema_version,entitlement_schema,operation,effective,status,idempotency_key,request_hash,checkout_expires_at,effective_at,billing_policy,billing_policy_version,success_url,cancel_url)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`, transitionID, accountID,
-			plan.ProductID, subscriptionID, plan.ID, plan.PlanFamilyID, plan.Version, plan.Name, plan.Description, plan.BillingModel, plan.PriceMinor, plan.Currency,
-			plan.BillingInterval, plan.IncludedCredits, plan.Entitlements, plan.EntitlementSchemaVersion, plan.EntitlementSchema, operation, effective, status, idempotencyKey, requestHash,
-			checkoutExpiresAt, effectiveAt, plan.BillingPolicy, plan.PolicyVersion, nullIfEmpty(in.SuccessURL), nullIfEmpty(in.CancelURL))
-		if err != nil {
-			return err
-		}
-		if requiresPayment {
-			if useHostedCheckout {
-				if err := a.insertHostedTransitionPayment(r.Context(), tx, claims, hostedSession, transitionID, paymentID,
-					accountID, plan, idempotencyKey, requestHash, w.Header().Get("X-Request-ID")); err != nil {
-					return err
-				}
-			} else {
-				operationRef := "transition:" + transitionID.String()
-				receipt := razorpayReceipt(a.providerEnvironment, operationRef)
-				if _, err := tx.Exec(r.Context(), `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,transition_id,
+				plan.ProductID, subscriptionID, plan.ID, plan.PlanFamilyID, plan.Version, plan.Name, plan.Description, plan.BillingModel, plan.PriceMinor, plan.Currency,
+				plan.BillingInterval, plan.IncludedCredits, plan.Entitlements, plan.EntitlementSchemaVersion, plan.EntitlementSchema, operation, effective, status, idempotencyKey, requestHash,
+				checkoutExpiresAt, effectiveAt, plan.BillingPolicy, plan.PolicyVersion, nullIfEmpty(in.SuccessURL), nullIfEmpty(in.CancelURL))
+			if err != nil {
+				return err
+			}
+			if requiresPayment {
+				if useHostedCheckout {
+					if err := a.insertHostedTransitionPayment(r.Context(), tx, claims, hostedSession, transitionID, paymentID,
+						accountID, plan, idempotencyKey, requestHash, w.Header().Get("X-Request-ID")); err != nil {
+						return err
+					}
+				} else {
+					operationRef := "transition:" + transitionID.String()
+					receipt := razorpayReceipt(a.providerEnvironment, operationRef)
+					if _, err := tx.Exec(r.Context(), `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,transition_id,
 					checkout_expires_at,provider_receipt,provider_environment,provider_merchant_account,request_id)
 					VALUES($1,$2,'razorpay','created',$3,$4,$5,'subscription_transition',$6,$7,$8,$9,$10,$11)`, paymentID, accountID, plan.PriceMinor, plan.Currency,
-					operationRef, transitionID, checkoutExpiresAt, receipt, a.providerEnvironment, a.provider.Identity().MerchantAccount, w.Header().Get("X-Request-ID")); err != nil {
-					return err
+						operationRef, transitionID, checkoutExpiresAt, receipt, a.providerEnvironment, a.provider.Identity().MerchantAccount, w.Header().Get("X-Request-ID")); err != nil {
+						return err
+					}
 				}
 			}
-		}
-		if requiresPayment || effective == "period_end" {
-			return nil
-		}
-		return applySubscriptionTransition(r.Context(), tx, transitionID, "")
+			if requiresPayment || effective == "period_end" {
+				return nil
+			}
+			return applySubscriptionTransition(r.Context(), tx, transitionID, "")
+		})
 	})
 	if errors.Is(err, errTransitionConflict) {
 		writeError(w, http.StatusConflict, err.Error())

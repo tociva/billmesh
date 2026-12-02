@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,98 @@ func TestHostedCheckoutReturnURLsAreExactAndRevalidated(t *testing.T) {
 	}
 	if view.SuccessURL != "https://checkout.billme.sh/return-unavailable" || view.CancelURL != allowed {
 		t.Fatalf("revalidated return URLs = %+v", view)
+	}
+}
+
+func TestHostedCheckoutViewUsesOnlyServerOwnedSnapshot(t *testing.T) {
+	expiresAt := time.Date(2026, time.December, 2, 12, 30, 0, 0, time.UTC)
+	providerObject := "order_provider_private"
+	row := hostedCheckoutSessionRow{
+		state: "open", expiresAt: expiresAt,
+		successURL: "https://app.example/success", cancelURL: "https://app.example/cancel",
+		branding:       []byte(`{"product_name":"Daybook","item_name":"Pro","item_description":"Authoritative plan","amount_minor":129900,"currency":"INR","merchant_name":"Tociva"}`),
+		providerObject: &providerObject,
+	}
+
+	view, err := row.view()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.ExpiresAt != expiresAt || view.State != checkout.StatusRequiresPayment {
+		t.Fatalf("view lifecycle = %+v", view)
+	}
+	want := map[string]any{
+		"product_name": "Daybook", "item_name": "Pro", "item_description": "Authoritative plan",
+		"amount_minor": float64(129900), "currency": "INR", "merchant_name": "Tociva",
+	}
+	if !reflect.DeepEqual(view.Display, want) {
+		t.Fatalf("display = %#v, want persisted snapshot %#v", view.Display, want)
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), providerObject) {
+		t.Fatalf("provider-owned value escaped into hosted view: %s", encoded)
+	}
+}
+
+func TestHostedCheckoutPublicResponsesExcludeSensitiveProviderMaterial(t *testing.T) {
+	token := "v1.opaque-handle.authenticator"
+	providerSecret := "provider-secret-value"
+	rawPayment := "card_number=4111111111111111"
+	providerError := "gateway account secret invalid"
+	providerObject := "order_private_reference"
+	row := hostedCheckoutSessionRow{
+		state: "failed", expiresAt: time.Now().UTC().Add(time.Minute),
+		successURL: "https://app.example/success", cancelURL: "https://app.example/cancel",
+		failureCode:    pointerTo(string(checkout.FailureProviderUnavailable)),
+		branding:       []byte(`{"product_name":"Daybook","item_name":"Pro","amount_minor":129900,"currency":"INR"}`),
+		providerObject: &providerObject,
+	}
+	view, err := row.view()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, forbidden := range map[string]string{
+		"checkout token":   token,
+		"provider secret":  providerSecret,
+		"raw payment data": rawPayment,
+		"provider error":   providerError,
+		"provider object":  providerObject,
+	} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("hosted session response leaked %s: %s", name, encoded)
+		}
+	}
+
+	adapterErr := checkout.NewAdapterError("launch", checkout.ProviderFailureAuthentication, false, errors.New(providerError+" "+providerSecret+" "+rawPayment))
+	publicFailure := checkout.PublicFailureForProvider(checkout.ProviderFailureAuthentication)
+	publicPayload, err := json.Marshal(map[string]any{
+		"code":  publicFailure,
+		"error": adapterErr.Error(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{providerSecret, rawPayment, providerError} {
+		if strings.Contains(string(publicPayload), forbidden) {
+			t.Fatalf("public provider failure leaked sensitive cause: %s", publicPayload)
+		}
+	}
+
+	telemetry := checkout.RedactCheckoutTelemetry(
+		"GET https://checkout.billme.sh/session/"+token+" failed: "+providerError+" "+providerSecret+" "+rawPayment,
+		token, providerSecret, rawPayment, providerError,
+	)
+	for _, forbidden := range []string{token, providerSecret, rawPayment, providerError} {
+		if strings.Contains(telemetry, forbidden) {
+			t.Fatalf("telemetry leaked sensitive checkout material: %s", telemetry)
+		}
 	}
 }
 

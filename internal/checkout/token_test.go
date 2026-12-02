@@ -52,7 +52,7 @@ func TestCheckoutTokenIsOpaqueAuthenticatedAndHashOnlyAtRest(t *testing.T) {
 	}
 }
 
-func TestCheckoutTokenRejectsExpiredRevokedReplayedUnknownAndCrossTenantUse(t *testing.T) {
+func TestCheckoutTokenRejectsExpiredRevokedReplayedEnumeratedAndCrossTenantUse(t *testing.T) {
 	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.UTC)
 	manager := testTokenManager(t, now, bytes.Repeat([]byte{0x24}, checkoutTokenRandomBytes*8))
 	binding := testTokenBinding(now)
@@ -102,15 +102,18 @@ func TestCheckoutTokenRejectsExpiredRevokedReplayedUnknownAndCrossTenantUse(t *t
 		}
 	})
 
-	t.Run("unknown", func(t *testing.T) {
+	t.Run("enumerated", func(t *testing.T) {
 		issued, err := manager.Issue(binding)
 		if err != nil {
 			t.Fatal(err)
 		}
-		unknown := issued.Record
-		unknown.Hash = [sha256.Size]byte{}
-		if !errors.Is(manager.Validate(issued.Value, unknown, binding, now), ErrCheckoutTokenInvalid) {
-			t.Fatal("unknown token hash was accepted")
+		guessedManager := testTokenManager(t, now, bytes.Repeat([]byte{0x25}, checkoutTokenRandomBytes))
+		guessed, err := guessedManager.Issue(binding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(manager.Validate(guessed.Value, issued.Record, binding, now), ErrCheckoutTokenInvalid) {
+			t.Fatal("enumerated valid-format token was accepted for another session record")
 		}
 	})
 

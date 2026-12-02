@@ -36,6 +36,7 @@ func TestRegisteredReturnURLPolicyUsesExactAndConstrainedMatches(t *testing.T) {
 		"https://app.example/checkout/cancel?resource_id=bad/value",
 		"https://app.example/checkout/cancel?resource_id=one&resource_id=two",
 		"https://other.example/checkout/success",
+		"https://app.example.evil.example/checkout/success",
 	} {
 		if policy.Allows(rejected) {
 			t.Fatalf("unregistered return URL was accepted: %s", rejected)
@@ -56,6 +57,7 @@ func TestReturnURLParserRejectsNormalizationAndOpenRedirectRisks(t *testing.T) {
 		"https://app.example/checkout/../return",
 		"https://app.example/checkout/%2e%2e/return",
 		"https://app.example/checkout/return?resource_id=%252Fadmin",
+		"https://app.example/checkout/return?resource_id=%zz",
 		"https://app.example/checkout/return?next=https://evil.example",
 		"javascript:alert(1)",
 		" https://app.example/checkout/return",

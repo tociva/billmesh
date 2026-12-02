@@ -132,37 +132,39 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purchaseID, paymentID := uuid.New(), uuid.New()
-	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		lockKey := "credit-pack-purchase:" + claims.App + ":" + claims.Environment + ":" + accountID.String() + ":" + pack.ProductID.String() + ":" + key
-		if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, lockKey); err != nil {
-			return err
-		}
-		var replayID uuid.UUID
-		var replayHash string
-		err := tx.QueryRow(r.Context(), `SELECT id,request_hash FROM credit_pack_purchases
-			WHERE application=$1 AND environment=$2 AND account_id=$3 AND product_id=$4 AND idempotency_key=$5`,
-			claims.App, claims.Environment, accountID, pack.ProductID, key).Scan(&replayID, &replayHash)
-		if err == nil {
-			resolvedID, replayErr := resolvePayableReplay(checkout.PurposeCreditPackPurchase, replayID, replayHash, requestHash)
-			if replayErr != nil {
-				return replayErr
+	err = retryCheckoutDatabaseOperation(r.Context(), func() error {
+		return pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
+			lockKey := "credit-pack-purchase:" + claims.App + ":" + claims.Environment + ":" + accountID.String() + ":" + pack.ProductID.String() + ":" + key
+			if _, err := tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, lockKey); err != nil {
+				return err
 			}
-			purchaseID = resolvedID
-			return errTransitionReplay
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if _, err := tx.Exec(r.Context(), `INSERT INTO credit_pack_purchases(
+			var replayID uuid.UUID
+			var replayHash string
+			err := tx.QueryRow(r.Context(), `SELECT id,request_hash FROM credit_pack_purchases
+			WHERE application=$1 AND environment=$2 AND account_id=$3 AND product_id=$4 AND idempotency_key=$5`,
+				claims.App, claims.Environment, accountID, pack.ProductID, key).Scan(&replayID, &replayHash)
+			if err == nil {
+				resolvedID, replayErr := resolvePayableReplay(checkout.PurposeCreditPackPurchase, replayID, replayHash, requestHash)
+				if replayErr != nil {
+					return replayErr
+				}
+				purchaseID = resolvedID
+				return errTransitionReplay
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if _, err := tx.Exec(r.Context(), `INSERT INTO credit_pack_purchases(
 			id,account_id,product_id,credit_pack_id,application,environment,credits,amount_minor,currency,
 			status,idempotency_key,request_hash,checkout_expires_at)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'requires_payment',$10,$11,$12)`, purchaseID, accountID,
-			pack.ProductID, pack.ID, claims.App, claims.Environment, pack.Credits, pack.AmountMinor, pack.Currency,
-			key, requestHash, expiresAt); err != nil {
-			return err
-		}
-		return a.insertHostedCreditPackPayment(r.Context(), tx, claims, session, purchaseID, paymentID, accountID,
-			pack, key, requestHash, w.Header().Get("X-Request-ID"))
+				pack.ProductID, pack.ID, claims.App, claims.Environment, pack.Credits, pack.AmountMinor, pack.Currency,
+				key, requestHash, expiresAt); err != nil {
+				return err
+			}
+			return a.insertHostedCreditPackPayment(r.Context(), tx, claims, session, purchaseID, paymentID, accountID,
+				pack, key, requestHash, w.Header().Get("X-Request-ID"))
+		})
 	})
 	if errors.Is(err, errIdempotencyConflict) {
 		writeCodedError(w, http.StatusConflict, "idempotency_conflict", err.Error())

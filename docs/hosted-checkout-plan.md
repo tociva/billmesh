@@ -586,27 +586,27 @@ from a browser redirect.
 
 ### Required journeys
 
-- [ ] Complete a subscription checkout successfully through each fake adapter.
-- [ ] Complete a credit-pack checkout successfully through each fake adapter.
-- [ ] Cancel each paid purpose before provider launch.
-- [ ] Dismiss each paid purpose after provider launch without authoritative
+- [x] Complete a subscription checkout successfully through each fake adapter.
+- [x] Complete a credit-pack checkout successfully through each fake adapter.
+- [x] Cancel each paid purpose before provider launch.
+- [x] Dismiss each paid purpose after provider launch without authoritative
   payment evidence.
-- [ ] Process a provider failure for each paid purpose.
-- [ ] Process a delayed webhook while the customer returns and polls.
-- [ ] Recover a permanently lost webhook through reconciliation.
-- [ ] Replay duplicate and reversed-order provider events.
-- [ ] Capture after cancellation and verify the approved refund or attention
+- [x] Process a provider failure for each paid purpose.
+- [x] Process a delayed webhook while the customer returns and polls.
+- [x] Recover a permanently lost webhook through reconciliation.
+- [x] Replay duplicate and reversed-order provider events.
+- [x] Capture after cancellation and verify the approved refund or attention
   workflow.
-- [ ] Capture after expiry and verify the approved refund or attention workflow.
-- [ ] Refresh, reopen, and use duplicate tabs without duplicate payment objects
+- [x] Capture after expiry and verify the approved refund or attention workflow.
+- [x] Refresh, reopen, and use duplicate tabs without duplicate payment objects
   or fulfilment.
-- [ ] Switch the configured provider and complete new sessions while old sessions
+- [x] Switch the configured provider and complete new sessions while old sessions
   remain pinned to their original provider.
-- [ ] Attempt tampered, expired, revoked, enumerated, and cross-tenant tokens.
-- [ ] Attempt unregistered, malformed, downgraded, and open-redirect return URLs.
-- [ ] Verify amounts, currencies, descriptions, branding, and expiry come only
+- [x] Attempt tampered, expired, revoked, enumerated, and cross-tenant tokens.
+- [x] Attempt unregistered, malformed, downgraded, and open-redirect return URLs.
+- [x] Verify amounts, currencies, descriptions, branding, and expiry come only
   from server-owned snapshots.
-- [ ] Verify no provider secret, checkout token, raw payment data, or sensitive
+- [x] Verify no provider secret, checkout token, raw payment data, or sensitive
   provider error appears in browser storage, API responses, logs, metrics,
   traces, screenshots, or test output.
 
