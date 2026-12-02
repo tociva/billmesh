@@ -15,6 +15,14 @@ on:
         description: Change or deployment reference
         required: true
         type: string
+      hosted_checkout_rollout:
+        description: Require dormant hosted checkout settings, or deploy the currently configured rollout
+        required: true
+        default: dormant
+        type: choice
+        options:
+          - dormant
+          - configured
 
 permissions:
   contents: read
@@ -42,6 +50,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           CONFIRM: ${{ inputs.confirm }}
           REASON: ${{ inputs.reason }}
+          HOSTED_CHECKOUT_ROLLOUT: ${{ inputs.hosted_checkout_rollout }}
           AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -56,6 +65,7 @@ jobs:
           set -euo pipefail
           [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "${CONFIRM}" == DEPLOY ]]
+          [[ "${HOSTED_CHECKOUT_ROLLOUT}" == dormant || "${HOSTED_CHECKOUT_ROLLOUT}" == configured ]]
           [[ -n "${REASON//[[:space:]]/}" && "${#REASON}" -le 200 ]]
           [[ "${REASON}" != *$'\n'* && "${REASON}" != *$'\r'* ]]
           [[ "${AWS_ACCOUNT_ID}" =~ ^[0-9]{12}$ ]]
@@ -234,12 +244,16 @@ jobs:
           RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT: ${{ vars.RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT }}
           SSL_CERT_FILE: ${{ vars.SSL_CERT_FILE }}
           OUTBOUND_CA_SECRET_NAME: ${{ vars.OUTBOUND_CA_SECRET_NAME }}
+          HOSTED_CHECKOUT_ROLLOUT: ${{ inputs.hosted_checkout_rollout }}
         run: |
           set -euo pipefail
           app_env="${RUNNER_TEMP}/billmesh-app.env"
           if [[ -n "${OUTBOUND_CA_SECRET_NAME}" ]]; then export SSL_CERT_FILE=/run/billmesh/tls/outbound-ca.crt; fi
           ./tools/api/kubernetes/assemble-app-env.sh "${app_env}"
           ./tools/api/kubernetes/validate-app-env.sh "${app_env}" >/dev/null
+          if [[ "${HOSTED_CHECKOUT_ROLLOUT}" == dormant ]]; then
+            ./tools/api/ci/verify-hosted-checkout-dormant-deployment.sh "${app_env}"
+          fi
           echo "APP_ENV_FILE=${app_env}" >>"${GITHUB_ENV}"
       - name: Synchronize application Secrets
         env:
@@ -296,15 +310,21 @@ jobs:
         env:
           KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
           API_HOSTNAME: ${{ vars.API_HOSTNAME }}
+          HOSTED_CHECKOUT_ROLLOUT: ${{ inputs.hosted_checkout_rollout }}
         run: |
           set -euo pipefail
           kubectl rollout status deployment/billmesh-api --namespace "${KUBE_NAMESPACE}" --timeout=5m
           kubectl rollout status deployment/billmesh-api-worker --namespace "${KUBE_NAMESPACE}" --timeout=5m
           kubectl get service billmesh-api --namespace "${KUBE_NAMESPACE}" >/dev/null
-          curl --fail --silent --show-error --retry 12 --retry-delay 5 "https://${API_HOSTNAME}/readyz" >/dev/null
+          readiness_file="${RUNNER_TEMP}/billmesh-readiness.json"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 "https://${API_HOSTNAME}/readyz" --output "${readiness_file}"
+          if [[ "${HOSTED_CHECKOUT_ROLLOUT}" == dormant ]]; then
+            ./tools/api/ci/verify-hosted-checkout-dormant-deployment.sh "${APP_ENV_FILE}" "${readiness_file}"
+          fi
       - name: Publish deployment summary
         env:
           REASON: ${{ inputs.reason }}
+          HOSTED_CHECKOUT_ROLLOUT: ${{ inputs.hosted_checkout_rollout }}
         run: |
           {
             echo '### billmesh-development-api Kubernetes deployment'
@@ -313,6 +333,7 @@ jobs:
             echo '- ECR digest: `${{ steps.image.outputs.digest }}`'
             echo '- Requested by: `${{ github.actor }}`'
             echo "- Reason: ${REASON}"
+            echo "- Hosted checkout rollout intent: \`${HOSTED_CHECKOUT_ROLLOUT}\`"
             echo '- Database migrations are not reversed by rollback.'
           } >>"${GITHUB_STEP_SUMMARY}"
       - name: Remove runner-side sensitive files and tunnel
@@ -321,4 +342,4 @@ jobs:
           set +e
           pid_file="${RUNNER_TEMP}/cloudflared-access.pid"
           if [[ -f "${pid_file}" ]]; then tunnel_pid="$(cat "${pid_file}")"; [[ "${tunnel_pid}" =~ ^[0-9]+$ ]] && kill "${tunnel_pid}" 2>/dev/null; fi
-          rm -f "${RUNNER_TEMP}/billmesh-kubeconfig" "${RUNNER_TEMP}/billmesh-app.env" "${RUNNER_TEMP}/cloudflared-access.log" "${RUNNER_TEMP}/cloudflared-access.pid" "${RUNNER_TEMP}/cloudflared"
+          rm -f "${RUNNER_TEMP}/billmesh-kubeconfig" "${RUNNER_TEMP}/billmesh-app.env" "${RUNNER_TEMP}/billmesh-readiness.json" "${RUNNER_TEMP}/cloudflared-access.log" "${RUNNER_TEMP}/cloudflared-access.pid" "${RUNNER_TEMP}/cloudflared"

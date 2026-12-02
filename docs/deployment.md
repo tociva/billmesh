@@ -413,6 +413,9 @@ Run **Deploy API image (development)** from `main` with:
 - `version`: the version without the `api-v` prefix.
 - `confirm`: exactly `DEPLOY`.
 - `reason`: a short change or incident reference.
+- `hosted_checkout_rollout`: choose `dormant` for the first schema/code
+  deployment, or `configured` only after a later rollout profile has been
+  approved and installed.
 
 The workflow verifies that the tag belongs to `main`, that both ECR tags resolve
 to the same digest, and that the digest still passes the vulnerability gate. It
@@ -423,6 +426,13 @@ pinned to the exact digest.
 The migration Job completes before either Deployment is changed. A failed
 migration or rollout causes Helm to restore the previous Kubernetes revision.
 Database migrations are intentionally not reversed.
+
+The `dormant` choice fails before any Kubernetes mutation unless the runtime
+configuration has hosted checkout enabled with response emission, UI, and
+generic orchestration disabled and an explicit empty cohort array. After the
+blocking migration and atomic Helm rollout, it verifies public readiness shows
+the expected healthy adapter. Retain the workflow summary as the deployment
+evidence before checking off the dormant rollout task.
 
 ## Roll back
 

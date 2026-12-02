@@ -3566,6 +3566,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-005 | U | Reject a production Razorpay launch contract that lacks Live/Test isolation, operational approval, controlled payment/refund evidence, or rollback criteria. |
 | TEST-006 | U | Reject Razorpay release completion when applicable work, evidence, production isolation, defect closure, or required owner sign-off is incomplete. |
 | TEST-007 | E | Boot the migrated API and worker with hosted checkout dormant, reject new checkout creation, withhold browser CORS access, and emit no session. |
+| TEST-008 | U | Reject a development deployment whose declared dormant intent enables checkout traffic or whose post-rollout readiness does not match the configured adapter. |
 | WAL-019 | I | Reserve credits across multiple grants when one grant cannot cover the requested amount. |
 | WAL-020 | I | Refund consumed purchased credits without silently creating an invalid negative balance. |
 | WAL-021 | I | Recalculate wallet balances from grants, ledger entries, and reservations and detect inconsistencies. |
