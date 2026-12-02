@@ -17,3 +17,14 @@ Each promotion requires the preceding stage's observation window, dashboards,
 alerts, and rollback owner to be accepted. To pause new sessions, set
 `HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false` while leaving the UI and
 generic orchestration enabled until every issued session is final.
+
+Before promoting the dormant profile, run:
+
+```sh
+make test-hosted-checkout-dormant
+```
+
+This gate validates the deployment environment contract, boots the migrated API
+and worker with `00-dormant.env` semantics, proves checkout creation fails
+closed, proves the browser API does not advertise CORS access, and confirms the
+checkout schema is present without an emitted session.

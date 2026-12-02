@@ -49,6 +49,16 @@ RAZORPAY_WEBHOOK_SECRET=webhook-secret
 EOF
 }
 
+append_hosted_checkout() {
+  output=$1
+  cat >>"$output" <<EOF
+HOSTED_CHECKOUT_ENABLED=true
+HOSTED_CHECKOUT_BASE_URL=https://checkout.billme.sh
+HOSTED_CHECKOUT_TOKEN_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+HOSTED_CHECKOUT_RETURN_URLS=[{"application":"daybook","environment":"development","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]
+EOF
+}
+
 expect_valid() {
   name=$1
   file=$2
@@ -165,3 +175,41 @@ checkout_only="$temporary_dir/checkout-only.env"
 write_base_environment "$checkout_only" development
 echo 'RAZORPAY_CHECKOUT_URL=https://checkout.razorpay.com' >>"$checkout_only"
 expect_invalid "checkout URL without core configuration" "$checkout_only"
+
+dormant_checkout="$temporary_dir/dormant-checkout.env"
+write_base_environment "$dormant_checkout" development
+append_razorpay "$dormant_checkout" https://api.razorpay.com rzp_test_billmesh
+append_hosted_checkout "$dormant_checkout"
+cat >>"$dormant_checkout" <<EOF
+HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false
+HOSTED_CHECKOUT_UI_ENABLED=false
+HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED=false
+HOSTED_CHECKOUT_PROVIDER=razorpay
+HOSTED_CHECKOUT_ROLLOUT_COHORTS=[]
+EOF
+expect_valid "hosted checkout dormant rollout" "$dormant_checkout"
+
+active_checkout="$temporary_dir/active-checkout.env"
+write_base_environment "$active_checkout" development
+append_razorpay "$active_checkout" https://api.razorpay.com rzp_test_billmesh
+append_hosted_checkout "$active_checkout"
+cat >>"$active_checkout" <<EOF
+HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true
+HOSTED_CHECKOUT_UI_ENABLED=true
+HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED=true
+HOSTED_CHECKOUT_PROVIDER=razorpay
+HOSTED_CHECKOUT_ROLLOUT_COHORTS=[{"name":"daybook-development-subscriptions","application":"daybook","environment":"development","purposes":["subscription_transition"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]
+EOF
+expect_valid "hosted checkout active rollout cohort" "$active_checkout"
+
+unsafe_emission="$temporary_dir/unsafe-emission.env"
+cp "$dormant_checkout" "$unsafe_emission"
+sed -i.bak 's/HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false/HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true/' "$unsafe_emission"
+rm -f "$unsafe_emission.bak"
+expect_invalid "hosted checkout emission without UI and orchestration" "$unsafe_emission"
+
+invalid_cohort="$temporary_dir/invalid-cohort.env"
+cp "$active_checkout" "$invalid_cohort"
+sed -i.bak 's/"currencies":\["INR"\]/"currencies":["inr"]/' "$invalid_cohort"
+rm -f "$invalid_cohort.bak"
+expect_invalid "hosted checkout malformed rollout cohort" "$invalid_cohort"
