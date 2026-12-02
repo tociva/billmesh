@@ -21,10 +21,17 @@ describe('CheckoutFlowService', () => {
     cancel: ReturnType<typeof vi.fn>;
   };
   const navigate = vi.fn();
+  const providerLaunch = vi.fn();
 
   beforeEach(() => {
     signals = null;
     navigate.mockReset();
+    providerLaunch.mockReset();
+    providerLaunch.mockImplementation(
+      (_data: unknown, value: ProviderSignals) => {
+        signals = value;
+      },
+    );
     api = {
       getSession: vi
         .fn()
@@ -53,11 +60,7 @@ describe('CheckoutFlowService', () => {
         {
           provide: ProviderLaunchService,
           useValue: {
-            launch: vi
-              .fn()
-              .mockImplementation((_data: unknown, value: ProviderSignals) => {
-                signals = value;
-              }),
+            launch: providerLaunch,
           },
         },
         {
@@ -79,6 +82,10 @@ describe('CheckoutFlowService', () => {
       ],
     });
     flow = TestBed.inject(CheckoutFlowService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('loads only the authoritative session and renders requires-payment', async () => {
@@ -143,5 +150,61 @@ describe('CheckoutFlowService', () => {
     await flow.initialize();
     expect(flow.state()).toBe('offline');
     expect(flow.message()).not.toContain('provider secret');
+  });
+
+  it('treats an expired URL as terminal and never launches a provider', async () => {
+    api.getSession.mockResolvedValue(
+      parseSessionView(sessionPayload('expired')),
+    );
+    await flow.initialize();
+    await flow.launch();
+
+    expect(flow.state()).toBe('expired');
+    expect(api.launch).not.toHaveBeenCalled();
+    expect(providerLaunch).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps processing through a delayed webhook and redirects only after completion', async () => {
+    api.getStatus
+      .mockResolvedValueOnce(parseSessionView(sessionPayload('processing')))
+      .mockResolvedValueOnce(parseSessionView(sessionPayload('processing')))
+      .mockResolvedValueOnce(parseSessionView(sessionPayload('completed')));
+    await flow.initialize();
+    await flow.launch();
+    signals?.success();
+
+    await vi.waitFor(() => expect(flow.state()).toBe('completed'));
+    expect(api.getStatus).toHaveBeenCalledTimes(3);
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith('https://app.example/success');
+  });
+
+  it('recovers from a provider outage by reloading authoritative state', async () => {
+    providerLaunch.mockRejectedValueOnce(
+      new Error('provider endpoint unavailable'),
+    );
+    await flow.initialize();
+    await flow.launch();
+    expect(flow.state()).toBe('failed');
+    expect(flow.message()).not.toContain('provider endpoint');
+
+    api.getSession.mockResolvedValueOnce(
+      parseSessionView(sessionPayload('requires_payment')),
+    );
+    await flow.retry();
+    expect(flow.state()).toBe('requires_payment');
+    expect(api.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps refresh retries on the same opaque session without relaunching payment', async () => {
+    await flow.initialize();
+    await Promise.all([flow.retry(), flow.retry()]);
+
+    expect(api.getSession).toHaveBeenCalledTimes(3);
+    expect(api.getSession).toHaveBeenNthCalledWith(1, 'a'.repeat(40));
+    expect(api.getSession).toHaveBeenNthCalledWith(2, 'a'.repeat(40));
+    expect(api.getSession).toHaveBeenNthCalledWith(3, 'a'.repeat(40));
+    expect(api.launch).not.toHaveBeenCalled();
   });
 });

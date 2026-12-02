@@ -77,4 +77,39 @@ describe('CheckoutAppComponent', () => {
       ),
     );
   });
+
+  it.each([320, 375, 768, 1440])(
+    'keeps the complete checkout controls available at a %ipx viewport',
+    (width) => {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: width,
+      });
+      state.set('requires_payment');
+      const fixture = TestBed.createComponent(CheckoutAppComponent);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+
+      expect(root.querySelector('.checkout-shell')).not.toBeNull();
+      expect(root.querySelector('.checkout-card')).not.toBeNull();
+      expect(root.querySelector('.summary')).not.toBeNull();
+      expect(root.querySelectorAll('.actions button')).toHaveLength(2);
+      expect(root.textContent).toContain('Daybook');
+      expect(root.textContent).toContain('Growth');
+    },
+  );
+
+  it('refreshes authoritative state after online and back-navigation events', () => {
+    const fixture = TestBed.createComponent(CheckoutAppComponent);
+    fixture.detectChanges();
+    expect(flow.initialize).toHaveBeenCalledOnce();
+
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('pageshow'));
+    expect(flow.retry).toHaveBeenCalledTimes(2);
+
+    fixture.destroy();
+    window.dispatchEvent(new Event('online'));
+    expect(flow.retry).toHaveBeenCalledTimes(2);
+  });
 });
