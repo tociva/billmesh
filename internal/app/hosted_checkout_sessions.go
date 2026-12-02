@@ -28,6 +28,35 @@ type issuedHostedSession struct {
 	checkout  checkout.HostedCheckout
 }
 
+// hostedSessionPersistence is the provider-neutral persistence contract used by
+// every paid resource. Purpose-specific handlers create their payable resource
+// and payment snapshot, then delegate the checkout-session row to this service.
+type hostedSessionPersistence struct {
+	purpose                  checkout.Purpose
+	transitionID, purchaseID *uuid.UUID
+	accountID, productID     uuid.UUID
+	paymentID                uuid.UUID
+	amountMinor              int64
+	currency                 string
+	branding                 map[string]any
+	idempotencyKey           string
+	requestHash              string
+}
+
+func (spec hostedSessionPersistence) validate() error {
+	if !spec.purpose.Valid() || spec.accountID == uuid.Nil || spec.productID == uuid.Nil || spec.paymentID == uuid.Nil ||
+		spec.amountMinor <= 0 || spec.currency == "" || spec.idempotencyKey == "" || spec.requestHash == "" {
+		return errors.New("hosted checkout session persistence is incomplete")
+	}
+	if spec.purpose == checkout.PurposeSubscriptionTransition && (spec.transitionID == nil || spec.purchaseID != nil) {
+		return errors.New("subscription checkout requires only a transition subject")
+	}
+	if spec.purpose == checkout.PurposeCreditPackPurchase && (spec.purchaseID == nil || spec.transitionID != nil) {
+		return errors.New("credit-pack checkout requires only a purchase subject")
+	}
+	return nil
+}
+
 func (a *API) hostedCheckoutEnabled() bool {
 	return a.hostedCheckout != nil && a.hostedCheckout.tokens != nil && a.hostedCheckout.provider != nil
 }
@@ -92,19 +121,12 @@ func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, clai
 		"product_name": plan.Product, "item_name": plan.Name, "item_description": plan.Description,
 		"amount_minor": fmt.Sprint(plan.PriceMinor), "currency": plan.Currency,
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
-		id,purpose,subscription_transition_id,account_id,product_id,application,environment,payment_id,
-		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
-		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
-		idempotency_key,request_hash,expires_at,processing_deadline_at)
-		VALUES($1,'subscription_transition',$2,$3,$4,$5,$6,$7,$8,$9,'open',$10,$11,$12,$13,$14,
-		$15,$16,$17,$18,'create',$19,$20,$21,$21+interval '24 hours')`,
-		session.id, transitionID, accountID, plan.ProductID, claims.App, claims.Environment, paymentID,
-		plan.PriceMinor, plan.Currency, session.tokenHash[:], checkout.CheckoutTokenVersion,
-		session.checkout.SuccessURL, session.checkout.CancelURL, branding,
-		identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
-		idempotencyKey, requestHash, session.checkout.ExpiresAt)
-	return err
+	return a.insertHostedCheckoutSession(ctx, tx, claims, identity, session, hostedSessionPersistence{
+		purpose: checkout.PurposeSubscriptionTransition, transitionID: &transitionID,
+		accountID: accountID, productID: plan.ProductID, paymentID: paymentID,
+		amountMinor: plan.PriceMinor, currency: plan.Currency, branding: branding,
+		idempotencyKey: idempotencyKey, requestHash: requestHash,
+	})
 }
 
 func (a *API) insertHostedCreditPackPayment(ctx context.Context, tx pgx.Tx, claims *auth.Claims, session issuedHostedSession,
@@ -126,18 +148,34 @@ func (a *API) insertHostedCreditPackPayment(ctx context.Context, tx pgx.Tx, clai
 		"product_name": pack.ProductName, "item_name": pack.Name, "item_description": "Credit pack",
 		"amount_minor": fmt.Sprint(pack.AmountMinor), "currency": pack.Currency,
 	}
+	return a.insertHostedCheckoutSession(ctx, tx, claims, identity, session, hostedSessionPersistence{
+		purpose: checkout.PurposeCreditPackPurchase, purchaseID: &purchaseID,
+		accountID: accountID, productID: pack.ProductID, paymentID: paymentID,
+		amountMinor: pack.AmountMinor, currency: pack.Currency, branding: branding,
+		idempotencyKey: idempotencyKey, requestHash: requestHash,
+	})
+}
+
+func (a *API) insertHostedCheckoutSession(ctx context.Context, tx pgx.Tx, claims *auth.Claims, identity checkout.AdapterIdentity,
+	session issuedHostedSession, spec hostedSessionPersistence) error {
+	if claims == nil {
+		return errors.New("hosted checkout session persistence is incomplete")
+	}
+	if err := spec.validate(); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
-		id,purpose,credit_pack_purchase_id,account_id,product_id,application,environment,payment_id,
+		id,purpose,subscription_transition_id,credit_pack_purchase_id,account_id,product_id,application,environment,payment_id,
 		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
 		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
 		idempotency_key,request_hash,expires_at,processing_deadline_at)
-		VALUES($1,'credit_pack_purchase',$2,$3,$4,$5,$6,$7,$8,$9,'open',$10,$11,$12,$13,$14,
-		$15,$16,$17,$18,'create',$19,$20,$21,$21+interval '24 hours')`,
-		session.id, purchaseID, accountID, pack.ProductID, claims.App, claims.Environment, paymentID,
-		pack.AmountMinor, pack.Currency, session.tokenHash[:], checkout.CheckoutTokenVersion,
-		session.checkout.SuccessURL, session.checkout.CancelURL, branding,
-		identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
-		idempotencyKey, requestHash, session.checkout.ExpiresAt)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'open',$12,$13,$14,$15,$16,
+		$17,$18,$19,$20,'create',$21,$22,$23,$23+interval '24 hours')`,
+		session.id, spec.purpose, spec.transitionID, spec.purchaseID, spec.accountID, spec.productID,
+		claims.App, claims.Environment, spec.paymentID, spec.amountMinor, spec.currency,
+		session.tokenHash[:], checkout.CheckoutTokenVersion, session.checkout.SuccessURL, session.checkout.CancelURL,
+		spec.branding, identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
+		spec.idempotencyKey, spec.requestHash, session.checkout.ExpiresAt)
 	return err
 }
 
@@ -163,18 +201,26 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 	var request checkout.ProviderObjectRequest
 	var identity checkout.AdapterIdentity
 	var existing, receipt *string
+	var sessionState string
+	var sessionExpiresAt time.Time
 	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.purpose,
 		cs.product_id,COALESCE(p.transition_id,cs.credit_pack_purchase_id),cs.id,
 		p.provider,p.provider_environment,p.provider_merchant_account,cs.adapter_contract_version,
-		p.provider_object_id,p.provider_receipt
+		p.provider_object_id,p.provider_receipt,cs.state,cs.expires_at
 		FROM payments p
 		JOIN checkout_sessions cs ON cs.payment_id=p.id
 		WHERE p.id=$1 AND p.checkout_contract='hosted_v1'`, paymentID).Scan(
 		&request.PaymentID, &request.AccountID, &request.Money.AmountMinor, &request.Money.Currency,
 		&request.OperationReference, &request.Purpose, &request.ProductID, &request.SubjectID, &request.SessionID,
-		&identity.Provider, &identity.Environment, &identity.MerchantAccount, &identity.ContractVersion, &existing, &receipt)
+		&identity.Provider, &identity.Environment, &identity.MerchantAccount, &identity.ContractVersion, &existing, &receipt,
+		&sessionState, &sessionExpiresAt)
 	if err != nil {
 		return checkout.ProviderObject{}, err
+	}
+	if !hostedProviderRecoveryEligible(sessionState, sessionExpiresAt, time.Now().UTC()) {
+		// An idempotent replay of an expired or terminal session returns the
+		// original payable resource without creating another provider object.
+		return checkout.ProviderObject{}, nil
 	}
 	if identity != a.hostedCheckout.provider.Identity() || request.Validate() != nil {
 		return checkout.ProviderObject{}, fmt.Errorf("%w: persisted provider pin is invalid", errInvalidProviderOrder)
@@ -207,6 +253,10 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 		}
 	}
 	return created, nil
+}
+
+func hostedProviderRecoveryEligible(state string, expiresAt, now time.Time) bool {
+	return (state == "open" || state == "launched" || state == "abandoned") && now.Before(expiresAt)
 }
 
 func hostedProviderFailure(err error) string {

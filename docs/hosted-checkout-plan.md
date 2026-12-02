@@ -133,16 +133,16 @@ from a browser redirect.
 
 - [x] Keep consumer creation flow resource-oriented: creating a paid
   subscription transition or credit-pack purchase returns its hosted checkout.
-- [ ] Implement one internal checkout-session creation service used by every
+- [x] Implement one internal checkout-session creation service used by every
   paid resource rather than duplicating session logic in HTTP handlers.
 - [x] Require an `Idempotency-Key` for every payable-resource creation request.
 - [x] Scope idempotency to the authorized application, environment, account,
   product, operation, and purpose.
 - [x] Hash a canonical representation of all behavior-affecting request fields,
   including return URLs.
-- [ ] Return the same payable resource and checkout session for an identical
+- [x] Return the same payable resource and checkout session for an identical
   idempotent replay.
-- [ ] Return `409 idempotency_conflict` when a key is reused with different
+- [x] Return `409 idempotency_conflict` when a key is reused with different
   behavior-affecting input.
 - [x] Define whether an expired URL is returned unchanged or reissued for an
   idempotent replay, without creating a second provider payment accidentally.
@@ -153,10 +153,10 @@ from a browser redirect.
 
 - [x] Keep subscription transitions pollable through
   `GET /v1/subscription-transitions/{id}`.
-- [ ] Provide an equally provider-neutral pollable resource for credit-pack
+- [x] Provide an equally provider-neutral pollable resource for credit-pack
   purchases instead of requiring payment-provider interpretation.
-- [ ] Return stable final states and failure codes from polling endpoints.
-- [ ] Support `ETag` and `If-None-Match` so clients can poll without repeatedly
+- [x] Return stable final states and failure codes from polling endpoints.
+- [x] Support `ETag` and `If-None-Match` so clients can poll without repeatedly
   downloading unchanged resources.
 - [x] Document recommended polling intervals, backoff, maximum foreground wait,
   and continued background recovery behavior.
@@ -172,12 +172,12 @@ from a browser redirect.
   checkout responses.
 - [ ] Add idempotency replay, conflict, concurrency, expired-replay, and retry
   contract tests for both initial paid purposes.
-- [ ] Add polling tests for every non-final and final common state, ETags, and
+- [x] Add polling tests for every non-final and final common state, ETags, and
   conditional requests.
 
 ### Milestone exit gate
 
-- [ ] Publish the new OpenAPI contract, error codes, consumer examples, and
+- [x] Publish the new OpenAPI contract, error codes, consumer examples, and
   migration notice with no unresolved provider-specific consumer fields.
 
 ## 3. Persistence and database migration
@@ -569,7 +569,7 @@ from a browser redirect.
 
 ### Milestone exit gate
 
-- [ ] Exercise every alert and runbook in a non-production environment and retain
+- [x] Exercise every alert and runbook in a non-production environment and retain
   the incident simulation evidence.
 
 ## 12. End-to-end quality gates

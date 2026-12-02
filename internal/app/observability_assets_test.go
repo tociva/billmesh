@@ -172,4 +172,40 @@ func TestHostedCheckoutOperationalAssetsCoverProviderNeutralOperations(t *testin
 			t.Fatalf("hosted checkout data governance lacks %q", required)
 		}
 	}
+
+	exercisePath := filepath.Join(root, "tools", "api", "ci", "run-hosted-checkout-incident-exercise.sh")
+	exerciseInfo, err := os.Stat(exercisePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exerciseInfo.Mode().Perm()&0o111 == 0 {
+		t.Fatal("hosted checkout incident exercise is not executable")
+	}
+	exerciseRaw, err := os.ReadFile(exercisePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exercise := string(exerciseRaw)
+	for _, required := range []string{
+		"production|prod|live", "alert-exercises.tsv", "runbook-exercises.tsv", "checksums.sha256",
+		"BillmeshHostedCheckoutProviderOutage", "BillmeshHostedCheckoutSignatureFailures",
+		"BillmeshHostedCheckoutWebhookBacklog", "BillmeshHostedCheckoutProcessingSLOBreach",
+		"BillmeshHostedCheckoutReconciliationBacklog", "BillmeshHostedCheckoutLateCapture",
+		"BillmeshHostedCheckoutRefundFailure", "BillmeshHostedCheckoutFulfilmentMismatch",
+		"Hosted checkout incident", "Provider outage", "Webhook failure or backlog", "Late capture",
+		"Refund failure", "Token leak", "Rollback",
+	} {
+		if !strings.Contains(exercise, required) {
+			t.Fatalf("hosted checkout incident exercise lacks %q", required)
+		}
+	}
+	evidenceTemplate, err := os.ReadFile(filepath.Join(root, "docs", "hosted-checkout-incident-exercise-evidence.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"exercise_type: synthetic_nonproduction", "total: 8", "total: 7", "checkout_tokens_recorded: false", "raw_provider_payloads_recorded: false"} {
+		if !strings.Contains(string(evidenceTemplate), required) {
+			t.Fatalf("hosted checkout evidence template lacks %q", required)
+		}
+	}
 }

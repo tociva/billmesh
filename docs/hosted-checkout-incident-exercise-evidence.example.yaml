@@ -1,0 +1,25 @@
+schema_version: 1
+exercise_type: synthetic_nonproduction
+environment: development
+executed_at: replace_with_utc_timestamp
+operator: replace_with_operator_or_rotation
+revision: replace_with_git_revision
+change_reference: replace_with_change_or_ticket
+result: passed
+alerts:
+  total: 8
+  passed: 8
+  evidence: alert-exercises.tsv
+runbooks:
+  total: 7
+  passed: 7
+  evidence: runbook-exercises.tsv
+dashboard:
+  asset: deploy/observability/hosted-checkout-dashboard.json
+  reviewed: true
+redaction:
+  checkout_tokens_recorded: false
+  secrets_recorded: false
+  raw_provider_payloads_recorded: false
+  payment_instrument_data_recorded: false
+

@@ -36,6 +36,26 @@ Every response also returns `X-Request-ID`.
 - `immediate_cancellation_disabled`
 - `cancellation_withdrawal_disabled`
 
+## Hosted checkout resource failure codes
+
+These values are returned in a payable resource's `failure_code` field, not as
+provider errors. Applications may use them for recovery UX, but must continue
+to treat the Billmesh resource status as authoritative.
+
+| Code | Resource state | Meaning |
+| --- | --- | --- |
+| `checkout_unavailable` | `failed` | Billmesh could not create or recover a usable hosted checkout. |
+| `checkout_expired` | `expired` | The checkout deadline passed without verified processing. |
+| `checkout_cancelled` | `cancelled` | Billmesh accepted cancellation before verified processing. |
+| `payment_failed` | `failed` | Verified provider evidence ended the payment unsuccessfully. |
+| `payment_processing_timeout` | `failed` | The bounded processing window ended without verified capture. |
+| `payment_verification_failed` | `failed` | Provider evidence could not be bound safely to the expected payment. |
+| `provider_unavailable` | `failed` | A provider dependency remained unavailable beyond the recovery policy. |
+| `provider_invalid_response` | `failed` | A provider response violated the internal adapter contract. |
+
+Provider names, provider response text, and provider-specific error codes are
+never part of the application-facing failure contract.
+
 ## Ownership codes
 
 - `trusted_service_required`

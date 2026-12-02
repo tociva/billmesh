@@ -121,6 +121,22 @@ time-bound break-glass access.
 
 ## Exercise evidence
 
+Run the repeatable tabletop and alert-contract exercise only against a
+non-production environment:
+
+```sh
+BILLMESH_EXERCISE_ENVIRONMENT=development \
+BILLMESH_EXERCISE_OPERATOR=payments-on-call \
+BILLMESH_EXERCISE_CHANGE_REFERENCE=INC-1234 \
+./tools/api/ci/run-hosted-checkout-incident-exercise.sh
+```
+
+The command rejects production environment names and creates a timestamped,
+checksum-sealed evidence directory under the ignored
+`tmp/hosted-checkout-exercise/` path. Copy that directory to the approved
+incident-evidence store before closing the exercise. The tracked schema example
+is `docs/hosted-checkout-incident-exercise-evidence.example.yaml`.
+
 For every non-production exercise, retain the date, environment, release,
 scenario, injected signal, fired and cleared alerts, dashboard snapshot location,
 runbook sections followed, safe session/payment references, participants,

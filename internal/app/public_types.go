@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/products"
 )
 
@@ -33,13 +34,13 @@ type paymentOrderResponse struct {
 }
 
 type creditPackPurchaseResponse struct {
-	ID           uuid.UUID `json:"id"`
-	CreditPackID uuid.UUID `json:"credit_pack_id"`
-	Credits      int64     `json:"credits"`
-	Status       string    `json:"status"`
-	FailureCode  *string   `json:"failure_code"`
-	Revision     int64     `json:"revision"`
-	Checkout     any       `json:"checkout"`
+	ID           uuid.UUID                `json:"id"`
+	CreditPackID uuid.UUID                `json:"credit_pack_id"`
+	Credits      int64                    `json:"credits"`
+	Status       string                   `json:"status"`
+	FailureCode  *string                  `json:"failure_code"`
+	Revision     int64                    `json:"revision"`
+	Checkout     *checkout.HostedCheckout `json:"checkout"`
 }
 
 type paymentResponse struct {

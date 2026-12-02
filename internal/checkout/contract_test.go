@@ -117,6 +117,57 @@ func TestPaidResourceValidationAndETagAreProviderNeutral(t *testing.T) {
 	}
 }
 
+func TestIfNoneMatchSupportsWeakStrongMultipleAndWildcardValidators(t *testing.T) {
+	current := `W/"credit-pack-purchase:dddddddd-dddd-4ddd-8ddd-dddddddddddd:3"`
+	for _, header := range []string{
+		current,
+		`"credit-pack-purchase:dddddddd-dddd-4ddd-8ddd-dddddddddddd:3"`,
+		`"unrelated", W/"credit-pack-purchase:dddddddd-dddd-4ddd-8ddd-dddddddddddd:3"`,
+		"*",
+	} {
+		if !IfNoneMatch(header, current) {
+			t.Fatalf("If-None-Match %q did not match %q", header, current)
+		}
+	}
+	for _, header := range []string{"", `W/"other:3"`, `"unrelated", "also-unrelated"`} {
+		if IfNoneMatch(header, current) {
+			t.Fatalf("If-None-Match %q unexpectedly matched %q", header, current)
+		}
+	}
+}
+
+func TestEveryCommonPollingStateHasStableFailureSemantics(t *testing.T) {
+	now := time.Date(2026, time.December, 2, 12, 0, 0, 0, time.UTC)
+	hosted := NewHostedCheckout("https://checkout.billme.sh/session/token", now.Add(time.Minute), "https://app.example/success", "https://app.example/cancel")
+	tests := []struct {
+		status  Status
+		failure *FailureCode
+		active  bool
+		final   bool
+	}{
+		{StatusRequiresPayment, nil, true, false},
+		{StatusProcessing, nil, false, false},
+		{StatusCompleted, nil, false, true},
+		{StatusFailed, pointerFailure(FailurePaymentFailed), false, true},
+		{StatusCancelled, pointerFailure(FailureCheckoutCancelled), false, true},
+		{StatusExpired, pointerFailure(FailureCheckoutExpired), false, true},
+	}
+	for _, test := range tests {
+		resource := Resource{Status: test.status, FailureCode: test.failure, Revision: 1}
+		if test.active {
+			resource.Checkout = &hosted
+		}
+		if err := resource.Validate(now); err != nil {
+			t.Fatalf("polling state %s is invalid: %v", test.status, err)
+		}
+		if resource.Status.Final() != test.final {
+			t.Fatalf("polling state %s final=%t, want %t", test.status, resource.Status.Final(), test.final)
+		}
+	}
+}
+
+func pointerFailure(value FailureCode) *FailureCode { return &value }
+
 func TestCanonicalRequestHashIncludesScopeAndBehaviorFields(t *testing.T) {
 	accountID := uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 	productID := uuid.MustParse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")

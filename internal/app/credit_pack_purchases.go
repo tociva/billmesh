@@ -237,6 +237,10 @@ func (a *API) writeCreditPackPurchaseWithToken(w http.ResponseWriter, r *http.Re
 	}
 	if etag, err := checkout.ResourceETag("credit-pack-purchase", result.ID, result.Revision); err == nil {
 		w.Header().Set("ETag", etag)
+		if r.Method == http.MethodGet && checkout.IfNoneMatch(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 	}
 	writeJSON(w, statusCode, result)
 }

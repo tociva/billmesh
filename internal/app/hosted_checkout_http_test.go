@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tociva/billmesh/internal/auth"
+	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 )
 
@@ -101,6 +102,56 @@ func TestHostedCheckoutReturnURLsAreExactAndRevalidated(t *testing.T) {
 	}
 	if view.SuccessURL != "https://checkout.billme.sh/return-unavailable" || view.CancelURL != allowed {
 		t.Fatalf("revalidated return URLs = %+v", view)
+	}
+}
+
+func TestSharedHostedSessionPersistenceAcceptsBothPaidPurposes(t *testing.T) {
+	accountID, productID, paymentID := uuid.New(), uuid.New(), uuid.New()
+	transitionID, purchaseID := uuid.New(), uuid.New()
+	base := hostedSessionPersistence{
+		accountID: accountID, productID: productID, paymentID: paymentID,
+		amountMinor: 500, currency: "INR", branding: map[string]any{},
+		idempotencyKey: "idempotency-key", requestHash: strings.Repeat("a", 64),
+	}
+	transition := base
+	transition.purpose, transition.transitionID = checkout.PurposeSubscriptionTransition, &transitionID
+	if err := transition.validate(); err != nil {
+		t.Fatalf("subscription transition persistence rejected: %v", err)
+	}
+	purchase := base
+	purchase.purpose, purchase.purchaseID = checkout.PurposeCreditPackPurchase, &purchaseID
+	if err := purchase.validate(); err != nil {
+		t.Fatalf("credit-pack purchase persistence rejected: %v", err)
+	}
+
+	invalid := transition
+	invalid.purchaseID = &purchaseID
+	if err := invalid.validate(); err == nil {
+		t.Fatal("shared persistence accepted two payable subjects")
+	}
+}
+
+func TestHostedProviderObjectRecoveryIsBoundedBySessionLifetime(t *testing.T) {
+	now := time.Date(2026, time.December, 2, 12, 0, 0, 0, time.UTC)
+	for _, state := range []string{"open", "launched", "abandoned"} {
+		if !hostedProviderRecoveryEligible(state, now.Add(time.Minute), now) {
+			t.Fatalf("active unexpired state %q was not recoverable", state)
+		}
+	}
+	for _, test := range []struct {
+		state     string
+		expiresAt time.Time
+	}{
+		{state: "completed", expiresAt: now.Add(time.Minute)},
+		{state: "failed", expiresAt: now.Add(time.Minute)},
+		{state: "cancelled", expiresAt: now.Add(time.Minute)},
+		{state: "expired", expiresAt: now.Add(time.Minute)},
+		{state: "open", expiresAt: now},
+		{state: "launched", expiresAt: now.Add(-time.Second)},
+	} {
+		if hostedProviderRecoveryEligible(test.state, test.expiresAt, now) {
+			t.Fatalf("terminal or expired session was recoverable: %+v", test)
+		}
 	}
 }
 

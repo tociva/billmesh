@@ -1048,8 +1048,10 @@ paths:
   /v1/payments/orders:
     post:
       operationId: createPaymentOrder
+      deprecated: true
       tags: [Payments]
-      summary: Create a payment-provider order for a credit pack
+      summary: Create a legacy provider-specific order for a credit pack
+      description: Deprecated compatibility route. New consumers must use `POST /v1/credit-pack-purchases` and the provider-neutral hosted checkout response.
       x-required-client-profile: billing
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKey" }
@@ -1095,6 +1097,8 @@ paths:
       tags: [Payments]
       summary: Poll the authoritative credit-pack purchase lifecycle
       x-required-client-profile: billing
+      parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
       responses:
         "200":
           description: Current provider-neutral purchase state.
@@ -1103,14 +1107,17 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CreditPackPurchase" }
+        "304": { $ref: "#/components/responses/NotModified" }
         default: { $ref: "#/components/responses/Error" }
   /v1/payments/{id}/confirm:
     parameters:
       - { $ref: "#/components/parameters/ID" }
     post:
       operationId: confirmRazorpayCheckout
+      deprecated: true
       tags: [Payments]
       summary: Verify a Razorpay checkout result and refresh captured payment state
+      description: Deprecated browser-confirmation compatibility route. Hosted-checkout consumers poll the payable resource and never call this operation.
       x-required-client-profile: billing
       requestBody: { $ref: "#/components/requestBodies/RazorpayCheckoutConfirmation" }
       responses:
@@ -2550,6 +2557,12 @@ components:
       type: object
       additionalProperties: false
       required: [presentation, url, expires_at, success_url, cancel_url]
+      example:
+        presentation: redirect
+        url: https://checkout.billme.sh/session/v1.opaque-token
+        expires_at: "2026-12-02T12:30:00Z"
+        success_url: https://app.example/billing/checkout-return?billmesh_resource_id=11111111-1111-4111-8111-111111111111
+        cancel_url: https://app.example/billing/checkout-return?billmesh_resource_id=11111111-1111-4111-8111-111111111111
       properties:
         presentation: { type: string, const: redirect }
         url: { type: string, format: uri, pattern: "^https://checkout\\.billme\\.sh/session/" }
@@ -2809,6 +2822,7 @@ components:
         total_granted: { type: integer, format: int64 }
         usage_percent: { type: integer, minimum: 0, maximum: 100 }
     PaymentOrder:
+      deprecated: true
       type: object
       additionalProperties: false
       required: [payment_id, credit_pack_id, credits, checkout]
@@ -2816,7 +2830,34 @@ components:
         payment_id: { $ref: "#/components/schemas/UUID" }
         credit_pack_id: { $ref: "#/components/schemas/UUID" }
         credits: { type: integer, format: int64 }
-        checkout: { $ref: "#/components/schemas/Checkout" }
+        checkout: { $ref: "#/components/schemas/LegacyPaymentOrderCheckout" }
+    LegacyPaymentOrderCheckout:
+      deprecated: true
+      type: object
+      additionalProperties: false
+      required: [provider, presentation, checkout_url, client_config, expires_at, success_url, cancel_url]
+      description: Provider-specific compatibility shape. New consumers use `Checkout` only.
+      properties:
+        provider: { type: string, const: razorpay }
+        presentation: { type: string, enum: [inline, modal, provider_hosted] }
+        checkout_url: { type: [string, "null"], format: uri }
+        client_config:
+          oneOf:
+            - $ref: "#/components/schemas/LegacyPaymentClientConfig"
+            - { type: "null" }
+        expires_at: { type: [string, "null"], format: date-time }
+        success_url: { type: [string, "null"], format: uri }
+        cancel_url: { type: [string, "null"], format: uri }
+    LegacyPaymentClientConfig:
+      deprecated: true
+      type: object
+      additionalProperties: false
+      required: [public_key, order_id, amount_minor, currency]
+      properties:
+        public_key: { type: string }
+        order_id: { type: string }
+        amount_minor: { type: integer, format: int64, minimum: 1 }
+        currency: { type: string }
     CreditPackPurchase:
       type: object
       additionalProperties: false

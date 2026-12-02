@@ -182,6 +182,29 @@ func ResourceETag(kind string, id uuid.UUID, revision int64) (string, error) {
 	return fmt.Sprintf(`W/"%s:%s:%d"`, kind, id, revision), nil
 }
 
+// IfNoneMatch reports whether a conditional GET already has the current
+// resource representation. RFC weak comparison is intentional for GET polling:
+// representation revisions, not byte-for-byte transfer encoding, define
+// freshness. Multiple validators and the wildcard are supported.
+func IfNoneMatch(header, current string) bool {
+	current = strings.TrimSpace(current)
+	if current == "" {
+		return false
+	}
+	normalize := func(value string) string {
+		value = strings.TrimSpace(value)
+		return strings.TrimSpace(strings.TrimPrefix(value, "W/"))
+	}
+	current = normalize(current)
+	for _, candidate := range strings.Split(header, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || normalize(candidate) == current {
+			return candidate != ""
+		}
+	}
+	return false
+}
+
 // PollDelays defines the recommended foreground polling schedule. Consumers
 // stop foreground polling after this sequence and may continue in the
 // background no more frequently than every 30 seconds.

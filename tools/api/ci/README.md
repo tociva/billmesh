@@ -40,6 +40,9 @@ These helpers implement the Billmesh image and Kubernetes deployment contract.
   named scenario plus TDD evidence for relevant production pull requests.
 - `scan-razorpay-release.sh` runs pinned Go dependency, secret, filesystem,
   misconfiguration, and runtime-image vulnerability gates.
+- `run-hosted-checkout-incident-exercise.sh` exercises every provider-neutral
+  checkout alert and incident-runbook scenario in a non-production tabletop,
+  rejects production targets, and writes checksum-sealed, redacted evidence.
 
 See the [development deployment runbook](../../../docs/deployment.md) for the
 complete operator procedure.

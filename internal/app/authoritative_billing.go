@@ -724,7 +724,7 @@ func (a *API) writeTransitionWithToken(w http.ResponseWriter, r *http.Request, i
 		}
 	}
 	w.Header().Set("ETag", billingETag(revision))
-	if r.Header.Get("If-None-Match") == billingETag(revision) {
+	if r.Method == http.MethodGet && checkout.IfNoneMatch(r.Header.Get("If-None-Match"), billingETag(revision)) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}

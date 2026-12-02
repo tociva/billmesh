@@ -56,8 +56,8 @@ It is null for:
 
 An expired URL is never silently replaced by replaying the original creation
 request. Replays return the current representation of the original resource,
-with `checkout: null` when terminal. Starting another payment opportunity
-requires the explicit retry operation below and a new idempotency key.
+with `checkout: null` when terminal. Starting another payment opportunity after
+a terminal state requires a new creation request and a new idempotency key.
 
 ## Common resource fields
 
@@ -97,17 +97,19 @@ display raw provider errors or infer a provider from a code.
 
 The target operations are:
 
-| Purpose | Create | Poll | Retry terminal checkout |
-| --- | --- | --- | --- |
-| Subscription transition | `POST /v1/subscription-transitions` | `GET /v1/subscription-transitions/{id}` | `POST /v1/subscription-transitions/{id}/retry` |
-| Credit-pack purchase | `POST /v1/credit-pack-purchases` | `GET /v1/credit-pack-purchases/{id}` | `POST /v1/credit-pack-purchases/{id}/retry` |
+| Purpose | Create or start another terminal attempt | Poll |
+| --- | --- | --- |
+| Subscription transition | `POST /v1/subscription-transitions` | `GET /v1/subscription-transitions/{id}` |
+| Credit-pack purchase | `POST /v1/credit-pack-purchases` | `GET /v1/credit-pack-purchases/{id}` |
 
-Creation and retry require `Idempotency-Key`. Retry is allowed only when the
-resource is `failed`, `cancelled`, or `expired`, remains eligible, and has no
-active checkout or processing payment. It creates a new session and payment for
-the same resource after revalidating server-owned amount, currency, product,
-and policy. A completed, active, or ineligible resource returns `409` with a
-stable provider-neutral error code.
+Creation requires `Idempotency-Key`. Retrying the same HTTP operation with the
+same key and input is a transport retry: it returns the original payable
+resource and its current checkout representation without creating another
+provider payment. Once that resource is `failed`, `cancelled`, or `expired`, an
+eligible customer starts another payment attempt by repeating the creation
+operation with a new key. Billmesh creates a new payable resource only after
+revalidating the server-owned amount, currency, product, and policy; the prior
+resource remains pollable as an immutable record of the terminal attempt.
 
 The legacy `POST /v1/payments/orders` response and
 `POST /v1/payments/{id}/confirm` callback are not part of the hosted checkout
@@ -123,9 +125,9 @@ The client key is scoped by the trusted:
 - environment;
 - billing account;
 - product;
-- operation (`create` or `retry`);
+- operation (`create`);
 - paid purpose; and
-- target resource for retry.
+- behavior-affecting target input.
 
 Billmesh hashes a canonical representation of every behavior-affecting field,
 including the plan or credit-pack ID, effective intent, and expanded success and
@@ -134,8 +136,8 @@ resource and current representation of its session. The same scoped key with a
 different canonical request returns `409 idempotency_conflict`.
 
 Billmesh never creates a new payment merely because an idempotent response's URL
-expired. A new payment opportunity is possible only through the explicit retry
-operation.
+expired. A new payment opportunity requires a new creation request with a new
+idempotency key after the original resource reaches a terminal state.
 
 ## Polling and return correlation
 

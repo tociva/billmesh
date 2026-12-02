@@ -3,6 +3,7 @@ package apidocs
 import (
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -55,6 +56,36 @@ func TestOpenAPIHostedCheckoutHasExactProviderNeutralShape(t *testing.T) {
 	}
 }
 
+func TestOpenAPIHostedCheckoutPublishesAProviderNeutralExample(t *testing.T) {
+	document := openAPIRoot(t)
+	node := resolveReference(document, []string{"components", "schemas", "Checkout", "example"})
+	if node == nil {
+		t.Fatal("OpenAPI Checkout schema has no example")
+	}
+	var example map[string]string
+	if err := node.Decode(&example); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"cancel_url", "expires_at", "presentation", "success_url", "url"}
+	got := make([]string, 0, len(example))
+	for field := range example {
+		got = append(got, field)
+	}
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Checkout example fields = %v, want %v", got, want)
+	}
+	if example["presentation"] != "redirect" || !strings.HasPrefix(example["url"], "https://checkout.billme.sh/session/") {
+		t.Fatalf("Checkout example is not the hosted redirect contract: %v", example)
+	}
+	for _, value := range example {
+		lower := strings.ToLower(value)
+		if strings.Contains(lower, "razorpay") || strings.Contains(lower, "stripe") {
+			t.Fatalf("Checkout example exposes provider detail: %v", example)
+		}
+	}
+}
+
 func TestOpenAPIPaidPurposesReferenceTheSameCheckoutSchema(t *testing.T) {
 	document := openAPIRoot(t)
 	for _, resource := range []string{"SubscriptionTransition", "CreditPackPurchase"} {
@@ -78,6 +109,88 @@ func TestOpenAPIHostedCheckoutContainsNoProviderFields(t *testing.T) {
 	for _, forbidden := range []string{"provider", "checkout_url", "client_config", "public_key", "order_id", "session_id", "callback"} {
 		if mappingContainsKey(node, forbidden) {
 			t.Fatalf("Checkout schema exposes forbidden provider field %q", forbidden)
+		}
+	}
+}
+
+func TestOpenAPILegacyProviderCheckoutIsExplicitlyDeprecated(t *testing.T) {
+	document := openAPIRoot(t)
+	for _, operationPath := range [][]string{
+		{"paths", "/v1/payments/orders", "post"},
+		{"paths", "/v1/payments/{id}/confirm", "post"},
+	} {
+		node := resolveReference(document, operationPath)
+		if node == nil {
+			t.Fatalf("OpenAPI has no operation %v", operationPath)
+		}
+		var operation struct {
+			Deprecated  bool   `yaml:"deprecated"`
+			Description string `yaml:"description"`
+		}
+		if err := node.Decode(&operation); err != nil {
+			t.Fatal(err)
+		}
+		if !operation.Deprecated || !strings.Contains(strings.ToLower(operation.Description), "hosted") {
+			t.Fatalf("legacy operation is not clearly deprecated in favor of hosted checkout: %+v", operation)
+		}
+	}
+
+	legacy := resolveReference(document, []string{"components", "schemas", "LegacyPaymentOrderCheckout"})
+	if legacy == nil {
+		t.Fatal("OpenAPI does not isolate the legacy provider checkout schema")
+	}
+	for _, field := range []string{"provider", "checkout_url", "client_config"} {
+		if !mappingContainsKey(legacy, field) {
+			t.Fatalf("legacy schema no longer describes compatibility field %q", field)
+		}
+	}
+	current := resolveReference(document, []string{"components", "schemas", "Checkout"})
+	for _, forbidden := range []string{"provider", "checkout_url", "client_config", "public_key", "order_id"} {
+		if mappingContainsKey(current, forbidden) {
+			t.Fatalf("current Checkout schema inherited legacy field %q", forbidden)
+		}
+	}
+}
+
+func TestOpenAPIPayablePollingSupportsConditionalRequests(t *testing.T) {
+	document := openAPIRoot(t)
+	for _, path := range []string{"/v1/subscription-transitions/{id}", "/v1/credit-pack-purchases/{id}"} {
+		operation := resolveReference(document, []string{"paths", path, "get"})
+		if operation == nil {
+			t.Fatalf("OpenAPI has no GET %s", path)
+		}
+		references := collectReferences(operation)
+		for _, required := range []string{"#/components/parameters/IfNoneMatch", "#/components/headers/ETag", "#/components/responses/NotModified"} {
+			if !references[required] {
+				t.Fatalf("GET %s lacks %s: %v", path, required, references)
+			}
+		}
+	}
+}
+
+func TestOpenAPIPayableStatesAndFailureCodesAreProviderNeutral(t *testing.T) {
+	document := openAPIRoot(t)
+	for schemaName, want := range map[string][]string{
+		"PayableStatus":      {"requires_payment", "processing", "completed", "failed", "cancelled", "expired"},
+		"PayableFailureCode": {"checkout_unavailable", "checkout_expired", "checkout_cancelled", "payment_failed", "payment_processing_timeout", "payment_verification_failed", "provider_unavailable", "provider_invalid_response"},
+	} {
+		node := resolveReference(document, []string{"components", "schemas", schemaName})
+		if node == nil {
+			t.Fatalf("OpenAPI has no %s schema", schemaName)
+		}
+		var schema struct {
+			Enum []string `yaml:"enum"`
+		}
+		if err := node.Decode(&schema); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(schema.Enum, want) {
+			t.Fatalf("%s values = %v, want %v", schemaName, schema.Enum, want)
+		}
+		for _, value := range schema.Enum {
+			if strings.Contains(value, "razorpay") || strings.Contains(value, "stripe") {
+				t.Fatalf("%s exposes provider-specific value %q", schemaName, value)
+			}
 		}
 	}
 }
