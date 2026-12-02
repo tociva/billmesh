@@ -27,6 +27,48 @@ func TestHostedCheckoutConfigurationRequiresProvider(t *testing.T) {
 	}
 }
 
+func TestHostedCheckoutRolloutCanPauseCreationWithoutDisablingExistingUI(t *testing.T) {
+	api := NewAPI(nil, nil, nil)
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
+	})
+	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
+		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
+		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
+			Application: "daybook", Environment: "test", URLs: []string{"https://app.example/return"},
+		}},
+		Rollout: &config.HostedCheckoutRolloutConfig{
+			EmitResponses: false, ServeUI: true,
+			GenericOrchestration: true, Provider: "razorpay",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !api.hostedCheckoutConfigured() || !api.hostedCheckoutUIEnabled() || api.hostedCheckoutEnabled() {
+		t.Fatal("rollout controls did not pause only new hosted checkout creation")
+	}
+}
+
+func TestHostedCheckoutRolloutRejectsUnregisteredProvider(t *testing.T) {
+	api := NewAPI(nil, nil, nil)
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
+	})
+	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
+		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
+		Rollout: &config.HostedCheckoutRolloutConfig{
+			EmitResponses: true, ServeUI: true,
+			GenericOrchestration: true, Provider: "stripe",
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "not registered") {
+		t.Fatalf("unregistered provider selection error = %v", err)
+	}
+}
+
 func TestIssuedHostedCheckoutIsOpaqueAndProviderNeutral(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
 	api.ConfigureRazorpay(config.RazorpayConfig{

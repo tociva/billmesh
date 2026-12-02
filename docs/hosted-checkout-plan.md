@@ -623,7 +623,7 @@ from a browser redirect.
 
 ### Milestone exit gate
 
-- [ ] Pass backend, web, consumer, OpenAPI, migration, security, accessibility,
+- [x] Pass backend, web, consumer, OpenAPI, migration, security, accessibility,
   E2E, load, resilience, and production-build gates with retained evidence.
 
 ## 13. Rollout and legacy removal

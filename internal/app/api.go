@@ -94,6 +94,14 @@ func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error 
 	if a.provider == nil || !a.provider.Readiness(context.Background()).Healthy {
 		return errors.New("hosted checkout requires a healthy payment provider")
 	}
+	rollout := hosted.EffectiveRollout()
+	if err := rollout.Validate(); err != nil {
+		return err
+	}
+	providerIdentity := a.provider.Identity()
+	if rollout.GenericOrchestration && rollout.Provider != providerIdentity.Provider {
+		return fmt.Errorf("hosted checkout provider %q is not registered", rollout.Provider)
+	}
 	tokens, err := checkout.NewTokenManager(hosted.TokenKey)
 	if err != nil {
 		return err
@@ -124,6 +132,8 @@ func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error 
 	a.hostedCheckout = &hostedCheckoutRuntime{
 		baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider,
 		returnURLs: returnURLs, fallbackURL: fallbackURL,
+		emitResponses: rollout.EmitResponses, serveUI: rollout.ServeUI,
+		genericOrchestration: rollout.GenericOrchestration, selectedProvider: rollout.Provider,
 	}
 	return nil
 }

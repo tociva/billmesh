@@ -50,7 +50,7 @@ func (a *API) hostedCheckoutHTTP(next http.Handler) http.Handler {
 			http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		if a.hostedCheckout != nil {
+		if a.hostedCheckoutUIEnabled() {
 			origin := r.Header.Get("Origin")
 			if origin == a.hostedCheckout.baseURL {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -85,7 +85,7 @@ func checkoutBearer(r *http.Request) (string, bool) {
 }
 
 func (a *API) loadHostedCheckoutSession(ctx context.Context, token string) (hostedCheckoutSessionRow, error) {
-	if !a.hostedCheckoutEnabled() {
+	if !a.hostedCheckoutUIEnabled() {
 		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
 	}
 	hash := sha256.Sum256([]byte(token))

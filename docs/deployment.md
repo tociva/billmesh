@@ -34,6 +34,18 @@ checkout view. Keep the deeper Razorpay assets alongside them while Razorpay is
 active. Replace runbook URLs with the deployment's documentation URL and bind
 every alert owner to a monitored rotation before enabling traffic.
 
+Hosted checkout has a master configuration switch plus four rollout controls in
+the runtime Secret. Deploy migrations and application code with
+`HOSTED_CHECKOUT_ENABLED=true` but the three `*_ENABLED` rollout flags set to
+`false`; this loads and validates credentials, return URLs, and provider policy
+without creating sessions or emitting hosted URLs. Enable
+`HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED`, select the adapter with
+`HOSTED_CHECKOUT_PROVIDER`, and enable `HOSTED_CHECKOUT_UI_ENABLED` before
+setting `HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true`. Disabling response
+emission pauses new hosted sessions while the UI and generic orchestration stay
+available for sessions already issued. Never disable the UI or orchestration
+flags while non-final hosted sessions exist.
+
 ## Required infrastructure
 
 - An ARM64 Kubernetes node pool.

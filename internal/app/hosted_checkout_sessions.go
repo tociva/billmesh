@@ -14,11 +14,15 @@ import (
 )
 
 type hostedCheckoutRuntime struct {
-	baseURL     string
-	tokens      *checkout.TokenManager
-	provider    checkout.ProviderAdapter
-	returnURLs  map[string]*checkout.ReturnURLPolicy
-	fallbackURL string
+	baseURL              string
+	tokens               *checkout.TokenManager
+	provider             checkout.ProviderAdapter
+	returnURLs           map[string]*checkout.ReturnURLPolicy
+	fallbackURL          string
+	emitResponses        bool
+	serveUI              bool
+	genericOrchestration bool
+	selectedProvider     string
 }
 
 type issuedHostedSession struct {
@@ -58,7 +62,16 @@ func (spec hostedSessionPersistence) validate() error {
 }
 
 func (a *API) hostedCheckoutEnabled() bool {
+	return a.hostedCheckoutConfigured() && a.hostedCheckout.emitResponses &&
+		a.hostedCheckout.serveUI && a.hostedCheckout.genericOrchestration
+}
+
+func (a *API) hostedCheckoutConfigured() bool {
 	return a.hostedCheckout != nil && a.hostedCheckout.tokens != nil && a.hostedCheckout.provider != nil
+}
+
+func (a *API) hostedCheckoutUIEnabled() bool {
+	return a.hostedCheckoutConfigured() && a.hostedCheckout.serveUI
 }
 
 func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expiresAt time.Time, successURL, cancelURL string) (issuedHostedSession, error) {
@@ -181,7 +194,7 @@ func (a *API) insertHostedCheckoutSession(ctx context.Context, tx pgx.Tx, claims
 }
 
 func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUID) (checkout.ProviderObject, error) {
-	if !a.hostedCheckoutEnabled() {
+	if !a.hostedCheckoutConfigured() {
 		return checkout.ProviderObject{}, errProviderOrderUnavailable
 	}
 	conn, err := a.pool.Acquire(ctx)
@@ -305,7 +318,7 @@ func (a *API) ensureCreditPackPurchasePaymentObject(ctx context.Context, purchas
 }
 
 func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uuid.UUID, claims *auth.Claims) (string, error) {
-	if !a.hostedCheckoutEnabled() || claims == nil {
+	if !a.hostedCheckoutUIEnabled() || claims == nil {
 		return "", nil
 	}
 	var token string
@@ -347,7 +360,7 @@ func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uui
 }
 
 func (a *API) reissueHostedCreditPackToken(ctx context.Context, purchaseID uuid.UUID, claims *auth.Claims) (string, error) {
-	if !a.hostedCheckoutEnabled() || claims == nil {
+	if !a.hostedCheckoutUIEnabled() || claims == nil {
 		return "", nil
 	}
 	var token string

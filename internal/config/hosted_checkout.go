@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+var hostedCheckoutProviderName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
 type HostedCheckoutReturnURLConfig struct {
 	Application string   `json:"application"`
@@ -23,6 +26,41 @@ type HostedCheckoutConfig struct {
 	BaseURL    string
 	TokenKey   []byte
 	ReturnURLs []HostedCheckoutReturnURLConfig
+	Rollout    *HostedCheckoutRolloutConfig
+}
+
+type HostedCheckoutRolloutConfig struct {
+	EmitResponses        bool
+	ServeUI              bool
+	GenericOrchestration bool
+	Provider             string
+}
+
+// EffectiveRollout preserves the original all-on behavior for callers that
+// construct HostedCheckoutConfig directly without granular rollout settings.
+func (c HostedCheckoutConfig) EffectiveRollout() HostedCheckoutRolloutConfig {
+	if !c.Enabled {
+		return HostedCheckoutRolloutConfig{}
+	}
+	if c.Rollout == nil {
+		return HostedCheckoutRolloutConfig{
+			EmitResponses: true, ServeUI: true, GenericOrchestration: true, Provider: "razorpay",
+		}
+	}
+	return *c.Rollout
+}
+
+func (r HostedCheckoutRolloutConfig) Validate() error {
+	if r.Provider != "" && !hostedCheckoutProviderName.MatchString(r.Provider) {
+		return errors.New("HOSTED_CHECKOUT_PROVIDER must be a normalized provider name")
+	}
+	if r.EmitResponses && (!r.ServeUI || !r.GenericOrchestration) {
+		return errors.New("hosted checkout response emission requires the hosted UI and generic orchestration")
+	}
+	if r.GenericOrchestration && r.Provider == "" {
+		return errors.New("HOSTED_CHECKOUT_PROVIDER is required when generic orchestration is enabled")
+	}
+	return nil
 }
 
 func loadHostedCheckout() (HostedCheckoutConfig, error) {
@@ -54,7 +92,59 @@ func loadHostedCheckout() (HostedCheckoutConfig, error) {
 	if err != nil {
 		return HostedCheckoutConfig{}, err
 	}
-	return HostedCheckoutConfig{Enabled: true, BaseURL: baseURL, TokenKey: key, ReturnURLs: registrations}, nil
+	rollout, err := loadHostedCheckoutRollout()
+	if err != nil {
+		return HostedCheckoutConfig{}, err
+	}
+	return HostedCheckoutConfig{Enabled: true, BaseURL: baseURL, TokenKey: key, ReturnURLs: registrations, Rollout: rollout}, nil
+}
+
+func hostedCheckoutRolloutConfigured() bool {
+	for _, name := range []string{
+		"HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED",
+		"HOSTED_CHECKOUT_UI_ENABLED",
+		"HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED",
+		"HOSTED_CHECKOUT_PROVIDER",
+	} {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func loadHostedCheckoutRollout() (*HostedCheckoutRolloutConfig, error) {
+	if !hostedCheckoutRolloutConfigured() {
+		return nil, nil
+	}
+	var rollout HostedCheckoutRolloutConfig
+	var err error
+	if rollout.EmitResponses, err = optionalBool("HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED"); err != nil {
+		return nil, err
+	}
+	if rollout.ServeUI, err = optionalBool("HOSTED_CHECKOUT_UI_ENABLED"); err != nil {
+		return nil, err
+	}
+	if rollout.GenericOrchestration, err = optionalBool("HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED"); err != nil {
+		return nil, err
+	}
+	rollout.Provider = strings.TrimSpace(os.Getenv("HOSTED_CHECKOUT_PROVIDER"))
+	if err := rollout.Validate(); err != nil {
+		return nil, err
+	}
+	return &rollout, nil
+}
+
+func optionalBool(name string) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return false, nil
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false", name)
+	}
+	return value, nil
 }
 
 func loadHostedCheckoutReturnURLs() ([]HostedCheckoutReturnURLConfig, error) {
