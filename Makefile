@@ -61,7 +61,10 @@ test-performance:
 	cleanup() { $(PERFORMANCE_COMPOSE) down -v --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
 	$(PERFORMANCE_COMPOSE) down -v --remove-orphans; \
-	$(PERFORMANCE_COMPOSE) up --build --abort-on-container-exit --exit-code-from performance performance
+	if ! $(PERFORMANCE_COMPOSE) up --build --abort-on-container-exit --exit-code-from performance performance; then \
+		$(PERFORMANCE_COMPOSE) logs --no-color api worker; \
+		exit 1; \
+	fi
 
 test-clean:
 	$(E2E_COMPOSE) down -v --remove-orphans

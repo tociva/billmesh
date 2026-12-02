@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -59,6 +60,16 @@ func BenchmarkPerformancePlan(b *testing.B) {
 				benchmarkRazorpayOrders(b, f)
 			case "PERF-015":
 				benchmarkRazorpayCapturedWebhooks(b, f)
+			case "PERF-016":
+				benchmarkHostedCheckoutCreation(b, f)
+			case "PERF-017":
+				benchmarkHostedCheckoutReadsLaunchAndPolling(b, f)
+			case "PERF-018":
+				benchmarkHostedCheckoutWebhookBurst(b, f)
+			case "PERF-019":
+				benchmarkHostedCheckoutExpiry(b, f)
+			case "PERF-020":
+				benchmarkHostedCheckoutReconciliation(b, f)
 			case "LIVE-017":
 				benchmarkSSEConnections(b, f, true)
 			default:
@@ -316,6 +327,130 @@ func benchmarkRazorpayCapturedWebhooks(b *testing.B, f *fixture) {
 	})
 }
 
+const (
+	hostedBenchmarkSuccessURL = "https://app.daybook.test/billing/success"
+	hostedBenchmarkCancelURL  = "https://app.daybook.test/billing/cancel"
+)
+
+type hostedBenchmarkPurchase struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	Checkout *struct {
+		URL string `json:"url"`
+	} `json:"checkout"`
+}
+
+func benchmarkHostedCheckoutCreation(b *testing.B, f *fixture) {
+	benchmarkRequests(b, true, func() error {
+		_, err := f.createHostedPurchase()
+		return err
+	})
+}
+
+func benchmarkHostedCheckoutReadsLaunchAndPolling(b *testing.B, f *fixture) {
+	b.StopTimer()
+	purchases := f.prepareHostedPurchases(b, b.N)
+	var next atomic.Uint64
+	benchmarkRequests(b, true, func() error {
+		index := int(next.Add(1) - 1)
+		purchase := purchases[index]
+		token, err := hostedToken(purchase.Checkout.URL)
+		if err != nil {
+			return err
+		}
+		if status, raw, err := f.requestHosted(token, http.MethodGet, "/v1/hosted-checkout/session", nil); err != nil || status != http.StatusOK {
+			return fmt.Errorf("hosted session read: status=%d err=%v body=%s", status, err, raw)
+		}
+		if status, raw, err := f.requestHosted(token, http.MethodPost, "/v1/hosted-checkout/session/launch", nil); err != nil || status != http.StatusOK {
+			return fmt.Errorf("hosted launch: status=%d err=%v body=%s", status, err, raw)
+		}
+		return f.expect(http.StatusOK, http.MethodGet, "/v1/credit-pack-purchases/"+purchase.ID, nil)
+	})
+}
+
+func benchmarkHostedCheckoutWebhookBurst(b *testing.B, f *fixture) {
+	b.StopTimer()
+	purchases := f.prepareHostedPurchases(b, b.N)
+	pool := f.databasePool(b)
+	defer pool.Close()
+	fixtures := make([]testkit.RazorpayWebhookFixture, b.N)
+	for index, purchase := range purchases {
+		orderID, amount, currency := f.hostedProviderObject(b, pool, purchase.ID)
+		paymentID := f.unique("hosted-provider-payment")
+		f.requireMock(b, http.StatusNoContent, "/test/razorpay/payments", map[string]any{
+			"id": paymentID, "order_id": orderID, "status": "captured", "amount": amount, "currency": currency,
+		})
+		fixtures[index] = testkit.RazorpayPaymentCaptured(f.unique("hosted-provider-event"), orderID, paymentID, amount, currency)
+	}
+	var next atomic.Uint64
+	benchmarkRequests(b, true, func() error {
+		return f.postRazorpayWebhook(fixtures[int(next.Add(1)-1)])
+	})
+}
+
+func benchmarkHostedCheckoutExpiry(b *testing.B, f *fixture) {
+	b.StopTimer()
+	purchases := f.prepareHostedPurchases(b, b.N)
+	pool := f.databasePool(b)
+	defer pool.Close()
+	for _, purchase := range purchases {
+		expiresAt := time.Now().UTC().Add(-time.Hour)
+		createdAt := expiresAt.Add(-time.Hour)
+		processingDeadline := expiresAt.Add(24 * time.Hour)
+		ctx := context.Background()
+		err := func() error {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback(ctx) // No-op after Commit.
+			if _, err = tx.Exec(ctx, `UPDATE credit_pack_purchases
+				SET created_at=$2,checkout_expires_at=$3 WHERE id=$1`, purchase.ID, createdAt, expiresAt); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE payments SET checkout_expires_at=$2
+				WHERE id=(SELECT payment_id FROM checkout_sessions WHERE credit_pack_purchase_id=$1)`, purchase.ID, expiresAt); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, `UPDATE checkout_sessions
+				SET created_at=$2,expires_at=$3,processing_deadline_at=$4
+				WHERE credit_pack_purchase_id=$1`, purchase.ID, createdAt, expiresAt, processingDeadline); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}()
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	var next atomic.Uint64
+	benchmarkRequests(b, true, func() error {
+		return f.waitForHostedPurchaseStatus(purchases[int(next.Add(1)-1)].ID, "expired", 5*time.Second)
+	})
+}
+
+func benchmarkHostedCheckoutReconciliation(b *testing.B, f *fixture) {
+	b.StopTimer()
+	purchases := f.prepareHostedPurchases(b, b.N)
+	pool := f.databasePool(b)
+	defer pool.Close()
+	for _, purchase := range purchases {
+		orderID, amount, currency := f.hostedProviderObject(b, pool, purchase.ID)
+		paymentID := f.unique("reconciled-provider-payment")
+		f.requireMock(b, http.StatusNoContent, "/test/razorpay/payments", map[string]any{
+			"id": paymentID, "order_id": orderID, "status": "captured", "amount": amount, "currency": currency,
+		})
+		if _, err := pool.Exec(context.Background(), `UPDATE payments SET reconciliation_next_attempt_at=now()-interval '1 second'
+			WHERE provider_object_id=$1`, orderID); err != nil {
+			b.Fatal(err)
+		}
+	}
+	var next atomic.Uint64
+	benchmarkRequests(b, true, func() error {
+		return f.waitForHostedPurchaseStatus(purchases[int(next.Add(1)-1)].ID, "completed", 5*time.Second)
+	})
+}
+
 func benchmarkRequests(b *testing.B, parallel bool, operation func() error) {
 	b.Helper()
 	var failures atomic.Int64
@@ -553,6 +688,122 @@ func (f *fixture) postRazorpayWebhook(fixture testkit.RazorpayWebhookFixture) er
 		return fmt.Errorf("Razorpay webhook: want 204, got %d: %s", resp.StatusCode, raw)
 	}
 	return nil
+}
+
+func (f *fixture) createHostedPurchase() (hostedBenchmarkPurchase, error) {
+	status, raw, err := f.requestWithTokenAndHeaders(f.token, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+		"credit_pack_id": f.creditPack,
+		"success_url":    hostedBenchmarkSuccessURL,
+		"cancel_url":     hostedBenchmarkCancelURL,
+	}, http.Header{"Idempotency-Key": []string{f.unique("hosted-checkout")}})
+	if err != nil {
+		return hostedBenchmarkPurchase{}, err
+	}
+	if status != http.StatusCreated {
+		return hostedBenchmarkPurchase{}, fmt.Errorf("create hosted purchase status %d: %s", status, raw)
+	}
+	var purchase hostedBenchmarkPurchase
+	if err := json.Unmarshal(raw, &purchase); err != nil {
+		return hostedBenchmarkPurchase{}, err
+	}
+	if purchase.ID == "" || purchase.Status != "requires_payment" || purchase.Checkout == nil || purchase.Checkout.URL == "" {
+		return hostedBenchmarkPurchase{}, fmt.Errorf("hosted purchase response is incomplete: %s", raw)
+	}
+	return purchase, nil
+}
+
+func (f *fixture) prepareHostedPurchases(b *testing.B, count int) []hostedBenchmarkPurchase {
+	b.Helper()
+	purchases := make([]hostedBenchmarkPurchase, count)
+	for index := range purchases {
+		purchase, err := f.createHostedPurchase()
+		if err != nil {
+			b.Fatal(err)
+		}
+		purchases[index] = purchase
+	}
+	return purchases
+}
+
+func hostedToken(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	const prefix = "/session/"
+	if !strings.HasPrefix(parsed.Path, prefix) || len(parsed.Path) == len(prefix) {
+		return "", fmt.Errorf("hosted checkout URL has no token")
+	}
+	return strings.TrimPrefix(parsed.Path, prefix), nil
+}
+
+func (f *fixture) requestHosted(token, method, path string, body any) (int, []byte, error) {
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, f.base+path, reader)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", "Checkout "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, raw, err
+}
+
+func (f *fixture) databasePool(b *testing.B) *pgxpool.Pool {
+	b.Helper()
+	pool, err := pgxpool.New(context.Background(), f.database)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return pool
+}
+
+func (f *fixture) hostedProviderObject(b *testing.B, pool *pgxpool.Pool, purchaseID string) (string, int64, string) {
+	b.Helper()
+	var orderID, currency string
+	var amount int64
+	if err := pool.QueryRow(context.Background(), `SELECT p.provider_object_id,p.amount_minor,p.currency
+		FROM payments p JOIN checkout_sessions cs ON cs.payment_id=p.id WHERE cs.credit_pack_purchase_id=$1`, purchaseID).
+		Scan(&orderID, &amount, &currency); err != nil {
+		b.Fatal(err)
+	}
+	return orderID, amount, currency
+}
+
+func (f *fixture) waitForHostedPurchaseStatus(id, wanted string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		status, raw, err := f.request(http.MethodGet, "/v1/credit-pack-purchases/"+id, nil)
+		if err != nil {
+			return err
+		}
+		if status != http.StatusOK {
+			return fmt.Errorf("poll hosted purchase status %d: %s", status, raw)
+		}
+		var purchase hostedBenchmarkPurchase
+		if err := json.Unmarshal(raw, &purchase); err != nil {
+			return err
+		}
+		if purchase.Status == wanted {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return fmt.Errorf("hosted purchase %s did not reach %s", id, wanted)
 }
 
 func (f *fixture) unique(prefix string) string {

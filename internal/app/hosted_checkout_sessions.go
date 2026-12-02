@@ -164,18 +164,19 @@ func (a *API) insertHostedCheckoutSession(ctx context.Context, tx pgx.Tx, claims
 	if err := spec.validate(); err != nil {
 		return err
 	}
+	processingDeadline := session.checkout.ExpiresAt.Add(24 * time.Hour)
 	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
 		id,purpose,subscription_transition_id,credit_pack_purchase_id,account_id,product_id,application,environment,payment_id,
 		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
 		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
 		idempotency_key,request_hash,expires_at,processing_deadline_at)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'open',$12,$13,$14,$15,$16,
-		$17,$18,$19,$20,'create',$21,$22,$23,$23+interval '24 hours')`,
+		$17,$18,$19,$20,'create',$21,$22,$23,$24)`,
 		session.id, spec.purpose, spec.transitionID, spec.purchaseID, spec.accountID, spec.productID,
 		claims.App, claims.Environment, spec.paymentID, spec.amountMinor, spec.currency,
 		session.tokenHash[:], checkout.CheckoutTokenVersion, session.checkout.SuccessURL, session.checkout.CancelURL,
 		spec.branding, identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
-		spec.idempotencyKey, spec.requestHash, session.checkout.ExpiresAt)
+		spec.idempotencyKey, spec.requestHash, session.checkout.ExpiresAt, processingDeadline)
 	return err
 }
 

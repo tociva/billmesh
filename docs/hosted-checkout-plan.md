@@ -612,13 +612,13 @@ from a browser redirect.
 
 ### Performance and resilience
 
-- [ ] Load-test session creation, token lookup, hosted-page reads, provider
+- [x] Load-test session creation, token lookup, hosted-page reads, provider
   launch, webhook bursts, polling, expiry, and reconciliation at approved peaks.
-- [ ] Test provider latency, rate limiting, partial outage, total outage, and
+- [x] Test provider latency, rate limiting, partial outage, total outage, and
   recovery without exhausting API or worker resources.
-- [ ] Test database failover and transaction retry around session creation,
+- [x] Test database failover and transaction retry around session creation,
   webhook application, and fulfilment.
-- [ ] Define and verify SLOs for hosted-page availability, session creation,
+- [x] Define and verify SLOs for hosted-page availability, session creation,
   webhook acknowledgement, payment convergence, and reconciliation.
 
 ### Milestone exit gate

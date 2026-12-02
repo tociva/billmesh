@@ -3539,6 +3539,11 @@ These cases are exercised by the current test suites and were omitted from the c
 | PERF-013 | P | Benchmark reservation creation and settlement as one financial operation. |
 | PERF-014 | P | Benchmark concurrent Razorpay checkout-order creation against the fake provider. |
 | PERF-015 | P | Benchmark concurrent captured-payment webhook validation and fulfilment. |
+| PERF-016 | P | Benchmark concurrent provider-neutral hosted checkout session creation. |
+| PERF-017 | P | Benchmark hosted token lookup, page reads, provider launch, and payable-resource polling. |
+| PERF-018 | P | Benchmark hosted-checkout captured-payment webhook bursts and fulfilment. |
+| PERF-019 | P | Benchmark hosted-checkout expiry convergence through the worker. |
+| PERF-020 | P | Benchmark lost-webhook recovery through hosted-checkout reconciliation. |
 | RES-022 | I | Return the original reservation for an identical idempotent retry without reserving credits twice. |
 | RES-023 | I | Prevent concurrent settlement and release from producing contradictory ledger movements. |
 | RES-024 | E | Reject settlement above the reserved amount unless an authorized extension succeeds. |
