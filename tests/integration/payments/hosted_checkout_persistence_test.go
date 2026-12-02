@@ -234,6 +234,120 @@ func TestConcurrentHostedCheckoutCreationProducesOneUsableSession(t *testing.T) 
 	require.Equal(t, 1, payments)
 }
 
+func TestConcurrentHostedSubscriptionCheckoutCreationProducesOneUsableSession(t *testing.T) {
+	pool := testkit.Database(t)
+	testkit.Truncate(t, pool)
+	ctx := context.Background()
+	fixture := insertHostedTransitionSubject(t, ctx, pool, "concurrent-transition")
+
+	start := make(chan struct{})
+	errors := make(chan error, 2)
+	var wg sync.WaitGroup
+	for index := 0; index < 2; index++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			<-start
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				errors <- err
+				return
+			}
+			defer tx.Rollback(ctx)
+			paymentID := uuid.New()
+			operationRef := fmt.Sprintf("concurrent-transition-%d-%s", index, uuid.NewString())
+			if err := insertTransitionPayment(ctx, tx, paymentID, fixture.accountID, fixture.transitionID, operationRef); err != nil {
+				errors <- err
+				return
+			}
+			if err := insertHostedTransitionSession(ctx, tx, fixture, paymentID, uuid.New(), bytes32(byte(40+index)), "open", "", "create", fmt.Sprintf("concurrent-%d", index)); err != nil {
+				errors <- err
+				return
+			}
+			errors <- tx.Commit(ctx)
+		}(index)
+	}
+	close(start)
+	wg.Wait()
+	close(errors)
+
+	var successes, failures int
+	for err := range errors {
+		if err == nil {
+			successes++
+		} else {
+			failures++
+		}
+	}
+	require.Equal(t, 1, successes)
+	require.Equal(t, 1, failures)
+
+	var sessions, payments int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM checkout_sessions WHERE subscription_transition_id=$1`, fixture.transitionID).Scan(&sessions))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE transition_id=$1`, fixture.transitionID).Scan(&payments))
+	require.Equal(t, 1, sessions)
+	require.Equal(t, 1, payments)
+}
+
+type hostedTransitionFixture struct {
+	accountID, productID, planID, transitionID uuid.UUID
+	expiresAt                                  time.Time
+}
+
+func insertHostedTransitionSubject(t *testing.T, ctx context.Context, pool *pgxpool.Pool, key string) hostedTransitionFixture {
+	t.Helper()
+	accountID := insertHostedAccount(t, ctx, pool)
+	var productID uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO products(slug,name) VALUES($1,'Hosted subscription product') RETURNING id`, "hosted-subscription-"+uuid.NewString()).Scan(&productID))
+	planFamily := "hosted-paid"
+	var planID uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO plans(
+		product_id,slug,plan_family_id,name,price_minor,currency,included_credits,billing_interval,billing_model
+	) VALUES($1,$2,$3,'Hosted paid plan',500,'INR',100,'monthly','paid') RETURNING id`,
+		productID, "hosted-plan-"+uuid.NewString(), planFamily).Scan(&planID))
+	expiresAt := time.Now().UTC().Add(30 * time.Minute)
+	transitionID := uuid.New()
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO subscription_transitions(
+		id,account_id,product_id,target_plan_id,target_plan_family_id,target_plan_version,target_plan_name,
+		target_plan_description,billing_model,price_minor,currency,billing_interval,included_credits,
+		entitlements,operation,effective,status,idempotency_key,request_hash,checkout_expires_at
+	) VALUES($1,$2,$3,$4,$5,1,'Hosted paid plan','', 'paid',500,'INR','monthly',100,
+		'{}'::jsonb,'activate','immediate','requires_payment',$6,$7,$8) RETURNING id`,
+		transitionID, accountID, productID, planID, planFamily, key, repeatHex('a'), expiresAt).Scan(&transitionID))
+	return hostedTransitionFixture{
+		accountID: accountID, productID: productID, planID: planID,
+		transitionID: transitionID, expiresAt: expiresAt,
+	}
+}
+
+func insertTransitionPayment(ctx context.Context, executor sqlExecutor, paymentID, accountID, transitionID uuid.UUID, operationRef string) error {
+	_, err := executor.Exec(ctx, `INSERT INTO payments(
+		id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,transition_id,
+		provider_environment,provider_merchant_account,checkout_contract
+	) VALUES($1,$2,'razorpay','created',500,'INR',$3,'subscription_transition',$4,'test','merchant-test','hosted_v1')`,
+		paymentID, accountID, operationRef, transitionID)
+	return err
+}
+
+func insertHostedTransitionSession(ctx context.Context, executor sqlExecutor, fixture hostedTransitionFixture, paymentID, sessionID uuid.UUID,
+	token []byte, state, failure, operation, key string) error {
+	var failureValue any
+	if failure != "" {
+		failureValue = failure
+	}
+	_, err := executor.Exec(ctx, `INSERT INTO checkout_sessions(
+		id,purpose,subscription_transition_id,account_id,product_id,application,environment,
+		payment_id,amount_minor,currency,state,failure_code,token_hash,success_url,cancel_url,
+		branding_snapshot,provider,provider_environment,provider_merchant_account,
+		operation,idempotency_key,request_hash,expires_at,processing_deadline_at
+	) VALUES($1,'subscription_transition',$2,$3,$4,'daybook','test',$5,500,'INR',$6,$7,$8,
+		'https://daybook.example/success','https://daybook.example/cancel','{}'::jsonb,
+		'razorpay','test','merchant-test',$9,$10,$11,$12::timestamptz,$12::timestamptz+interval '24 hours')`,
+		sessionID, fixture.transitionID, fixture.accountID, fixture.productID, paymentID,
+		state, failureValue, token, operation, key, repeatHex('b'), fixture.expiresAt)
+	return err
+}
+
 func insertHostedFixture(t *testing.T, ctx context.Context, pool *pgxpool.Pool) hostedPersistenceFixture {
 	t.Helper()
 	accountID, productID, packID := insertHostedCatalogue(t, ctx, pool)

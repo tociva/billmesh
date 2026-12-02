@@ -217,7 +217,7 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 	if err != nil {
 		return checkout.ProviderObject{}, err
 	}
-	if !hostedProviderRecoveryEligible(sessionState, sessionExpiresAt, time.Now().UTC()) {
+	if !hostedProviderRecoveryEligible(request.Purpose, sessionState, sessionExpiresAt, time.Now().UTC()) {
 		// An idempotent replay of an expired or terminal session returns the
 		// original payable resource without creating another provider object.
 		return checkout.ProviderObject{}, nil
@@ -255,8 +255,8 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 	return created, nil
 }
 
-func hostedProviderRecoveryEligible(state string, expiresAt, now time.Time) bool {
-	return (state == "open" || state == "launched" || state == "abandoned") && now.Before(expiresAt)
+func hostedProviderRecoveryEligible(purpose checkout.Purpose, state string, expiresAt, now time.Time) bool {
+	return purpose.Valid() && (state == "open" || state == "launched" || state == "abandoned") && now.Before(expiresAt)
 }
 
 func hostedProviderFailure(err error) string {

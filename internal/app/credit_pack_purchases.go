@@ -100,7 +100,7 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		WHERE application=$1 AND environment=$2 AND account_id=$3 AND product_id=$4 AND idempotency_key=$5`,
 		claims.App, claims.Environment, accountID, pack.ProductID, key).Scan(&existingID, &existingHash)
 	if err == nil {
-		if existingHash != requestHash {
+		if _, err := resolvePayableReplay(checkout.PurposeCreditPackPurchase, existingID, existingHash, requestHash); err != nil {
 			writeCodedError(w, http.StatusConflict, "idempotency_conflict", "idempotency key was reused with a different request")
 			return
 		}
@@ -143,10 +143,11 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 			WHERE application=$1 AND environment=$2 AND account_id=$3 AND product_id=$4 AND idempotency_key=$5`,
 			claims.App, claims.Environment, accountID, pack.ProductID, key).Scan(&replayID, &replayHash)
 		if err == nil {
-			if replayHash != requestHash {
-				return errIdempotencyConflict
+			resolvedID, replayErr := resolvePayableReplay(checkout.PurposeCreditPackPurchase, replayID, replayHash, requestHash)
+			if replayErr != nil {
+				return replayErr
 			}
-			purchaseID = replayID
+			purchaseID = resolvedID
 			return errTransitionReplay
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {

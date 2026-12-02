@@ -170,7 +170,7 @@ from a browser redirect.
   same checkout shape.
 - [x] Add negative contract tests rejecting provider fields in consumer-facing
   checkout responses.
-- [ ] Add idempotency replay, conflict, concurrency, expired-replay, and retry
+- [x] Add idempotency replay, conflict, concurrency, expired-replay, and retry
   contract tests for both initial paid purposes.
 - [x] Add polling tests for every non-final and final common state, ETags, and
   conditional requests.

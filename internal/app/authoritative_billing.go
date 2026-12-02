@@ -31,6 +31,16 @@ var (
 	errOnboardingEligibility     = errors.New("customer is not eligible for the product default Free plan")
 )
 
+func resolvePayableReplay(purpose checkout.Purpose, resourceID uuid.UUID, storedHash, requestHash string) (uuid.UUID, error) {
+	if !purpose.Valid() || resourceID == uuid.Nil || storedHash == "" || requestHash == "" {
+		return uuid.Nil, errors.New("payable idempotency replay is incomplete")
+	}
+	if storedHash != requestHash {
+		return uuid.Nil, errIdempotencyConflict
+	}
+	return resourceID, nil
+}
+
 type transitionPlan struct {
 	ID                       uuid.UUID
 	ProductID                uuid.UUID
@@ -271,7 +281,7 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		writeDBError(w, err)
 		return
 	} else if found {
-		if existing.requestHash != requestHash {
+		if _, err := resolvePayableReplay(checkout.PurposeSubscriptionTransition, existing.id, existing.requestHash, requestHash); err != nil {
 			writeCodedError(w, http.StatusConflict, "idempotency_conflict", errIdempotencyConflict.Error())
 			return
 		}
@@ -385,10 +395,11 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		err := tx.QueryRow(r.Context(), `SELECT id,request_hash FROM subscription_transitions
 			WHERE account_id=$1 AND product_id=$2 AND idempotency_key=$3`, accountID, plan.ProductID, idempotencyKey).Scan(&replayID, &replayHash)
 		if err == nil {
-			if replayHash != requestHash {
-				return errIdempotencyConflict
+			resolvedID, replayErr := resolvePayableReplay(checkout.PurposeSubscriptionTransition, replayID, replayHash, requestHash)
+			if replayErr != nil {
+				return replayErr
 			}
-			transitionID = replayID
+			transitionID = resolvedID
 			return errTransitionReplay
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,25 +134,49 @@ func TestSharedHostedSessionPersistenceAcceptsBothPaidPurposes(t *testing.T) {
 
 func TestHostedProviderObjectRecoveryIsBoundedBySessionLifetime(t *testing.T) {
 	now := time.Date(2026, time.December, 2, 12, 0, 0, 0, time.UTC)
-	for _, state := range []string{"open", "launched", "abandoned"} {
-		if !hostedProviderRecoveryEligible(state, now.Add(time.Minute), now) {
-			t.Fatalf("active unexpired state %q was not recoverable", state)
+	for _, purpose := range []checkout.Purpose{checkout.PurposeSubscriptionTransition, checkout.PurposeCreditPackPurchase} {
+		for _, state := range []string{"open", "launched", "abandoned"} {
+			if !hostedProviderRecoveryEligible(purpose, state, now.Add(time.Minute), now) {
+				t.Fatalf("%s active unexpired state %q was not recoverable", purpose, state)
+			}
+		}
+		for _, test := range []struct {
+			state     string
+			expiresAt time.Time
+		}{
+			{state: "completed", expiresAt: now.Add(time.Minute)},
+			{state: "failed", expiresAt: now.Add(time.Minute)},
+			{state: "cancelled", expiresAt: now.Add(time.Minute)},
+			{state: "expired", expiresAt: now.Add(time.Minute)},
+			{state: "open", expiresAt: now},
+			{state: "launched", expiresAt: now.Add(-time.Second)},
+		} {
+			if hostedProviderRecoveryEligible(purpose, test.state, test.expiresAt, now) {
+				t.Fatalf("%s terminal or expired session was recoverable: %+v", purpose, test)
+			}
 		}
 	}
-	for _, test := range []struct {
-		state     string
-		expiresAt time.Time
-	}{
-		{state: "completed", expiresAt: now.Add(time.Minute)},
-		{state: "failed", expiresAt: now.Add(time.Minute)},
-		{state: "cancelled", expiresAt: now.Add(time.Minute)},
-		{state: "expired", expiresAt: now.Add(time.Minute)},
-		{state: "open", expiresAt: now},
-		{state: "launched", expiresAt: now.Add(-time.Second)},
-	} {
-		if hostedProviderRecoveryEligible(test.state, test.expiresAt, now) {
-			t.Fatalf("terminal or expired session was recoverable: %+v", test)
-		}
+}
+
+func TestPaidPurposeIdempotencyReplayContract(t *testing.T) {
+	for _, purpose := range []checkout.Purpose{checkout.PurposeSubscriptionTransition, checkout.PurposeCreditPackPurchase} {
+		t.Run(string(purpose), func(t *testing.T) {
+			resourceID := uuid.New()
+			requestHash := strings.Repeat("a", 64)
+
+			for _, attempt := range []string{"replay", "retry_after_interrupted_response"} {
+				t.Run(attempt, func(t *testing.T) {
+					resolved, err := resolvePayableReplay(purpose, resourceID, requestHash, requestHash)
+					if err != nil || resolved != resourceID {
+						t.Fatalf("identical %s did not return original %s resource: id=%s err=%v", attempt, purpose, resolved, err)
+					}
+				})
+			}
+
+			if _, err := resolvePayableReplay(purpose, resourceID, requestHash, strings.Repeat("b", 64)); !errors.Is(err, errIdempotencyConflict) {
+				t.Fatalf("changed %s request did not return idempotency conflict: %v", purpose, err)
+			}
+		})
 	}
 }
 
