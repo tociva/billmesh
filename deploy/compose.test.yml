@@ -136,6 +136,34 @@ services:
       runtime-grants:
         condition: service_completed_successfully
 
+  checkout:
+    build:
+      context: ../../billmesh-web
+      dockerfile: apps/checkout/Dockerfile
+    environment:
+      CHECKOUT_API_BASE_URL: http://api:8080
+      CHECKOUT_ASSET_ORIGIN: https://assets.billme.sh
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health.json"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  consumer-return:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./test-consumer-return/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./test-consumer-return/success.html:/usr/share/nginx/html/success.html:ro
+      - ./test-consumer-return/cancel.html:/usr/share/nginx/html/cancel.html:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
   e2e:
     build: *test-build
     environment:
@@ -147,6 +175,8 @@ services:
       BILLMESH_RUNTIME_DATABASE_URL: postgres://billmesh_runtime:runtimepassword@postgres:5432/billmesh_e2e?sslmode=disable&search_path=billmesh
       BILLMESH_RESTORE_DATABASE_URL: postgres://billmesh:testpassword@postgres:5432/billmesh_restore?sslmode=disable&search_path=billmesh
       BILLMESH_ROUTE_TRACE_FILE: /tmp/billmesh-route-trace.ndjson
+      HOSTED_CHECKOUT_WEB_URL: http://checkout:8080
+      CONSUMER_RETURN_WEB_URL: http://consumer-return:8080
     volumes:
       - ./test-certs/ca.crt:/certs/ca.crt:ro
     command:
@@ -165,6 +195,10 @@ services:
         condition: service_healthy
       worker:
         condition: service_started
+      checkout:
+        condition: service_healthy
+      consumer-return:
+        condition: service_healthy
 
   performance:
     build: *test-build

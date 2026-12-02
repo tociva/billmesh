@@ -581,7 +581,7 @@ from a browser redirect.
   prove the consumer contract is not accidentally Razorpay-shaped.
 - [ ] Add hosted-checkout browser automation with realistic provider launch,
   success, failure, dismissal, processing, and expiry behavior.
-- [ ] Run integration tests against real PostgreSQL with API, worker, hosted app,
+- [x] Run integration tests against real PostgreSQL with API, worker, hosted app,
   fake providers, and consumer return pages.
 
 ### Required journeys
