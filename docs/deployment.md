@@ -326,6 +326,22 @@ KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
   ./tools/api/ci/bootstrap-development-config.sh
 ```
 
+Install the fail-closed hosted-checkout profile without replacing any existing
+credentials or unrelated settings:
+
+```sh
+./tools/api/ci/install-hosted-checkout-rollout-profile.sh \
+  00-dormant tmp/development.env
+./tools/api/ci/install-hosted-checkout-rollout-profile.sh \
+  --check 00-dormant tmp/development.env
+```
+
+Missing provider and hosted-checkout prerequisites are appended as explicit
+placeholders. Replace those placeholders with development Razorpay test-mode
+credentials, a generated hosted-checkout token key, and the registered return
+URL JSON before validation. The installer never prints or replaces existing
+credential values.
+
 The script fills AWS outputs, fixed Billmesh development values, and
 `KUBECONFIG_BASE64` without printing secret values. Manually replace the
 remaining placeholders for database credentials, Cloudflare Access service

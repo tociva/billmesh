@@ -62,6 +62,7 @@ case "$gate" in
     ./tools/api/ci/test-razorpay-quality-gate-contracts.sh
     ./tools/api/ci/test-kubernetes-deployment-contracts.sh
     ./tools/api/ci/test-hosted-checkout-dormant-deployment-contracts.sh
+    ./tools/api/ci/test-hosted-checkout-rollout-profile-contracts.sh
     ;;
   policy)
     ./tools/api/ci/verify-razorpay-test-policy.sh
