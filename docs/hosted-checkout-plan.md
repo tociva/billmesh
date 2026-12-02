@@ -630,7 +630,7 @@ from a browser redirect.
 
 ### Staged rollout
 
-- [ ] Add feature flags for hosted response emission, hosted UI availability,
+- [x] Add feature flags for hosted response emission, hosted UI availability,
   generic orchestration, and per-provider selection.
 - [ ] Deploy schema and dormant code before enabling hosted checkout traffic.
 - [ ] Enable internal test applications and synthetic traffic first.

@@ -30,7 +30,7 @@ type creditPackCheckoutSpec struct {
 }
 
 func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
-	if !a.hostedCheckoutEnabled() {
+	if !a.hostedCheckoutUIEnabled() {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "hosted checkout is not configured")
 		return
 	}
@@ -123,6 +123,10 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		writeDBError(w, err)
+		return
+	}
+	if !a.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeCreditPackPurchase, pack.Currency) {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "hosted checkout is not enabled for this application cohort")
 		return
 	}
 

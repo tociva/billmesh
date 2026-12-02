@@ -46,6 +46,14 @@ emission pauses new hosted sessions while the UI and generic orchestration stay
 available for sessions already issued. Never disable the UI or orchestration
 flags while non-final hosted sessions exist.
 
+Use the ordered, non-secret profiles in
+`deploy/hosted-checkout/rollout/` for dormant deployment, internal synthetic
+traffic, Daybook development subscriptions, and Daybook development credit
+packs. `HOSTED_CHECKOUT_ROLLOUT_COHORTS` is an application/environment/purpose/
+currency/provider allowlist with deterministic basis-point cohorts. An omitted
+cohort value preserves compatibility for an already-enabled deployment; an
+explicit empty array permits no new hosted sessions.
+
 ## Required infrastructure
 
 - An ARM64 Kubernetes node pool.

@@ -101,6 +101,7 @@ services:
       HOSTED_CHECKOUT_UI_ENABLED: "true"
       HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED: "true"
       HOSTED_CHECKOUT_PROVIDER: razorpay
+      HOSTED_CHECKOUT_ROLLOUT_COHORTS: '[{"name":"daybook-test-all-paid","application":"daybook","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]'
       HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
       HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'

@@ -134,6 +134,7 @@ func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error 
 		returnURLs: returnURLs, fallbackURL: fallbackURL,
 		emitResponses: rollout.EmitResponses, serveUI: rollout.ServeUI,
 		genericOrchestration: rollout.GenericOrchestration, selectedProvider: rollout.Provider,
+		cohorts: rollout.Cohorts,
 	}
 	return nil
 }

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"time"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/tociva/billmesh/internal/auth"
 	"github.com/tociva/billmesh/internal/checkout"
+	"github.com/tociva/billmesh/internal/config"
 )
 
 type hostedCheckoutRuntime struct {
@@ -23,6 +26,7 @@ type hostedCheckoutRuntime struct {
 	serveUI              bool
 	genericOrchestration bool
 	selectedProvider     string
+	cohorts              []config.HostedCheckoutCohortConfig
 }
 
 type issuedHostedSession struct {
@@ -72,6 +76,38 @@ func (a *API) hostedCheckoutConfigured() bool {
 
 func (a *API) hostedCheckoutUIEnabled() bool {
 	return a.hostedCheckoutConfigured() && a.hostedCheckout.serveUI
+}
+
+func (a *API) hostedCheckoutEnabledFor(claims *auth.Claims, accountID uuid.UUID, purpose checkout.Purpose, currency string) bool {
+	if !a.hostedCheckoutEnabled() || claims == nil || accountID == uuid.Nil || !purpose.Valid() {
+		return false
+	}
+	if a.hostedCheckout.cohorts == nil {
+		return true
+	}
+	bucketKey := claims.App + "\x00" + claims.Environment + "\x00" + accountID.String()
+	digest := sha256.Sum256([]byte(bucketKey))
+	bucket := int(binary.BigEndian.Uint64(digest[:8]) % 10_000)
+	for _, cohort := range a.hostedCheckout.cohorts {
+		if cohort.Application != claims.App || cohort.Environment != claims.Environment ||
+			cohort.Provider != a.hostedCheckout.selectedProvider || bucket >= cohort.CohortBasisPoints ||
+			!containsHostedRolloutValue(cohort.Purposes, string(purpose)) {
+			continue
+		}
+		if len(cohort.Currencies) == 0 || containsHostedRolloutValue(cohort.Currencies, currency) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsHostedRolloutValue(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expiresAt time.Time, successURL, cancelURL string) (issuedHostedSession, error) {

@@ -69,6 +69,49 @@ func TestHostedCheckoutRolloutRejectsUnregisteredProvider(t *testing.T) {
 	}
 }
 
+func TestHostedCheckoutRolloutMatchesApplicationEnvironmentPurposeAndCurrency(t *testing.T) {
+	api := NewAPI(nil, nil, nil)
+	api.ConfigureRazorpay(config.RazorpayConfig{
+		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
+		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
+	})
+	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
+		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
+		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
+			Application: "daybook", Environment: "development", URLs: []string{"https://app.example/return"},
+		}},
+		Rollout: &config.HostedCheckoutRolloutConfig{
+			EmitResponses: true, ServeUI: true, GenericOrchestration: true, Provider: "razorpay",
+			Cohorts: []config.HostedCheckoutCohortConfig{{
+				Name: "daybook-subscriptions", Application: "daybook", Environment: "development",
+				Purposes: []string{"subscription_transition"}, Currencies: []string{"INR"},
+				Provider: "razorpay", CohortBasisPoints: 10_000,
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountID := uuid.New()
+	claims := &auth.Claims{App: "daybook", Environment: "development"}
+	if !api.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeSubscriptionTransition, "INR") {
+		t.Fatal("matching hosted checkout subscription cohort was rejected")
+	}
+	for _, mismatch := range []struct {
+		claims   *auth.Claims
+		purpose  checkout.Purpose
+		currency string
+	}{
+		{claims: &auth.Claims{App: "daybook", Environment: "production"}, purpose: checkout.PurposeSubscriptionTransition, currency: "INR"},
+		{claims: &auth.Claims{App: "daybook", Environment: "development"}, purpose: checkout.PurposeCreditPackPurchase, currency: "INR"},
+		{claims: &auth.Claims{App: "daybook", Environment: "development"}, purpose: checkout.PurposeSubscriptionTransition, currency: "USD"},
+	} {
+		if api.hostedCheckoutEnabledFor(mismatch.claims, accountID, mismatch.purpose, mismatch.currency) {
+			t.Fatalf("mismatched hosted checkout cohort was accepted: %+v", mismatch)
+		}
+	}
+}
+
 func TestIssuedHostedCheckoutIsOpaqueAndProviderNeutral(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
 	api.ConfigureRazorpay(config.RazorpayConfig{
