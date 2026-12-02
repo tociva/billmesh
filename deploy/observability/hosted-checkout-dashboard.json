@@ -1,0 +1,103 @@
+{
+  "title": "Billmesh Hosted Checkout",
+  "uid": "billmesh-hosted-checkout",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "tags": ["billmesh", "hosted-checkout", "payments"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Checkout conversion",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [{"expr": "sum(rate(billmesh_checkout_sessions_total{event=\"completed\"}[15m])) by (purpose) / clamp_min(sum(rate(billmesh_checkout_sessions_total{event=\"created\"}[15m])) by (purpose), 0.001)", "legendFormat": "{{purpose}}"}]
+    },
+    {
+      "id": 2,
+      "title": "Checkout lifecycle outcomes",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [{"expr": "sum(rate(billmesh_checkout_sessions_total[5m])) by (purpose, event)", "legendFormat": "{{purpose}} {{event}}"}]
+    },
+    {
+      "id": 3,
+      "title": "Provider health",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [{"expr": "sum(rate(billmesh_payment_provider_requests_total[5m])) by (provider, outcome)", "legendFormat": "{{provider}} {{outcome}}"}]
+    },
+    {
+      "id": 4,
+      "title": "Provider request p95 latency",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [{"expr": "histogram_quantile(0.95, sum(rate(billmesh_payment_provider_request_duration_seconds_bucket[10m])) by (le, provider, operation))", "legendFormat": "{{provider}} {{operation}}"}]
+    },
+    {
+      "id": 5,
+      "title": "Webhook delay p95",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 16},
+      "targets": [{"expr": "histogram_quantile(0.95, sum(rate(billmesh_payment_webhook_delay_seconds_bucket[10m])) by (le, provider))", "legendFormat": "{{provider}}"}]
+    },
+    {
+      "id": 6,
+      "title": "Webhook backlog",
+      "type": "stat",
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 16},
+      "targets": [{"expr": "sum(billmesh_payment_webhook_backlog) by (provider)", "legendFormat": "{{provider}}"}]
+    },
+    {
+      "id": 7,
+      "title": "Processing age",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 16},
+      "targets": [{"expr": "max(billmesh_checkout_processing_age_seconds) by (purpose)", "legendFormat": "{{purpose}}"}]
+    },
+    {
+      "id": 8,
+      "title": "Expiry, cancellation, and failure",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 23},
+      "targets": [{"expr": "sum(increase(billmesh_checkout_sessions_total{event=~\"expired|cancelled|failed\"}[1h])) by (purpose, event)", "legendFormat": "{{purpose}} {{event}}"}]
+    },
+    {
+      "id": 9,
+      "title": "Reconciliation backlog",
+      "type": "stat",
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 23},
+      "targets": [{"expr": "sum(billmesh_payment_reconciliation_backlog) by (provider)", "legendFormat": "{{provider}}"}]
+    },
+    {
+      "id": 10,
+      "title": "Late captures",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 23},
+      "targets": [
+        {"expr": "sum(increase(billmesh_payment_late_capture_total[1h])) by (provider, outcome)", "legendFormat": "events {{provider}} {{outcome}}"},
+        {"expr": "sum(billmesh_payment_reconciliation_issues{type=\"late_capture\"}) by (provider)", "legendFormat": "open {{provider}}"}
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Refund outcomes and backlog",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 30},
+      "targets": [
+        {"expr": "sum(increase(billmesh_payment_refund_total[1h])) by (provider, outcome)", "legendFormat": "{{provider}} {{outcome}}"},
+        {"expr": "sum(billmesh_payment_refund_backlog) by (provider)", "legendFormat": "backlog {{provider}}"}
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Fulfilment mismatches",
+      "type": "timeseries",
+      "gridPos": {"h": 7, "w": 12, "x": 12, "y": 30},
+      "targets": [
+        {"expr": "sum(billmesh_payment_captured_unfulfilled) by (provider)", "legendFormat": "captured unfulfilled {{provider}}"},
+        {"expr": "sum(billmesh_payment_reconciliation_issues{type=~\"invoice_mismatch|ledger_mismatch|capture_mismatch\"}) by (provider, type)", "legendFormat": "{{provider}} {{type}}"}
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 	metrics.orderCreate("success", 125*time.Millisecond)
 	metrics.webhook("received")
 	metrics.webhook("signature_failure")
+	metrics.providerWebhook("razorpay", "signature_failure")
 	metrics.webhookProcessing("success", 25*time.Millisecond)
 	metrics.webhookAcknowledgement("success", 30*time.Millisecond)
 	metrics.paymentLifecycle("captured")
@@ -42,6 +43,7 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 		`billmesh_razorpay_order_create_total{outcome="attempt"} 1`,
 		`billmesh_razorpay_order_create_duration_seconds_bucket{outcome="success",le="0.25"} 1`,
 		`billmesh_razorpay_webhook_requests_total{outcome="signature_failure"} 1`,
+		`billmesh_payment_webhook_requests_total{outcome="signature_failure",provider="razorpay"} 1`,
 		`billmesh_razorpay_provider_api_requests_total{operation="create_order",outcome="rate_limited",status_class="4xx"} 1`,
 		`billmesh_razorpay_provider_api_requests_total{operation="fetch_payment",outcome="timeout",status_class="none"} 1`,
 		`billmesh_razorpay_reconciliation_backlog 3`,

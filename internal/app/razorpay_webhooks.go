@@ -102,10 +102,16 @@ type normalizedRazorpayEvent struct {
 func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	outcome := "processing_failure"
+	providerName := "other"
+	if a.provider != nil {
+		providerName = a.provider.Identity().Provider
+	}
 	if a.metrics != nil {
 		a.metrics.webhook("received")
+		a.metrics.providerWebhook(providerName, "received")
 		defer func() {
 			a.metrics.webhook(outcome)
+			a.metrics.providerWebhook(providerName, outcome)
 			a.metrics.webhookAcknowledgement(outcome, time.Since(started))
 		}()
 	}

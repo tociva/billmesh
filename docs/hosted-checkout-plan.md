@@ -547,24 +547,24 @@ from a browser redirect.
 
 ## 11. Observability, support, and operations
 
-- [ ] Add provider-neutral metrics for session creation, launch, processing,
+- [x] Add provider-neutral metrics for session creation, launch, processing,
   completion, failure, cancellation, expiry, token rejection, webhook delay,
   reconciliation, late capture, and refund.
-- [ ] Keep provider identity only on internal operational metrics where it is
+- [x] Keep provider identity only on internal operational metrics where it is
   needed and control label cardinality.
-- [ ] Add traces linking safe Billmesh session, payment, payable-resource, event,
+- [x] Add traces linking safe Billmesh session, payment, payable-resource, event,
   and reconciliation identifiers without recording tokens or payment data.
-- [ ] Add dashboards for conversion, provider health, webhook latency, processing
+- [x] Add dashboards for conversion, provider health, webhook latency, processing
   age, expiry, late captures, refund backlog, and fulfilment mismatches.
-- [ ] Add alerts for provider outage, signature failures, webhook backlog,
+- [x] Add alerts for provider outage, signature failures, webhook backlog,
   processing SLO breach, reconciliation backlog, late captures, and refund
   failures.
-- [ ] Extend support lookup to find a checkout by safe Billmesh or provider
+- [x] Extend support lookup to find a checkout by safe Billmesh or provider
   reference while enforcing tenant and role authorization.
-- [ ] Write hosted-checkout incident, provider outage, webhook failure,
+- [x] Write hosted-checkout incident, provider outage, webhook failure,
   late-capture, refund, token leak, and rollback runbooks.
-- [ ] Define finance, engineering, incident-response, and customer-support owners.
-- [ ] Define retention and deletion policy for sessions, provider payloads,
+- [x] Define finance, engineering, incident-response, and customer-support owners.
+- [x] Define retention and deletion policy for sessions, provider payloads,
   branding snapshots, reconciliation evidence, and audit records.
 
 ### Milestone exit gate

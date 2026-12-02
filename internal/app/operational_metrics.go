@@ -27,6 +27,7 @@ func (w *Worker) refreshOperationalMetricsIfDue(ctx context.Context) error {
 
 func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	identity := w.providerIdentity()
+	providerLabel := boundedProvider(identity.Provider)
 	checkoutPurposes := []string{"subscription_transition", "credit_pack_purchase"}
 	checkoutStates := []string{"open", "launched", "abandoned", "processing", "completed", "failed", "cancelled", "expired"}
 	for _, purpose := range checkoutPurposes {
@@ -108,11 +109,20 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_reconciliation_backlog", nil, float64(count))
+	w.metrics.set("billmesh_payment_reconciliation_backlog", metricLabels{"provider": providerLabel}, float64(count))
+
+	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM provider_events WHERE provider=$1 AND provider_environment=$2
+		AND provider_merchant_account=$3 AND processed_at IS NULL`, identity.Provider, identity.Environment, identity.MerchantAccount).Scan(&count); err != nil {
+		return err
+	}
+	w.metrics.set("billmesh_payment_webhook_backlog", metricLabels{"provider": providerLabel}, float64(count))
 
 	issueTypes := []string{"provider_authentication", "provider_order_missing", "provider_response_invalid", "orphan_order", "captured_payment_missing", "capture_mismatch", "invoice_mismatch", "ledger_mismatch", "refund_mismatch", "late_capture", "payment_unresolved", "provider_terminal_state"}
 	for _, issueType := range issueTypes {
 		w.metrics.set("billmesh_razorpay_reconciliation_issues", metricLabels{"type": issueType}, 0)
+		w.metrics.set("billmesh_payment_reconciliation_issues", metricLabels{"provider": providerLabel, "type": issueType}, 0)
 	}
+	w.metrics.set("billmesh_payment_refund_backlog", metricLabels{"provider": providerLabel}, 0)
 	rows, err = w.pool.Query(ctx, `SELECT issue_type,count(*) FROM reconciliation_issues WHERE provider=$1 AND provider_environment=$2
 		AND provider_merchant_account=$3 AND status<>'resolved' GROUP BY issue_type`, identity.Provider, identity.Environment, identity.MerchantAccount)
 	if err != nil {
@@ -125,6 +135,12 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 			return err
 		}
 		w.metrics.set("billmesh_razorpay_reconciliation_issues", metricLabels{"type": issueType}, float64(count))
+		w.metrics.set("billmesh_payment_reconciliation_issues", metricLabels{
+			"provider": providerLabel, "type": boundedMetricValue(issueType, issueTypes...),
+		}, float64(count))
+		if issueType == "refund_mismatch" {
+			w.metrics.set("billmesh_payment_refund_backlog", metricLabels{"provider": providerLabel}, float64(count))
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -142,6 +158,7 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 		return err
 	}
 	w.metrics.set("billmesh_razorpay_captured_unfulfilled", nil, float64(count))
+	w.metrics.set("billmesh_payment_captured_unfulfilled", metricLabels{"provider": providerLabel}, float64(count))
 
 	transitionStates := []string{"requires_payment", "processing", "completed", "failed", "expired", "cancelled"}
 	for _, state := range transitionStates {

@@ -28,9 +28,11 @@ port configured by `metrics.port` (default `9090`). The API Service includes a
 named `metrics` port and the worker has a dedicated metrics Service. Do not route
 either metrics port through the public tunnel. When NetworkPolicy is enabled,
 only pods matching `metrics.scrapeNamespace` and `metrics.scrapePodLabels` may
-scrape it. Import `deploy/observability/razorpay-dashboard.json` and apply
-`deploy/observability/razorpay-alerts.yaml` after replacing runbook URLs with the
-deployment's documentation URL.
+scrape it. Import `deploy/observability/hosted-checkout-dashboard.json` and apply
+`deploy/observability/hosted-checkout-alerts.yaml` for the provider-neutral
+checkout view. Keep the deeper Razorpay assets alongside them while Razorpay is
+active. Replace runbook URLs with the deployment's documentation URL and bind
+every alert owner to a monitored rotation before enabling traffic.
 
 ## Required infrastructure
 

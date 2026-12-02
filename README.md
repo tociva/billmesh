@@ -26,6 +26,9 @@ Billmesh is a modular Go billing service for Daybook and Taskmesh. PostgreSQL is
 | [Hosted checkout architecture](docs/hosted-checkout-architecture.md) | Payment, application, security, finance, and operations teams | Resource model, state machines, provider normalization, race precedence, and recovery policy |
 | [Hosted checkout API contract](docs/hosted-checkout-api-contract.md) | Application and SDK teams | Redirect-only response, resource lifecycle, idempotency, polling, retries, and compatibility |
 | [Hosted checkout database migration](docs/hosted-checkout-migration.md) | Database, payment, and operations teams | Upgrade classification, transactional persistence, evidence-preserving rollback, and verification |
+| [Hosted checkout operations](docs/hosted-checkout-operations.md) | Engineering, finance, incident response, and support | Ownership, operational objectives, dashboards, alerts, and escalation boundaries |
+| [Hosted checkout runbook](docs/runbooks/hosted-checkout-operations.md) | Payment and incident operators | Incidents, provider outages, webhook backlog, late captures, refunds, token leaks, rollback, and exercise evidence |
+| [Hosted checkout data governance](docs/hosted-checkout-data-governance.md) | Security, finance, engineering, and support | Retention, deletion, redaction, access control, legal holds, and verification |
 | [Development deployment runbook](docs/deployment.md) | Release engineers and operators | AWS/ECR setup, Kubernetes access, GitHub environments, build, deployment, and rollback |
 | [Razorpay operations](docs/razorpay-operations.md) | Payment and operations engineers | Environment isolation, credential handling, rotation, readiness, and reconciliation |
 | [Razorpay Dashboard setup](docs/runbooks/razorpay-dashboard-setup.md) | Payment and release operators | Test Mode keys, capture policy, webhook registration, route verification, and secured inventory |

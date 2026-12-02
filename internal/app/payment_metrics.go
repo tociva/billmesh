@@ -39,9 +39,15 @@ var paymentMetricDefinitions = map[string]struct {
 	"billmesh_payment_provider_requests_total":                   {"Internal payment-provider calls by bounded provider, operation, status class, and outcome.", "counter"},
 	"billmesh_payment_provider_request_duration_seconds":         {"Internal payment-provider latency by bounded provider, operation, and outcome.", "histogram"},
 	"billmesh_payment_webhook_delay_seconds":                     {"Delay between provider event creation and Billmesh receipt by bounded provider and outcome.", "histogram"},
+	"billmesh_payment_webhook_requests_total":                    {"Internal provider-webhook receipts and outcomes by bounded provider.", "counter"},
 	"billmesh_payment_reconciliation_total":                      {"Payment reconciliation attempts by bounded provider and outcome.", "counter"},
 	"billmesh_payment_late_capture_total":                        {"Late-capture workflow outcomes by bounded provider and outcome.", "counter"},
 	"billmesh_payment_refund_total":                              {"Refund workflow outcomes by bounded provider and outcome.", "counter"},
+	"billmesh_payment_webhook_backlog":                           {"Provider events awaiting durable processing by bounded provider.", "gauge"},
+	"billmesh_payment_reconciliation_backlog":                    {"Payments awaiting provider reconciliation by bounded provider.", "gauge"},
+	"billmesh_payment_reconciliation_issues":                     {"Open reconciliation issues by bounded provider and issue type.", "gauge"},
+	"billmesh_payment_refund_backlog":                            {"Open refund reconciliation issues by bounded provider.", "gauge"},
+	"billmesh_payment_captured_unfulfilled":                      {"Captured payments missing required Billmesh fulfilment by bounded provider.", "gauge"},
 }
 
 var paymentHistogramBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
@@ -126,6 +132,16 @@ func (m *paymentMetrics) orderCreate(outcome string, duration time.Duration) {
 
 func (m *paymentMetrics) webhook(outcome string) {
 	m.increment("billmesh_razorpay_webhook_requests_total", metricLabels{"outcome": outcome})
+}
+
+func (m *paymentMetrics) providerWebhook(provider, outcome string) {
+	if m == nil {
+		return
+	}
+	m.increment("billmesh_payment_webhook_requests_total", metricLabels{
+		"provider": boundedProvider(provider),
+		"outcome":  boundedMetricValue(outcome, "received", "success", "duplicate", "signature_failure", "processing_failure", "rate_limited"),
+	})
 }
 
 func (m *paymentMetrics) webhookProcessing(outcome string, duration time.Duration) {

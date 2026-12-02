@@ -1,0 +1,66 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: billmesh-hosted-checkout
+  labels:
+    app.kubernetes.io/name: billmesh
+spec:
+  groups:
+    - name: billmesh.hosted-checkout
+      rules:
+        - alert: BillmeshHostedCheckoutProviderOutage
+          expr: sum by (provider) (rate(billmesh_payment_provider_requests_total{outcome=~"timeout|transport_error|provider_error|rate_limited"}[10m])) / clamp_min(sum by (provider) (rate(billmesh_payment_provider_requests_total[10m])), 0.001) > 0.10
+          for: 10m
+          labels: {severity: page, owner: payments-engineering}
+          annotations:
+            summary: Hosted checkout provider calls are failing
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#provider-outage
+        - alert: BillmeshHostedCheckoutSignatureFailures
+          expr: sum by (provider) (increase(billmesh_payment_webhook_requests_total{outcome="signature_failure"}[5m])) > 10
+          for: 5m
+          labels: {severity: page, owner: incident-response}
+          annotations:
+            summary: Payment webhook signature failures spiked
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#webhook-failure-or-backlog
+        - alert: BillmeshHostedCheckoutWebhookBacklog
+          expr: sum by (provider) (billmesh_payment_webhook_backlog) > 10
+          for: 10m
+          labels: {severity: page, owner: payments-engineering}
+          annotations:
+            summary: Durable payment webhook processing is backlogged
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#webhook-failure-or-backlog
+        - alert: BillmeshHostedCheckoutProcessingSLOBreach
+          expr: max by (purpose) (billmesh_checkout_processing_age_seconds) > 900
+          for: 5m
+          labels: {severity: page, owner: payments-engineering}
+          annotations:
+            summary: Hosted checkout processing age exceeded 15 minutes
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#hosted-checkout-incident
+        - alert: BillmeshHostedCheckoutReconciliationBacklog
+          expr: sum by (provider) (billmesh_payment_reconciliation_backlog) > 10
+          for: 15m
+          labels: {severity: page, owner: payments-engineering}
+          annotations:
+            summary: Payment reconciliation backlog is growing
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#provider-outage
+        - alert: BillmeshHostedCheckoutLateCapture
+          expr: sum(increase(billmesh_payment_late_capture_total{outcome=~"detected|attention_required|failed"}[10m])) > 0
+          for: 0m
+          labels: {severity: page, owner: finance}
+          annotations:
+            summary: A capture arrived after checkout cancellation or expiry
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#late-capture
+        - alert: BillmeshHostedCheckoutRefundFailure
+          expr: sum(increase(billmesh_payment_refund_total{outcome=~"mismatched|failed"}[10m])) > 0 or sum(billmesh_payment_refund_backlog) > 0
+          for: 5m
+          labels: {severity: page, owner: finance}
+          annotations:
+            summary: A hosted-checkout refund requires operator attention
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#refund-failure
+        - alert: BillmeshHostedCheckoutFulfilmentMismatch
+          expr: sum(billmesh_payment_captured_unfulfilled) > 0
+          for: 5m
+          labels: {severity: page, owner: payments-engineering}
+          annotations:
+            summary: Captured payment is missing Billmesh fulfilment
+            runbook_url: docs/runbooks/hosted-checkout-operations.md#hosted-checkout-incident
