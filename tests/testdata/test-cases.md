@@ -3579,6 +3579,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-018 | U | Switch a cohort between the real Razorpay and Stripe adapters using only Billmesh policy while existing sessions retain their persisted provider identity and the consumer checkout contract remains unchanged. |
 | TEST-019 | U | Complete Stripe subscription-transition and credit-pack-purchase readiness journeys through one provider-blind create, redirect, return, and poll harness, with verified webhook evidence as the sole completion authority. |
 | TEST-020 | U | Retain an auditable Stripe readiness record proving the public checkout schema and consuming-application flow contain no provider identity, provider fields, SDK, callback, or branching. |
+| TEST-021 | U | Route only new sessions to an explicitly configured healthy provider fallback, retain the exact provider pin for in-flight sessions, fail closed during total outage, and keep both paid-purpose consumer contracts unchanged. |
 | WAL-019 | I | Reserve credits across multiple grants when one grant cannot cover the requested amount. |
 | WAL-020 | I | Refund consumed purchased credits without silently creating an invalid negative balance. |
 | WAL-021 | I | Recalculate wallet balances from grants, ledger entries, and reservations and detect inconsistencies. |

@@ -13,6 +13,11 @@ evidence remain authoritative in Billmesh throughout every rollback.
 | Provider policy | Stop expansion and route only newly created sessions to a healthy configured adapter. | Persisted provider, environment, merchant account, adapter contract version, webhooks, fetch reconciliation, and refunds for every in-flight session. | Rebinding an issued session to another provider or disabling the unhealthy adapter's inbound/reconciliation processing before its sessions are final. |
 | Consumer | Restore a consumer release that still performs create, redirect, return, and poll using the provider-neutral contract. | Registered return URLs and polling for every payable resource already created. | Reintroducing provider SDKs, callbacks, public keys, order interpretation, or browser-authoritative fulfilment. |
 
+Provider failover is configured as an explicit ordered Billmesh policy. It is
+evaluated only for new sessions before their adapter identity is persisted.
+See `docs/provider-failover-policy.md`; never use failover to repin an existing
+session or to retry a possibly committed mutation through another provider.
+
 ## Ordered incident response
 
 1. Pause cohort expansion and record the affected release and rollback owner.

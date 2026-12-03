@@ -114,9 +114,17 @@ func (r SelectionRule) matches(context SelectionContext) bool {
 type SelectionPolicy struct {
 	defaultTarget ProviderKey
 	rules         []SelectionRule
+	fallbacks     []ProviderKey
 }
 
 func NewSelectionPolicy(defaultTarget ProviderKey, rules []SelectionRule) (*SelectionPolicy, error) {
+	return NewSelectionPolicyWithFailovers(defaultTarget, rules, nil)
+}
+
+// NewSelectionPolicyWithFailovers configures an explicit ordered fallback
+// chain for new sessions. Existing sessions never evaluate this chain: they
+// resolve only their exact persisted adapter identity through ResolveExisting.
+func NewSelectionPolicyWithFailovers(defaultTarget ProviderKey, rules []SelectionRule, fallbacks []ProviderKey) (*SelectionPolicy, error) {
 	if err := defaultTarget.Validate(); err != nil {
 		return nil, fmt.Errorf("default provider target: %w", err)
 	}
@@ -127,7 +135,18 @@ func NewSelectionPolicy(defaultTarget ProviderKey, rules []SelectionRule) (*Sele
 		}
 	}
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Priority > ordered[j].Priority })
-	return &SelectionPolicy{defaultTarget: defaultTarget, rules: ordered}, nil
+	orderedFallbacks := append([]ProviderKey(nil), fallbacks...)
+	seen := make(map[ProviderKey]struct{}, len(orderedFallbacks))
+	for _, fallback := range orderedFallbacks {
+		if err := fallback.Validate(); err != nil {
+			return nil, fmt.Errorf("invalid provider failover target: %w", err)
+		}
+		if _, exists := seen[fallback]; exists {
+			return nil, fmt.Errorf("duplicate provider failover target %s", fallback)
+		}
+		seen[fallback] = struct{}{}
+	}
+	return &SelectionPolicy{defaultTarget: defaultTarget, rules: ordered, fallbacks: orderedFallbacks}, nil
 }
 
 type ProviderSelection struct {
@@ -151,28 +170,54 @@ func (p *SelectionPolicy) Select(ctx context.Context, registry *Registry, input 
 			break
 		}
 	}
+	candidates := make([]ProviderKey, 0, 1+len(p.fallbacks))
+	candidates = append(candidates, target)
+	for _, fallback := range p.fallbacks {
+		if fallback != target {
+			candidates = append(candidates, fallback)
+		}
+	}
+	var primaryError error
+	for index, candidate := range candidates {
+		adapter, err := selectProviderCandidate(ctx, registry, candidate, input)
+		if err != nil {
+			if index == 0 {
+				primaryError = err
+			}
+			continue
+		}
+		selectedRule := ruleName
+		if index > 0 {
+			selectedRule += "/failover:" + candidate.String()
+		}
+		return ProviderSelection{Identity: adapter.Identity(), Rule: selectedRule}, nil
+	}
+	return ProviderSelection{}, primaryError
+}
+
+func selectProviderCandidate(ctx context.Context, registry *Registry, target ProviderKey, input SelectionContext) (ProviderAdapter, error) {
 	adapter, err := registry.Resolve(target)
 	if err != nil {
-		return ProviderSelection{}, err
+		return nil, err
 	}
 	capabilities := adapter.Capabilities()
 	if !capabilities.Enabled {
-		return ProviderSelection{}, NewAdapterError("select", ProviderFailureDisabled, false, nil)
+		return nil, NewAdapterError("select", ProviderFailureDisabled, false, nil)
 	}
 	if !capabilities.SupportsCurrency(input.Currency) {
-		return ProviderSelection{}, NewAdapterError("select", ProviderFailureUnsupportedCurrency, false, nil)
+		return nil, NewAdapterError("select", ProviderFailureUnsupportedCurrency, false, nil)
 	}
 	if !capabilities.SupportsFeatures(input.Features) {
-		return ProviderSelection{}, NewAdapterError("select", ProviderFailureUnavailable, false, nil)
+		return nil, NewAdapterError("select", ProviderFailureUnavailable, false, nil)
 	}
 	health := adapter.Readiness(ctx)
 	if err := health.Validate(); err != nil {
-		return ProviderSelection{}, NewAdapterError("readiness", ProviderFailureMalformedResponse, true, err)
+		return nil, NewAdapterError("readiness", ProviderFailureMalformedResponse, true, err)
 	}
 	if !health.Healthy {
-		return ProviderSelection{}, NewAdapterError("select", health.Code, true, nil)
+		return nil, NewAdapterError("select", health.Code, true, nil)
 	}
-	return ProviderSelection{Identity: adapter.Identity(), Rule: ruleName}, nil
+	return adapter, nil
 }
 
 // ResolveExisting intentionally does not evaluate current rules. The persisted
