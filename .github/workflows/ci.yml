@@ -25,7 +25,8 @@ jobs:
           runtime: node@22.22.2
           cache: true
           install: false
-          package_json_file: web/package.json
+          package-json-file: web/package.json
+          cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
 
