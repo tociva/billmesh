@@ -81,9 +81,9 @@ export interface BillingPolicy {
   };
   readonly checkout: {
     readonly allowed_redirect_origins: readonly string[];
-    readonly presentation: 'inline' | 'modal' | 'provider_hosted';
+    readonly presentation: 'redirect';
     readonly recurring_mandate: boolean;
-    readonly confirmation: 'webhook' | 'poll_and_webhook';
+    readonly confirmation: 'webhook';
   };
 }
 
@@ -152,7 +152,7 @@ export const DEFAULT_BILLING_POLICY: BillingPolicy = {
   },
   checkout: {
     allowed_redirect_origins: [],
-    presentation: 'provider_hosted',
+    presentation: 'redirect',
     recurring_mandate: false,
     confirmation: 'webhook',
   },

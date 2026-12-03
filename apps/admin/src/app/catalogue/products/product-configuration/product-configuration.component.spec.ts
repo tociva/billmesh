@@ -46,8 +46,8 @@ const metadata: BillingPolicyMetadata = {
     'lifecycle.expiration': ['cancel', 'downgrade_to_default'],
     'lifecycle.refund_entitlements': ['retain', 'revoke'],
     'lifecycle.chargeback_entitlements': ['retain', 'revoke'],
-    'checkout.presentation': ['inline', 'modal', 'provider_hosted'],
-    'checkout.confirmation': ['webhook', 'poll_and_webhook'],
+    'checkout.presentation': ['redirect'],
+    'checkout.confirmation': ['webhook'],
   },
 };
 
@@ -116,9 +116,10 @@ describe('ProductConfigurationComponent billing policy', () => {
   it('shows human-readable policy choices with contextual help', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Require an explicit plan selection');
-    expect(text).toContain('Payment-provider page');
+    expect(text).toContain('Billmesh hosted checkout');
     expect(text).not.toContain('explicit_transition');
     expect(text).not.toContain('provider_hosted');
+    expect(text).not.toContain('poll_and_webhook');
 
     const helpTrigger = fixture.nativeElement.querySelector(
       'button[aria-label="Help for initial plan"]',

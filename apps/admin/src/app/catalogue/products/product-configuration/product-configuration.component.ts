@@ -248,27 +248,13 @@ const POLICY_OPTION_COPY: Readonly<
     label: 'Revoke access',
     description: 'Remove the related product entitlements.',
   },
-  inline: {
-    label: 'Embedded checkout',
-    description: 'Render checkout inside the integrating application.',
-  },
-  modal: {
-    label: 'Checkout dialog',
-    description: 'Open checkout in a dialog over the application.',
-  },
-  provider_hosted: {
-    label: 'Payment-provider page',
-    description:
-      'Redirect the customer to a page hosted by the payment provider.',
+  redirect: {
+    label: 'Billmesh hosted checkout',
+    description: 'Redirect the customer to the Billmesh checkout application.',
   },
   webhook: {
     label: 'Confirm by webhook',
     description: 'Wait for a verified webhook before confirming payment.',
-  },
-  poll_and_webhook: {
-    label: 'Poll and confirm by webhook',
-    description:
-      'Poll for progress while retaining the webhook as final authority.',
   },
 };
 
@@ -487,7 +473,7 @@ export class ProductConfigurationComponent {
         [Validators.required, Validators.min(1), Validators.max(2_592_000)],
       ],
       redirectOrigins: [''],
-      checkoutPresentation: ['provider_hosted'],
+      checkoutPresentation: ['redirect'],
       recurringMandate: [false],
       confirmation: ['webhook'],
     }),
