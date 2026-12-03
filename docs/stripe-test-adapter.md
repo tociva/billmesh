@@ -78,10 +78,13 @@ both selections.
 
 ## Readiness limitation
 
-The adapter is deliberately package-local to the readiness gate. Before a
-Stripe cohort can be enabled, the remaining gate must add hosted browser launch
-support, complete subscription and credit-pack journeys, and retain evidence
-that no consumer code or deployment changed for the provider selection.
+The adapter is deliberately package-local to the readiness gate. The readiness
+suite completes both paid-purpose flows through a provider-blind consumer
+harness and retains the provider-neutrality audit in
+`docs/stripe-provider-neutrality-evidence.md`. This is architecture evidence,
+not authorization to enable a production Stripe cohort; production enablement
+still requires an approved hosted Stripe browser experience and the normal
+release, security, finance, and operations gates.
 
 Stripe behavior implemented here follows the official
 [PaymentIntent status model](https://docs.stripe.com/api/payment_intents/object),

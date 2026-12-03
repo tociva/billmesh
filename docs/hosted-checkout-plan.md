@@ -696,10 +696,10 @@ changes.
   public checkout contract.
 - [x] Map Stripe Checkout or PaymentIntent lifecycle events into the approved
   common state transition table.
-- [ ] Verify Stripe webhook signatures, duplicate events, delayed delivery,
+- [x] Verify Stripe webhook signatures, duplicate events, delayed delivery,
   reversed ordering, fetch reconciliation, cancellation, expiry, and refund.
 - [ ] Complete subscription and credit-pack journeys using the same consumer
   create, redirect, return, and poll code.
-- [ ] Switch a test cohort between Razorpay and Stripe using Billmesh policy only.
+- [x] Switch a test cohort between Razorpay and Stripe using Billmesh policy only.
 - [ ] Record evidence that no consuming application changed or branched on
   provider identity.
