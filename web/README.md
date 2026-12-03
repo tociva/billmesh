@@ -26,8 +26,8 @@ proxy, using the same local HTTPS convention as Daybook:
 | API         | `https://api-local.billme.sh`     | `http://127.0.0.1:5001` |
 
 The proposed Console and Admin server blocks are in [`docs/nginx`](docs/nginx).
-The API server block is in the sibling `billmesh` repository. These files are
-examples only: this repository does not install Nginx, create certificates,
+The API server block is in `../docs/nginx/`. These files are examples only: the
+repository does not install Nginx, create certificates,
 edit `/etc/hosts`, copy files outside the repository, or reload Nginx.
 
 The examples below assume Homebrew on Apple Silicon, where Nginx uses
@@ -74,10 +74,10 @@ certificate paths in both proposed configurations before installing them.
 
    Ensure the `http` block in `$NGINX_ROOT/nginx.conf` contains
    `include servers/*;`. Also copy the API server block from
-   `../billmesh/docs/nginx/api-local.billme.sh.conf.example`; browser
+   `../docs/nginx/api-local.billme.sh.conf.example`; browser
    authentication and API traffic both use that origin.
 
-5. Start the API, Console, and Admin from their repositories. Then validate and
+5. Start the API, Console, and Admin from this repository. Then validate and
    reload the developer-managed proxy:
 
    ```bash

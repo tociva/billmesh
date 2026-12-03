@@ -8,9 +8,6 @@ services:
       HOSTED_CHECKOUT_PROVIDER: ${HOSTED_CHECKOUT_PROVIDER:?hosted checkout rollout profile is required}
       HOSTED_CHECKOUT_ROLLOUT_COHORTS: ${HOSTED_CHECKOUT_ROLLOUT_COHORTS:?hosted checkout rollout profile is required}
       HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"development","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
-
-  checkout:
-    environment:
       CHECKOUT_RELEASE_ID: candidate
 
   e2e:

@@ -135,8 +135,8 @@ issued. Exercise that boundary before promotion with:
 make test-hosted-checkout-emission-pause
 ```
 
-Use `make test-hosted-checkout-web-rollback` to verify that an independently
-restored hosted web release preserves issued URLs without restarting the API.
+Use `make test-hosted-checkout-web-rollback` to verify that an atomically
+restored API/checkout image preserves issued URLs and authoritative state.
 
 ## Exercise evidence
 

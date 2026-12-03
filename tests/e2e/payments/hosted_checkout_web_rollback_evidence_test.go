@@ -14,13 +14,14 @@ import (
 )
 
 type webRollbackEvidence struct {
-	Organization  string `json:"organization"`
-	PurchaseID    string `json:"purchase_id"`
-	CheckoutPath  string `json:"checkout_path"`
-	CheckoutToken string `json:"checkout_token"`
+	Organization   string `json:"organization"`
+	PurchaseID     string `json:"purchase_id"`
+	CheckoutOrigin string `json:"checkout_origin"`
+	CheckoutPath   string `json:"checkout_path"`
+	CheckoutToken  string `json:"checkout_token"`
 }
 
-func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath, apiBaseURL string) {
+func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath, publicOrigin string) {
 	t.Helper()
 	configRaw, configHeaders := readWebRollbackResource(t, checkoutWeb+"/config/config.json")
 	var config struct {
@@ -30,7 +31,7 @@ func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.APIBaseURL != apiBaseURL || config.ReleaseID != releaseID || configHeaders.Get("Cache-Control") != "no-store" {
+	if config.APIBaseURL != publicOrigin || config.ReleaseID != releaseID || configHeaders.Get("Cache-Control") != "no-store" {
 		t.Fatalf("checkout release config api=%q release=%q cache=%q", config.APIBaseURL, config.ReleaseID, configHeaders.Get("Cache-Control"))
 	}
 	page, headers := readWebRollbackResource(t, checkoutWeb+checkoutPath)
@@ -97,7 +98,7 @@ func readWebRollbackEvidence(t *testing.T) webRollbackEvidence {
 	if err := json.Unmarshal(raw, &evidence); err != nil {
 		t.Fatal(err)
 	}
-	if evidence.Organization == "" || evidence.PurchaseID == "" || evidence.CheckoutPath == "" || evidence.CheckoutToken == "" {
+	if evidence.Organization == "" || evidence.PurchaseID == "" || evidence.CheckoutOrigin == "" || evidence.CheckoutPath == "" || evidence.CheckoutToken == "" {
 		t.Fatal("hosted web rollback evidence is incomplete")
 	}
 	return evidence

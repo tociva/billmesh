@@ -1,7 +1,7 @@
 # Billmesh hosted checkout application
 
-The `checkout` Nx application is deployed independently at
-`https://checkout.billme.sh`. It does not import Console/Admin authentication,
+The `checkout` Nx application is built into the Billmesh runtime image and is
+served by the Go process at `https://checkout.billme.sh`. It does not import Console/Admin authentication,
 create a cookie session, or read account/catalogue APIs. The opaque token from
 `/session/<token>` is sent only as `Authorization: Checkout <token>` with
 credentials omitted and cache disabled.
@@ -51,17 +51,13 @@ pnpm run lint
 pnpm run format:check
 ```
 
-## Independent rollback
+## Runtime rollback
 
 Production deployments include an immutable `releaseId` in
-`/config/config.json`. The `development-checkout` environment has a dedicated
-`rollback-checkout-development.yml` workflow that accepts only the UUID of a
-previous successful production Pages deployment, calls the Cloudflare Pages
-rollback API, and verifies the restored release ID, API origin, application
-shell, and security headers. It shares a concurrency group with checkout
-deployment but does not invoke the Billmesh API, worker, database, or consumer
-deployment workflows.
+`/config/config.json`. Checkout and the API are one immutable image and roll
+back together to a previously verified image digest. Console and Admin retain
+their independent Cloudflare Pages deployment and rollback boundaries.
 
 Do not place an issued checkout token in a workflow input, log, deployment
-summary, or health-check URL. Issued-session continuity is exercised locally
-from the Billmesh repository by `make test-hosted-checkout-web-rollback`.
+summary, or health-check URL. Issued-session continuity across an atomic runtime
+rollback is exercised by `make test-hosted-checkout-web-rollback`.

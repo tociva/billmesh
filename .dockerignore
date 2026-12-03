@@ -6,4 +6,11 @@
 billmesh
 coverage.out
 .env
+.pnpm-store
 tmp
+web/.angular
+web/.nx
+web/.pnpm-store
+web/dist
+web/node_modules
+web/tmp

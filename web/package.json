@@ -14,7 +14,6 @@
     "test": "nx run-many -t test",
     "test:console": "nx test console",
     "test:checkout": "nx test checkout",
-    "test:checkout:rollback-contract": "./scripts/ci/test-checkout-rollback-workflow.sh",
     "lint": "eslint \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

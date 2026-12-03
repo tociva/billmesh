@@ -28,8 +28,8 @@ func TestHostedCheckoutRunsInRealHTTPTopology(t *testing.T) {
 	if err := json.Unmarshal(configRaw, &runtimeConfig); err != nil {
 		t.Fatalf("decode checkout runtime configuration: %v", err)
 	}
-	if runtimeConfig.APIBaseURL != h.BaseURL {
-		t.Fatalf("checkout web app targets %q, want %q", runtimeConfig.APIBaseURL, h.BaseURL)
+	if runtimeConfig.APIBaseURL != "https://checkout.billme.sh" {
+		t.Fatalf("checkout web app targets %q, want same-origin checkout API", runtimeConfig.APIBaseURL)
 	}
 	if configHeaders.Get("Cache-Control") != "no-store" {
 		t.Fatalf("checkout runtime configuration is cacheable: %q", configHeaders.Get("Cache-Control"))
@@ -69,8 +69,8 @@ func TestHostedCheckoutRunsInRealHTTPTopology(t *testing.T) {
 			t.Fatalf("checkout response header %s=%q, want %q", name, got, want)
 		}
 	}
-	if !strings.Contains(pageHeaders.Get("Content-Security-Policy"), h.BaseURL) {
-		t.Fatalf("checkout CSP does not allow its configured Billmesh API origin")
+	if !strings.Contains(pageHeaders.Get("Content-Security-Policy"), "connect-src 'self'") {
+		t.Fatalf("checkout CSP does not allow its same-origin Billmesh API")
 	}
 
 	for _, result := range []string{"success", "cancel"} {

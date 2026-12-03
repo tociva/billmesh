@@ -1,4 +1,4 @@
-.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause test-hosted-checkout-web-rollback hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts hosted-checkout-final-acceptance-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
+.PHONY: build build-checkout build-web run-api run-worker run-checkout migrate db-bootstrap openapi-check test test-unit test-web test-checkout test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause test-hosted-checkout-web-rollback hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts hosted-checkout-final-acceptance-contracts test-performance test-clean quality fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
 
 INTEGRATION_DB_PORT ?= 5434
 export INTEGRATION_DB_PORT
@@ -19,8 +19,17 @@ PERFORMANCE_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-per
 build:
 	go build -o billmesh ./cmd/billmesh
 
+build-checkout:
+	pnpm --dir web exec nx build checkout --configuration production
+
+build-web:
+	pnpm --dir web run build
+
 run-api:
 	go run ./cmd/billmesh api
+
+run-checkout:
+	pnpm --dir web run start:checkout
 
 run-worker:
 	go run ./cmd/billmesh worker
@@ -35,6 +44,17 @@ openapi-check:
 	go test ./api
 
 test: test-unit
+
+test-web:
+	pnpm --dir web run test
+
+test-checkout:
+	pnpm --dir web run test:checkout
+
+quality:
+	go vet ./...
+	test -z "$$(gofmt -l .)"
+	pnpm --dir web run check
 
 test-unit:
 	@TEST_SUITE_NAME='Unit tests' ./scripts/test-output.sh go test -v -race -coverprofile=coverage.out ./api ./internal/... ./tests/unit/...
@@ -127,21 +147,18 @@ test-hosted-checkout-web-rollback:
 	cleanup() { $(WEB_ROLLBACK_DRAIN_COMPOSE) down -v --remove-orphans; }; \
 	trap cleanup EXIT INT TERM; \
 	$(WEB_ROLLBACK_DRAIN_COMPOSE) down -v --remove-orphans; \
-	$(WEB_ROLLBACK_ACTIVE_COMPOSE) up -d --build --wait api checkout; \
+	$(WEB_ROLLBACK_ACTIVE_COMPOSE) up -d --build --wait api; \
 	api_before="$$( $(WEB_ROLLBACK_ACTIVE_COMPOSE) ps -q api )"; \
-	checkout_before="$$( $(WEB_ROLLBACK_ACTIVE_COMPOSE) ps -q checkout )"; \
-	test -n "$$api_before" && test -n "$$checkout_before"; \
+	test -n "$$api_before"; \
 	if ! $(WEB_ROLLBACK_ACTIVE_COMPOSE) run --build --rm --no-deps e2e; then \
-		$(WEB_ROLLBACK_ACTIVE_COMPOSE) logs --no-color api checkout mock-external; \
+		$(WEB_ROLLBACK_ACTIVE_COMPOSE) logs --no-color api mock-external; \
 		exit 1; \
 	fi; \
-	$(WEB_ROLLBACK_DRAIN_COMPOSE) up -d --no-deps --force-recreate --wait checkout; \
+	$(WEB_ROLLBACK_DRAIN_COMPOSE) up -d --no-deps --force-recreate --wait api; \
 	api_after="$$( $(WEB_ROLLBACK_DRAIN_COMPOSE) ps -q api )"; \
-	checkout_after="$$( $(WEB_ROLLBACK_DRAIN_COMPOSE) ps -q checkout )"; \
-	test "$$api_before" = "$$api_after" || { echo 'API container changed during checkout rollback' >&2; exit 1; }; \
-	test -n "$$checkout_after" && test "$$checkout_before" != "$$checkout_after" || { echo 'checkout container was not replaced' >&2; exit 1; }; \
+	test -n "$$api_after" && test "$$api_before" != "$$api_after" || { echo 'unified runtime container was not replaced' >&2; exit 1; }; \
 	if ! $(WEB_ROLLBACK_DRAIN_COMPOSE) run --build --rm --no-deps e2e; then \
-		$(WEB_ROLLBACK_DRAIN_COMPOSE) logs --no-color api checkout mock-external; \
+		$(WEB_ROLLBACK_DRAIN_COMPOSE) logs --no-color api mock-external; \
 		exit 1; \
 	fi
 

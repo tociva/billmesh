@@ -51,10 +51,12 @@ func TestSeedIssuedURLBeforeHostedWebRollback(t *testing.T) {
 	if checkoutToken == "" || checkoutToken == parsed.Path {
 		t.Fatal("issued checkout URL has no opaque token")
 	}
-	assertWebRollbackRelease(t, checkoutWeb, "candidate", parsed.EscapedPath(), h.BaseURL)
+	checkoutOrigin := parsed.Scheme + "://" + parsed.Host
+	assertWebRollbackRelease(t, checkoutWeb, "candidate", parsed.EscapedPath(), checkoutOrigin)
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "",
 		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
 	writeWebRollbackEvidence(t, webRollbackEvidence{
-		Organization: organization, PurchaseID: created.ID, CheckoutPath: parsed.EscapedPath(), CheckoutToken: checkoutToken,
+		Organization: organization, PurchaseID: created.ID, CheckoutOrigin: checkoutOrigin,
+		CheckoutPath: parsed.EscapedPath(), CheckoutToken: checkoutToken,
 	})
 }
