@@ -1,0 +1,21 @@
+services:
+  api:
+    environment:
+      HOSTED_CHECKOUT_ENABLED: ${HOSTED_CHECKOUT_ENABLED:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED: ${HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_UI_ENABLED: ${HOSTED_CHECKOUT_UI_ENABLED:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED: ${HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_PROVIDER: ${HOSTED_CHECKOUT_PROVIDER:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_ROLLOUT_COHORTS: ${HOSTED_CHECKOUT_ROLLOUT_COHORTS:?hosted checkout rollout profile is required}
+      HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"development","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
+
+  e2e:
+    environment:
+      HOSTED_CHECKOUT_ROLLBACK_EVIDENCE: /evidence/emission-pause.json
+    volumes:
+      - emission-evidence:/evidence
+      - ./test-certs/ca.crt:/certs/ca.crt:ro
+    command: ["./scripts/test-output.sh", "go", "test", "-v", "-count=1", "-tags=emission_pause_seed", "./tests/e2e/payments"]
+
+volumes:
+  emission-evidence:

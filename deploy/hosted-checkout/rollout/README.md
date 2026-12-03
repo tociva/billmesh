@@ -48,3 +48,26 @@ make test-hosted-checkout-daybook-subscriptions
 This gate uses `20-daybook-development-subscriptions.env`, launches a Daybook
 subscription checkout, and proves credit-pack checkout remains outside the
 same application's rollout cohort.
+
+Before adding Daybook credit-pack checkout in non-production, run:
+
+```sh
+make test-hosted-checkout-daybook-all-paid
+```
+
+This gate uses `30-daybook-development-all-paid.env`, launches both Daybook
+paid purposes through the configured adapter, and proves the development
+cohort does not include Daybook staging.
+
+Before accepting the response-emission rollback boundary, run:
+
+```sh
+make test-hosted-checkout-emission-pause
+```
+
+This two-stage gate creates an unlaunched session with the all-paid profile,
+recreates only the API with `rollback-pause.env`, and then proves that new
+session creation is blocked while the issued session can still launch,
+reconcile a capture, be polled, receive a refund webhook, and be found through
+the audited support lookup. The gate keeps its short-lived checkout token in a
+named Docker volume and removes that volume during cleanup.

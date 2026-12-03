@@ -1,4 +1,4 @@
-.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
+.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
 
 INTEGRATION_DB_PORT ?= 5434
 export INTEGRATION_DB_PORT
@@ -9,6 +9,9 @@ E2E_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-test
 DORMANT_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/00-dormant.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-dormant.yml -p billmesh-dormant
 SYNTHETIC_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/10-internal-synthetic.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-synthetic.yml -p billmesh-synthetic
 DAYBOOK_SUBSCRIPTIONS_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/20-daybook-development-subscriptions.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-daybook-subscriptions.yml -p billmesh-daybook-subscriptions
+DAYBOOK_ALL_PAID_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-daybook-all-paid.yml -p billmesh-daybook-all-paid
+EMISSION_ACTIVE_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-emission-pause.yml -p billmesh-emission-pause
+EMISSION_DRAIN_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/rollback-pause.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-emission-pause.yml -f deploy/compose.hosted-checkout-emission-pause-drain.yml -p billmesh-emission-pause
 PERFORMANCE_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-performance
 
 build:
@@ -87,6 +90,33 @@ test-hosted-checkout-daybook-subscriptions:
 	$(DAYBOOK_SUBSCRIPTIONS_COMPOSE) down -v --remove-orphans; \
 	if ! $(DAYBOOK_SUBSCRIPTIONS_COMPOSE) up --build --abort-on-container-exit --exit-code-from e2e e2e; then \
 		$(DAYBOOK_SUBSCRIPTIONS_COMPOSE) logs --no-color api worker mock-external; \
+		exit 1; \
+	fi
+
+test-hosted-checkout-daybook-all-paid:
+	@set -eu; \
+	cleanup() { $(DAYBOOK_ALL_PAID_COMPOSE) down -v --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(DAYBOOK_ALL_PAID_COMPOSE) down -v --remove-orphans; \
+	$(DAYBOOK_ALL_PAID_COMPOSE) up -d --build --wait api worker; \
+	if ! $(DAYBOOK_ALL_PAID_COMPOSE) run --build --rm --no-deps e2e; then \
+		$(DAYBOOK_ALL_PAID_COMPOSE) logs --no-color api worker mock-external; \
+		exit 1; \
+	fi
+
+test-hosted-checkout-emission-pause:
+	@set -eu; \
+	cleanup() { $(EMISSION_DRAIN_COMPOSE) down -v --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(EMISSION_DRAIN_COMPOSE) down -v --remove-orphans; \
+	$(EMISSION_ACTIVE_COMPOSE) up -d --build --wait api worker; \
+	if ! $(EMISSION_ACTIVE_COMPOSE) run --build --rm --no-deps e2e; then \
+		$(EMISSION_ACTIVE_COMPOSE) logs --no-color api worker mock-external; \
+		exit 1; \
+	fi; \
+	$(EMISSION_DRAIN_COMPOSE) up -d --no-deps --force-recreate --wait api; \
+	if ! $(EMISSION_DRAIN_COMPOSE) run --build --rm --no-deps e2e; then \
+		$(EMISSION_DRAIN_COMPOSE) logs --no-color api worker mock-external; \
 		exit 1; \
 	fi
 

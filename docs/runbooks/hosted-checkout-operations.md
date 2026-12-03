@@ -119,6 +119,19 @@ time-bound break-glass access.
    lookup after rollback. Monitor processing, late captures, refunds, and
    fulfilment until the incident commander declares convergence.
 
+For the response-emission rollback, keep `HOSTED_CHECKOUT_ENABLED`,
+`HOSTED_CHECKOUT_UI_ENABLED`, and
+`HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED` enabled, preserve the cohort
+and provider selection, and set only
+`HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false`. This stops selection for new
+sessions without disabling token validation, provider launch, polling,
+webhooks, reconciliation, refunds, or support processing for sessions already
+issued. Exercise that boundary before promotion with:
+
+```sh
+make test-hosted-checkout-emission-pause
+```
+
 ## Exercise evidence
 
 Run the repeatable tabletop and alert-contract exercise only against a
