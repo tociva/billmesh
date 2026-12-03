@@ -1,4 +1,4 @@
-.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
+.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
 
 INTEGRATION_DB_PORT ?= 5434
 export INTEGRATION_DB_PORT
@@ -8,6 +8,7 @@ INTEGRATION_RESTORE_DATABASE_URL ?= postgres://billmesh:testpassword@127.0.0.1:$
 E2E_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-test
 DORMANT_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/00-dormant.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-dormant.yml -p billmesh-dormant
 SYNTHETIC_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/10-internal-synthetic.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-synthetic.yml -p billmesh-synthetic
+DAYBOOK_SUBSCRIPTIONS_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/20-daybook-development-subscriptions.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-daybook-subscriptions.yml -p billmesh-daybook-subscriptions
 PERFORMANCE_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-performance
 
 build:
@@ -76,6 +77,16 @@ test-hosted-checkout-synthetic:
 	$(SYNTHETIC_COMPOSE) down -v --remove-orphans; \
 	if ! $(SYNTHETIC_COMPOSE) up --build --abort-on-container-exit --exit-code-from e2e e2e; then \
 		$(SYNTHETIC_COMPOSE) logs --no-color api worker mock-external; \
+		exit 1; \
+	fi
+
+test-hosted-checkout-daybook-subscriptions:
+	@set -eu; \
+	cleanup() { $(DAYBOOK_SUBSCRIPTIONS_COMPOSE) down -v --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(DAYBOOK_SUBSCRIPTIONS_COMPOSE) down -v --remove-orphans; \
+	if ! $(DAYBOOK_SUBSCRIPTIONS_COMPOSE) up --build --abort-on-container-exit --exit-code-from e2e e2e; then \
+		$(DAYBOOK_SUBSCRIPTIONS_COMPOSE) logs --no-color api worker mock-external; \
 		exit 1; \
 	fi
 

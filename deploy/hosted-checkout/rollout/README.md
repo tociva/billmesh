@@ -38,3 +38,13 @@ make test-hosted-checkout-synthetic
 This gate uses `10-internal-synthetic.env`, launches the selected adapter for a
 subscription transition and credit-pack purchase, and proves an ordinary
 application cannot enter the synthetic cohort.
+
+Before promoting Daybook subscription checkout in non-production, run:
+
+```sh
+make test-hosted-checkout-daybook-subscriptions
+```
+
+This gate uses `20-daybook-development-subscriptions.env`, launches a Daybook
+subscription checkout, and proves credit-pack checkout remains outside the
+same application's rollout cohort.

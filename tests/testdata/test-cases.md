@@ -3569,6 +3569,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-008 | U | Reject a development deployment whose declared dormant intent enables checkout traffic or whose post-rollout readiness does not match the configured adapter. |
 | TEST-009 | U | Install ordered hosted-checkout rollout profiles idempotently without replacing provider credentials, hosted token keys, or unrelated deployment settings. |
 | TEST-010 | E | Launch both paid hosted-checkout purposes for the internal synthetic application while excluding ordinary applications from the cohort. |
+| TEST-011 | E | Enable hosted checkout only for Daybook development subscriptions while keeping Daybook credit-pack checkout outside the cohort. |
 | WAL-019 | I | Reserve credits across multiple grants when one grant cannot cover the requested amount. |
 | WAL-020 | I | Refund consumed purchased credits without silently creating an invalid negative balance. |
 | WAL-021 | I | Recalculate wallet balances from grants, ledger entries, and reservations and detect inconsistencies. |
