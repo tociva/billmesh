@@ -645,7 +645,7 @@ from a browser redirect.
 
 ### Rollback
 
-- [ ] Prove new session creation can be paused without stopping webhook,
+- [x] Prove new session creation can be paused without stopping webhook,
   reconciliation, refund, polling, or support processing for existing sessions.
 - [ ] Prove provider policy can route new sessions away from an unhealthy adapter
   while in-flight sessions remain pinned.

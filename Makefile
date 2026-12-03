@@ -1,4 +1,4 @@
-.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
+.PHONY: build run-api run-worker migrate db-bootstrap openapi-check test test-unit test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause test-hosted-checkout-web-rollback hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts test-performance test-clean fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
 
 INTEGRATION_DB_PORT ?= 5434
 export INTEGRATION_DB_PORT
@@ -12,6 +12,8 @@ DAYBOOK_SUBSCRIPTIONS_COMPOSE := docker compose --env-file deploy/hosted-checkou
 DAYBOOK_ALL_PAID_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-daybook-all-paid.yml -p billmesh-daybook-all-paid
 EMISSION_ACTIVE_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-emission-pause.yml -p billmesh-emission-pause
 EMISSION_DRAIN_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/rollback-pause.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-emission-pause.yml -f deploy/compose.hosted-checkout-emission-pause-drain.yml -p billmesh-emission-pause
+WEB_ROLLBACK_ACTIVE_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-web-rollback.yml -p billmesh-web-rollback
+WEB_ROLLBACK_DRAIN_COMPOSE := docker compose --env-file deploy/hosted-checkout/rollout/30-daybook-development-all-paid.env -f deploy/compose.test.yml -f deploy/compose.hosted-checkout-web-rollback.yml -f deploy/compose.hosted-checkout-web-rollback-drain.yml -p billmesh-web-rollback
 PERFORMANCE_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-performance
 
 build:
@@ -117,6 +119,29 @@ test-hosted-checkout-emission-pause:
 	$(EMISSION_DRAIN_COMPOSE) up -d --no-deps --force-recreate --wait api; \
 	if ! $(EMISSION_DRAIN_COMPOSE) run --build --rm --no-deps e2e; then \
 		$(EMISSION_DRAIN_COMPOSE) logs --no-color api worker mock-external; \
+		exit 1; \
+	fi
+
+test-hosted-checkout-web-rollback:
+	@set -eu; \
+	cleanup() { $(WEB_ROLLBACK_DRAIN_COMPOSE) down -v --remove-orphans; }; \
+	trap cleanup EXIT INT TERM; \
+	$(WEB_ROLLBACK_DRAIN_COMPOSE) down -v --remove-orphans; \
+	$(WEB_ROLLBACK_ACTIVE_COMPOSE) up -d --build --wait api checkout; \
+	api_before="$$( $(WEB_ROLLBACK_ACTIVE_COMPOSE) ps -q api )"; \
+	checkout_before="$$( $(WEB_ROLLBACK_ACTIVE_COMPOSE) ps -q checkout )"; \
+	test -n "$$api_before" && test -n "$$checkout_before"; \
+	if ! $(WEB_ROLLBACK_ACTIVE_COMPOSE) run --build --rm --no-deps e2e; then \
+		$(WEB_ROLLBACK_ACTIVE_COMPOSE) logs --no-color api checkout mock-external; \
+		exit 1; \
+	fi; \
+	$(WEB_ROLLBACK_DRAIN_COMPOSE) up -d --no-deps --force-recreate --wait checkout; \
+	api_after="$$( $(WEB_ROLLBACK_DRAIN_COMPOSE) ps -q api )"; \
+	checkout_after="$$( $(WEB_ROLLBACK_DRAIN_COMPOSE) ps -q checkout )"; \
+	test "$$api_before" = "$$api_after" || { echo 'API container changed during checkout rollback' >&2; exit 1; }; \
+	test -n "$$checkout_after" && test "$$checkout_before" != "$$checkout_after" || { echo 'checkout container was not replaced' >&2; exit 1; }; \
+	if ! $(WEB_ROLLBACK_DRAIN_COMPOSE) run --build --rm --no-deps e2e; then \
+		$(WEB_ROLLBACK_DRAIN_COMPOSE) logs --no-color api checkout mock-external; \
 		exit 1; \
 	fi
 

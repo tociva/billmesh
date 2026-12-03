@@ -107,6 +107,9 @@ time-bound break-glass access.
 
 ## Rollback
 
+The component-by-component actions and prohibited operations are defined in
+[`hosted-checkout-rollback-boundaries.md`](../hosted-checkout-rollback-boundaries.md).
+
 1. Stop cohort expansion and record the release, configuration revision, provider
    selection policy, database migration state, and rollback owner.
 2. Prefer configuration rollback for new-session selection or frontend release
@@ -131,6 +134,9 @@ issued. Exercise that boundary before promotion with:
 ```sh
 make test-hosted-checkout-emission-pause
 ```
+
+Use `make test-hosted-checkout-web-rollback` to verify that an independently
+restored hosted web release preserves issued URLs without restarting the API.
 
 ## Exercise evidence
 

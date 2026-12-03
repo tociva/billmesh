@@ -54,6 +54,15 @@ currency/provider allowlist with deterministic basis-point cohorts. An omitted
 cohort value preserves compatibility for an already-enabled deployment; an
 explicit empty array permits no new hosted sessions.
 
+The hosted checkout web application is deployed and rolled back independently
+through the `development-checkout` Cloudflare Pages environment in the
+`billmesh-web` repository. Its rollback workflow restores only a previously
+successful production Pages deployment and verifies the immutable release ID
+and API origin. It must not trigger an API Helm rollback or receive an issued
+checkout token. See
+[`hosted-checkout-rollback-boundaries.md`](hosted-checkout-rollback-boundaries.md)
+for the database, API, hosted-app, provider-policy, and consumer boundaries.
+
 ## Required infrastructure
 
 - An ARM64 Kubernetes node pool.
