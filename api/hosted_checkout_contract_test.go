@@ -113,41 +113,25 @@ func TestOpenAPIHostedCheckoutContainsNoProviderFields(t *testing.T) {
 	}
 }
 
-func TestOpenAPILegacyProviderCheckoutIsExplicitlyDeprecated(t *testing.T) {
+func TestOpenAPILegacyProviderCheckoutIsAbsent(t *testing.T) {
 	document := openAPIRoot(t)
-	for _, operationPath := range [][]string{
-		{"paths", "/v1/payments/orders", "post"},
-		{"paths", "/v1/payments/{id}/confirm", "post"},
+	for _, path := range []string{
+		"/v1/payments/orders",
+		"/v1/payments/{id}/confirm",
+		"/v1/payments/webhook",
 	} {
-		node := resolveReference(document, operationPath)
-		if node == nil {
-			t.Fatalf("OpenAPI has no operation %v", operationPath)
-		}
-		var operation struct {
-			Deprecated  bool   `yaml:"deprecated"`
-			Description string `yaml:"description"`
-		}
-		if err := node.Decode(&operation); err != nil {
-			t.Fatal(err)
-		}
-		if !operation.Deprecated || !strings.Contains(strings.ToLower(operation.Description), "hosted") {
-			t.Fatalf("legacy operation is not clearly deprecated in favor of hosted checkout: %+v", operation)
+		if node := resolveReference(document, []string{"paths", path}); node != nil {
+			t.Fatalf("legacy checkout path remains public: %s", path)
 		}
 	}
-
-	legacy := resolveReference(document, []string{"components", "schemas", "LegacyPaymentOrderCheckout"})
-	if legacy == nil {
-		t.Fatal("OpenAPI does not isolate the legacy provider checkout schema")
-	}
-	for _, field := range []string{"provider", "checkout_url", "client_config"} {
-		if !mappingContainsKey(legacy, field) {
-			t.Fatalf("legacy schema no longer describes compatibility field %q", field)
+	for _, schema := range []string{"PaymentOrder", "LegacyPaymentOrderCheckout", "LegacyPaymentClientConfig", "CheckoutConfirmationResult"} {
+		if node := resolveReference(document, []string{"components", "schemas", schema}); node != nil {
+			t.Fatalf("legacy checkout schema remains public: %s", schema)
 		}
 	}
-	current := resolveReference(document, []string{"components", "schemas", "Checkout"})
-	for _, forbidden := range []string{"provider", "checkout_url", "client_config", "public_key", "order_id"} {
-		if mappingContainsKey(current, forbidden) {
-			t.Fatalf("current Checkout schema inherited legacy field %q", forbidden)
+	for _, body := range []string{"CreatePaymentOrder", "RazorpayCheckoutConfirmation"} {
+		if node := resolveReference(document, []string{"components", "requestBodies", body}); node != nil {
+			t.Fatalf("legacy checkout request body remains public: %s", body)
 		}
 	}
 }

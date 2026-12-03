@@ -113,7 +113,7 @@ func DefaultBillingPolicy() BillingPolicy {
 		},
 		Checkout: CheckoutPolicy{
 			AllowedRedirectOrigins: []string{},
-			Presentation:           "modal",
+			Presentation:           "redirect",
 			Confirmation:           "webhook",
 		},
 	}
@@ -145,8 +145,8 @@ func BillingPolicyContract() BillingPolicyMetadata {
 			"lifecycle.expiration":              {"cancel", "downgrade_to_default"},
 			"lifecycle.refund_entitlements":     {"retain", "revoke"},
 			"lifecycle.chargeback_entitlements": {"retain", "revoke"},
-			"checkout.presentation":             {"inline", "modal", "provider_hosted"},
-			"checkout.confirmation":             {"webhook", "poll_and_webhook"},
+			"checkout.presentation":             {"redirect"},
+			"checkout.confirmation":             {"webhook"},
 		},
 		Constraints: map[string]any{
 			"customer.free_allowance":           map[string]int{"minimum": 0, "maximum": 1000000},

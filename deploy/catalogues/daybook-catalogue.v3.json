@@ -128,9 +128,9 @@
             "https://app.daybook.cloud",
             "https://console.billme.sh"
           ],
-          "presentation": "provider_hosted",
+          "presentation": "redirect",
           "recurring_mandate": false,
-          "confirmation": "poll_and_webhook"
+          "confirmation": "webhook"
         }
       },
       "active": true,

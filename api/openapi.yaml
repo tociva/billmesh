@@ -1045,29 +1045,6 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Limit" }
         default: { $ref: "#/components/responses/Error" }
-  /v1/payments/orders:
-    post:
-      operationId: createPaymentOrder
-      deprecated: true
-      tags: [Payments]
-      summary: Create a legacy provider-specific order for a credit pack
-      description: Deprecated compatibility route. New consumers must use `POST /v1/credit-pack-purchases` and the provider-neutral hosted checkout response.
-      x-required-client-profile: billing
-      parameters:
-        - { $ref: "#/components/parameters/IdempotencyKey" }
-      requestBody: { $ref: "#/components/requestBodies/CreatePaymentOrder" }
-      responses:
-        "200":
-          description: Existing idempotent payment order.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PaymentOrder" }
-        "201":
-          description: Payment order created or returned idempotently.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PaymentOrder" }
-        default: { $ref: "#/components/responses/Error" }
   /v1/credit-pack-purchases:
     post:
       operationId: createCreditPackPurchase
@@ -1109,29 +1086,6 @@ paths:
               schema: { $ref: "#/components/schemas/CreditPackPurchase" }
         "304": { $ref: "#/components/responses/NotModified" }
         default: { $ref: "#/components/responses/Error" }
-  /v1/payments/{id}/confirm:
-    parameters:
-      - { $ref: "#/components/parameters/ID" }
-    post:
-      operationId: confirmRazorpayCheckout
-      deprecated: true
-      tags: [Payments]
-      summary: Verify a Razorpay checkout result and refresh captured payment state
-      description: Deprecated browser-confirmation compatibility route. Hosted-checkout consumers poll the payable resource and never call this operation.
-      x-required-client-profile: billing
-      requestBody: { $ref: "#/components/requestBodies/RazorpayCheckoutConfirmation" }
-      responses:
-        "200":
-          description: Provider capture was verified and applied.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/CheckoutConfirmationResult" }
-        "202":
-          description: Checkout result is valid but capture is not yet authoritative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/CheckoutConfirmationResult" }
-        default: { $ref: "#/components/responses/Error" }
   /v1/providers/razorpay/webhook:
     post:
       operationId: receiveRazorpayWebhook
@@ -1150,32 +1104,6 @@ paths:
           required: true
           schema: { type: string }
           description: Lowercase hexadecimal HMAC-SHA256 of the raw request body.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/PaymentWebhook" }
-      responses:
-        "204": { $ref: "#/components/responses/NoContent" }
-        default: { $ref: "#/components/responses/Error" }
-  /v1/payments/webhook:
-    post:
-      operationId: receiveLegacyPaymentWebhook
-      deprecated: true
-      tags: [Payments]
-      summary: Receive a signed Razorpay payment event on the legacy route
-      description: Use `/v1/providers/razorpay/webhook` for new provider dashboard registrations.
-      security:
-        - razorpaySignature: []
-      parameters:
-        - name: X-Razorpay-Event-Id
-          in: header
-          required: true
-          schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,128}$" }
-        - name: X-Razorpay-Signature
-          in: header
-          required: true
-          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -1387,9 +1315,6 @@ paths:
           in: query
           schema: { $ref: "#/components/schemas/UUID" }
         - name: provider_object_id
-          in: query
-          schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
-        - name: provider_order_id
           in: query
           schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[A-Za-z0-9._:-]+$" }
         - name: provider_payment_id
@@ -1833,18 +1758,6 @@ components:
               effective: { type: string, enum: [immediate, period_end] }
               success_url: { type: string, format: uri }
               cancel_url: { type: string, format: uri }
-    RazorpayCheckoutConfirmation:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: false
-            required: [razorpay_payment_id, razorpay_order_id, razorpay_signature]
-            properties:
-              razorpay_payment_id: { type: string, minLength: 1 }
-              razorpay_order_id: { type: string, minLength: 1 }
-              razorpay_signature: { type: string, pattern: "^[0-9a-f]{64}$" }
     Cancellation:
       required: true
       content:
@@ -1927,16 +1840,6 @@ components:
               credits: { type: integer, format: int64, minimum: 1 }
               operation_seq: { type: integer }
               ttl_seconds: { type: integer, minimum: 1, default: 900 }
-    CreatePaymentOrder:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: false
-            required: [credit_pack_id]
-            properties:
-              credit_pack_id: { $ref: "#/components/schemas/UUID" }
     CreateCreditPackPurchase:
       required: true
       content:
@@ -2251,9 +2154,9 @@ components:
               maxItems: 50
               uniqueItems: true
               items: { type: string, format: uri }
-            presentation: { type: string, enum: [inline, modal, provider_hosted] }
+            presentation: { type: string, const: redirect }
             recurring_mandate: { type: boolean, const: false }
-            confirmation: { type: string, enum: [webhook, poll_and_webhook] }
+            confirmation: { type: string, const: webhook }
     BillingPolicyMetadata:
       type: object
       required: [schema_version, defaults, options, constraints]
@@ -2583,15 +2486,6 @@ components:
         - payment_verification_failed
         - provider_unavailable
         - provider_invalid_response
-    CheckoutConfirmationResult:
-      type: object
-      additionalProperties: false
-      required: [status, payment_id, provider_payment_id, snapshot_url]
-      properties:
-        status: { type: string, enum: [processing, captured] }
-        payment_id: { $ref: "#/components/schemas/UUID" }
-        provider_payment_id: { type: string }
-        snapshot_url: { type: string, format: uri-reference }
     CancellationResult:
       type: object
       required: [id, status, cancel_at_period_end, revision, duplicate]
@@ -2821,43 +2715,6 @@ components:
         reserved: { type: integer, format: int64 }
         total_granted: { type: integer, format: int64 }
         usage_percent: { type: integer, minimum: 0, maximum: 100 }
-    PaymentOrder:
-      deprecated: true
-      type: object
-      additionalProperties: false
-      required: [payment_id, credit_pack_id, credits, checkout]
-      properties:
-        payment_id: { $ref: "#/components/schemas/UUID" }
-        credit_pack_id: { $ref: "#/components/schemas/UUID" }
-        credits: { type: integer, format: int64 }
-        checkout: { $ref: "#/components/schemas/LegacyPaymentOrderCheckout" }
-    LegacyPaymentOrderCheckout:
-      deprecated: true
-      type: object
-      additionalProperties: false
-      required: [provider, presentation, checkout_url, client_config, expires_at, success_url, cancel_url]
-      description: Provider-specific compatibility shape. New consumers use `Checkout` only.
-      properties:
-        provider: { type: string, const: razorpay }
-        presentation: { type: string, enum: [inline, modal, provider_hosted] }
-        checkout_url: { type: [string, "null"], format: uri }
-        client_config:
-          oneOf:
-            - $ref: "#/components/schemas/LegacyPaymentClientConfig"
-            - { type: "null" }
-        expires_at: { type: [string, "null"], format: date-time }
-        success_url: { type: [string, "null"], format: uri }
-        cancel_url: { type: [string, "null"], format: uri }
-    LegacyPaymentClientConfig:
-      deprecated: true
-      type: object
-      additionalProperties: false
-      required: [public_key, order_id, amount_minor, currency]
-      properties:
-        public_key: { type: string }
-        order_id: { type: string }
-        amount_minor: { type: integer, format: int64, minimum: 1 }
-        currency: { type: string }
     CreditPackPurchase:
       type: object
       additionalProperties: false
@@ -2894,7 +2751,7 @@ components:
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         provider: { type: string }
-        provider_order_id: { type: [string, "null"] }
+        provider_object_id: { type: [string, "null"] }
         provider_payment_id: { type: [string, "null"] }
         status: { type: string }
         amount_minor: { type: integer, format: int64 }
@@ -2912,7 +2769,7 @@ components:
     PaymentSupportRecord:
       type: object
       additionalProperties: false
-      required: [id, account_id, purpose, status, amount_minor, currency, provider, provider_environment, provider_object_id, provider_order_id, provider_payment_id, request_id, created_at, updated_at]
+      required: [id, account_id, purpose, status, amount_minor, currency, provider, provider_environment, provider_object_id, provider_payment_id, request_id, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         account_id: { $ref: "#/components/schemas/UUID" }
@@ -2923,7 +2780,6 @@ components:
         provider: { type: string }
         provider_environment: { type: string }
         provider_object_id: { type: [string, "null"] }
-        provider_order_id: { type: [string, "null"] }
         provider_payment_id: { type: [string, "null"] }
         request_id: { type: [string, "null"] }
         created_at: { type: string, format: date-time }
@@ -2951,14 +2807,14 @@ components:
     PaymentSupportProviderEvent:
       type: object
       additionalProperties: false
-      required: [provider, provider_environment, provider_merchant_account, event_id, event_type, provider_order_id, provider_payment_id, provider_refund_id, request_id, processed_at, received_at, created_at]
+      required: [provider, provider_environment, provider_merchant_account, event_id, event_type, provider_object_id, provider_payment_id, provider_refund_id, request_id, processed_at, received_at, created_at]
       properties:
         provider: { type: string }
         provider_environment: { type: string }
         provider_merchant_account: { type: string }
         event_id: { type: string }
         event_type: { type: string }
-        provider_order_id: { type: [string, "null"] }
+        provider_object_id: { type: [string, "null"] }
         provider_payment_id: { type: [string, "null"] }
         provider_refund_id: { type: [string, "null"] }
         request_id: { type: [string, "null"] }
@@ -3097,18 +2953,18 @@ components:
     ReconciliationIssue:
       type: object
       additionalProperties: false
-      required: [id, provider, provider_environment, account_id, payment_id, issue_type, status, provider_order_id, provider_payment_id, provider_refund_id, summary, details, first_detected_at, last_detected_at, acknowledged_at, resolved_at, resolution_note, version]
+      required: [id, provider, provider_environment, account_id, payment_id, issue_type, status, provider_object_id, provider_payment_id, provider_refund_id, summary, details, first_detected_at, last_detected_at, acknowledged_at, resolved_at, resolution_note, version]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
-        provider: { type: string, const: razorpay }
+        provider: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
         provider_environment: { type: string }
         account_id: { type: [string, "null"], format: uuid }
         payment_id: { type: [string, "null"], format: uuid }
         issue_type:
           type: string
-          enum: [provider_authentication, provider_order_missing, provider_response_invalid, orphan_order, captured_payment_missing, capture_mismatch, invoice_mismatch, ledger_mismatch, refund_mismatch]
+          enum: [provider_authentication, provider_object_missing, provider_response_invalid, orphan_object, captured_payment_missing, capture_mismatch, invoice_mismatch, ledger_mismatch, refund_mismatch, late_capture, payment_unresolved, provider_terminal_state]
         status: { type: string, enum: [open, acknowledged, resolved] }
-        provider_order_id: { type: [string, "null"] }
+        provider_object_id: { type: [string, "null"] }
         provider_payment_id: { type: [string, "null"] }
         provider_refund_id: { type: [string, "null"] }
         summary: { type: string }

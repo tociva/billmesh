@@ -65,7 +65,7 @@ func (a *API) traceHostedCheckoutByProviderObject(ctx context.Context, event str
 	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.subscription_transition_id,
 		cs.credit_pack_purchase_id,cs.purpose FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
 		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_merchant_account=$3
-		AND COALESCE(p.provider_object_id,p.provider_order_id)=$4`, identity.Provider, identity.Environment,
+		AND p.provider_object_id=$4`, identity.Provider, identity.Environment,
 		identity.MerchantAccount, objectReference).Scan(&row.id, &row.accountID, &row.paymentID, &row.transitionID, &row.purchaseID, &row.purpose)
 	if err == nil {
 		a.traceHostedCheckout(ctx, event, row, providerEventID, "", requestID)
@@ -80,7 +80,7 @@ func (a *API) observeHostedCheckoutByProviderObject(ctx context.Context, identit
 	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.subscription_transition_id,
 		cs.credit_pack_purchase_id,cs.purpose,cs.state FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
 		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_merchant_account=$3
-		AND COALESCE(p.provider_object_id,p.provider_order_id)=$4`, identity.Provider, identity.Environment,
+		AND p.provider_object_id=$4`, identity.Provider, identity.Environment,
 		identity.MerchantAccount, objectReference).Scan(&row.id, &row.accountID, &row.paymentID, &row.transitionID, &row.purchaseID, &row.purpose, &row.state)
 	if err == pgx.ErrNoRows {
 		return

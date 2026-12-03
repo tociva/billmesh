@@ -31,7 +31,7 @@ func TestHostedCheckoutTraceContainsOnlySafeCorrelationFields(t *testing.T) {
 			t.Fatalf("safe correlation %q missing from %s", expected, logLine)
 		}
 	}
-	for _, forbidden := range []string{"token", "token_hash", "amount", "currency", "success_url", "cancel_url", "provider_payment_id", "provider_order_id"} {
+	for _, forbidden := range []string{"token", "token_hash", "amount", "currency", "success_url", "cancel_url", "provider_payment_id", "provider_object_id"} {
 		if strings.Contains(strings.ToLower(logLine), forbidden) {
 			t.Fatalf("sensitive field %q found in checkout trace: %s", forbidden, logLine)
 		}

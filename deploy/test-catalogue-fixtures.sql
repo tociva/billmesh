@@ -28,9 +28,9 @@ VALUES (
 ON CONFLICT(slug) DO NOTHING;
 
 UPDATE products
-SET billing_policy = jsonb_set(billing_policy, '{checkout,presentation}', '"modal"'::jsonb, false)
+SET billing_policy = jsonb_set(billing_policy, '{checkout,presentation}', '"redirect"'::jsonb, false)
 WHERE slug IN ('daybook', 'taskmesh')
-  AND billing_policy->'checkout'->>'presentation' = 'provider_hosted';
+  AND billing_policy->'checkout'->>'presentation' <> 'redirect';
 
 UPDATE products
 SET billing_policy = jsonb_set(

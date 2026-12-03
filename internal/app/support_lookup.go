@@ -24,7 +24,6 @@ type supportPaymentRecord struct {
 	Provider            string    `json:"provider"`
 	ProviderEnvironment string    `json:"provider_environment"`
 	ProviderObjectID    *string   `json:"provider_object_id"`
-	ProviderOrderID     *string   `json:"provider_order_id"`
 	ProviderPaymentID   *string   `json:"provider_payment_id"`
 	RequestID           *string   `json:"request_id"`
 	CreatedAt           time.Time `json:"created_at"`
@@ -55,7 +54,7 @@ type supportProviderEvent struct {
 	MerchantAccount   string     `json:"provider_merchant_account"`
 	EventID           string     `json:"event_id"`
 	EventType         string     `json:"event_type"`
-	ProviderOrderID   *string    `json:"provider_order_id"`
+	ProviderObjectID  *string    `json:"provider_object_id"`
 	ProviderPaymentID *string    `json:"provider_payment_id"`
 	ProviderRefundID  *string    `json:"provider_refund_id"`
 	RequestID         *string    `json:"request_id"`
@@ -73,7 +72,7 @@ type supportLookupResponse struct {
 
 func (a *API) lookupPaymentSupport(w http.ResponseWriter, r *http.Request) {
 	keys := []string{"checkout_session_id", "subscription_transition_id", "credit_pack_purchase_id", "payment_id",
-		"provider_object_id", "provider_order_id", "provider_payment_id", "event_id", "request_id"}
+		"provider_object_id", "provider_payment_id", "event_id", "request_id"}
 	selected, value := "", ""
 	for _, key := range keys {
 		if len(r.URL.Query()[key]) > 1 {
@@ -189,7 +188,6 @@ func (a *API) supportPaymentIDs(r *http.Request, key, value string, scopeAccount
 		"credit_pack_purchase_id":    `SELECT payment_id FROM checkout_sessions WHERE credit_pack_purchase_id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
 		"payment_id":                 `SELECT id FROM payments WHERE id=$1::uuid AND ($2::uuid IS NULL OR account_id=$2)`,
 		"provider_object_id":         `SELECT id FROM payments WHERE provider_object_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
-		"provider_order_id":          `SELECT id FROM payments WHERE provider_order_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
 		"provider_payment_id":        `SELECT id FROM payments WHERE provider_payment_id=$1 AND ($2::uuid IS NULL OR account_id=$2)`,
 		"event_id":                   `SELECT e.billmesh_payment_id FROM provider_events e JOIN payments p ON p.id=e.billmesh_payment_id WHERE e.provider_event_id=$1 AND ($2::uuid IS NULL OR p.account_id=$2)`,
 		"request_id": `SELECT id FROM payments WHERE request_id=$1 AND ($2::uuid IS NULL OR account_id=$2)
@@ -215,9 +213,9 @@ func (a *API) supportPaymentIDs(r *http.Request, key, value string, scopeAccount
 func (a *API) supportPayment(r *http.Request, id uuid.UUID) (supportPaymentRecord, error) {
 	var payment supportPaymentRecord
 	err := a.pool.QueryRow(r.Context(), `SELECT id,account_id,purpose,status,amount_minor,currency,provider,provider_environment,
-		provider_object_id,provider_order_id,provider_payment_id,request_id,created_at,updated_at FROM payments WHERE id=$1`, id).
+		provider_object_id,provider_payment_id,request_id,created_at,updated_at FROM payments WHERE id=$1`, id).
 		Scan(&payment.ID, &payment.AccountID, &payment.Purpose, &payment.Status, &payment.AmountMinor, &payment.Currency,
-			&payment.Provider, &payment.ProviderEnvironment, &payment.ProviderObjectID, &payment.ProviderOrderID,
+			&payment.Provider, &payment.ProviderEnvironment, &payment.ProviderObjectID,
 			&payment.ProviderPaymentID, &payment.RequestID, &payment.CreatedAt, &payment.UpdatedAt)
 	return payment, err
 }
@@ -235,7 +233,7 @@ func (a *API) supportCheckout(r *http.Request, paymentID uuid.UUID) (supportChec
 
 func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentIDs []uuid.UUID, scopeAccountID *uuid.UUID) ([]supportProviderEvent, error) {
 	query := `SELECT provider,provider_environment,provider_merchant_account,provider_event_id,event_type,
-		provider_order_id,provider_payment_id,provider_refund_id,request_id,processed_at,received_at,created_at
+		provider_object_id,provider_payment_id,provider_refund_id,request_id,processed_at,received_at,created_at
 		FROM provider_events WHERE `
 	var argument any = value
 	switch key {
@@ -260,7 +258,7 @@ func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentI
 	for rows.Next() {
 		var event supportProviderEvent
 		if err := rows.Scan(&event.Provider, &event.Environment, &event.MerchantAccount, &event.EventID, &event.EventType,
-			&event.ProviderOrderID, &event.ProviderPaymentID, &event.ProviderRefundID,
+			&event.ProviderObjectID, &event.ProviderPaymentID, &event.ProviderRefundID,
 			&event.RequestID, &event.ProcessedAt, &event.ReceivedAt, &event.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -271,7 +269,7 @@ func (a *API) supportProviderEvents(r *http.Request, key, value string, paymentI
 
 func (a *API) supportReconciliationIssues(r *http.Request, paymentID uuid.UUID) ([]reconciliationIssueResponse, error) {
 	rows, err := a.pool.Query(r.Context(), `SELECT id,provider,provider_environment,account_id,payment_id,issue_type,status,
-		provider_order_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
+		provider_object_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
 		acknowledged_at,resolved_at,resolution_note,version FROM reconciliation_issues WHERE payment_id=$1 ORDER BY last_detected_at DESC,id LIMIT 100`, paymentID)
 	if err != nil {
 		return nil, err
@@ -281,7 +279,7 @@ func (a *API) supportReconciliationIssues(r *http.Request, paymentID uuid.UUID) 
 	for rows.Next() {
 		var issue reconciliationIssueResponse
 		if err := rows.Scan(&issue.ID, &issue.Provider, &issue.Environment, &issue.AccountID, &issue.PaymentID, &issue.IssueType,
-			&issue.Status, &issue.ProviderOrderID, &issue.ProviderPaymentID, &issue.ProviderRefundID, &issue.Summary, &issue.Details,
+			&issue.Status, &issue.ProviderObjectID, &issue.ProviderPaymentID, &issue.ProviderRefundID, &issue.Summary, &issue.Details,
 			&issue.FirstDetectedAt, &issue.LastDetectedAt, &issue.AcknowledgedAt, &issue.ResolvedAt, &issue.ResolutionNote, &issue.Version); err != nil {
 			return nil, err
 		}

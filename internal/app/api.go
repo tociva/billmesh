@@ -171,9 +171,6 @@ func (a *API) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /readyz", a.ready)
 	mux.HandleFunc("POST /v1/providers/razorpay/webhook", a.paymentWebhook)
-	// Retain the legacy callback while provider dashboards migrate to the
-	// adapter-isolated route above.
-	mux.HandleFunc("POST /v1/payments/webhook", a.paymentWebhook)
 	mux.Handle("GET /v1/hosted-checkout/session", a.hostedCheckoutHTTP(http.HandlerFunc(a.getHostedCheckoutSession)))
 	mux.Handle("GET /v1/hosted-checkout/session/status", a.hostedCheckoutHTTP(http.HandlerFunc(a.getHostedCheckoutSession)))
 	mux.Handle("POST /v1/hosted-checkout/session/launch", a.hostedCheckoutHTTP(http.HandlerFunc(a.launchHostedCheckoutSession)))
@@ -226,8 +223,6 @@ func (a *API) Handler() http.Handler {
 	protected.HandleFunc("POST /v1/installations/{id}/settle-active", auth.RequireClient(runtimeClients, true, a.settleInstallationExecution))
 	protected.HandleFunc("POST /v1/usage-events", auth.RequireClient(runtimeClients, true, a.recordUsage))
 	protected.HandleFunc("GET /v1/usage-events", auth.RequireClient(billingClients, true, a.listUsage))
-	protected.HandleFunc("POST /v1/payments/orders", auth.RequireClient(billingClients, true, a.createPaymentOrder))
-	protected.HandleFunc("POST /v1/payments/{id}/confirm", auth.RequireClient(billingClients, true, a.confirmRazorpayCheckout))
 	protected.HandleFunc("GET /v1/payments", auth.RequireClient(billingClients, true, a.listPayments))
 	protected.HandleFunc("GET /v1/invoices", auth.RequireClient(billingClients, true, a.listInvoices))
 	protected.HandleFunc("POST /v1/webhooks", auth.RequireClient(billingClients, true, a.registerWebhook))

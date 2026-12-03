@@ -42,7 +42,7 @@ func (failure *providerReconciliationError) Unwrap() error { return failure.caus
 type reconciliationCandidate struct {
 	id, accountID         uuid.UUID
 	attemptID             uuid.UUID
-	orderID, currency     string
+	objectID, currency    string
 	amount                int64
 	attempt, retrySeconds int
 }
@@ -63,7 +63,7 @@ func (w *Worker) reconcileProviderPayments(ctx context.Context) error {
 		return err
 	}
 	for _, item := range items {
-		observation, fetchErr := w.fetchProviderObservation(ctx, item.orderID, item.amount, item.currency)
+		observation, fetchErr := w.fetchProviderObservation(ctx, item.objectID, item.amount, item.currency)
 		if fetchErr != nil {
 			if err := w.recordReconciliationFailure(ctx, item, fetchErr); err != nil {
 				return err
@@ -127,8 +127,8 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 			LEFT JOIN subscription_transitions st ON st.id=pay.transition_id
 			JOIN products pr ON pr.id=COALESCE(cp.product_id,st.product_id)
 			WHERE pay.provider=$1 AND pay.status IN ('created','authorized')
-			AND pay.provider_environment=$2 AND COALESCE(pay.provider_object_id,pay.provider_order_id) IS NOT NULL
-			AND (pay.provider_merchant_account=$3 OR (pay.provider_merchant_account='legacy-unscoped' AND pay.checkout_contract='legacy_provider'))
+			AND pay.provider_environment=$2 AND pay.provider_object_id IS NOT NULL
+			AND pay.provider_merchant_account=$3
 			AND pay.reconciliation_outcome IS DISTINCT FROM 'attention_required'
 			AND COALESCE(pay.reconciliation_next_attempt_at,
 				pay.last_reconciled_at + COALESCE((pr.billing_policy->'projection'->>'reconciliation_seconds')::integer,300) * interval '1 second',
@@ -140,7 +140,7 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 				reconciliation_outcome='in_progress',reconciliation_error_code=NULL,
 				reconciliation_next_attempt_at=now()+($4::bigint * interval '1 second')
 			FROM candidates c WHERE pay.id=c.id
-			RETURNING pay.id,pay.account_id,COALESCE(pay.provider_object_id,pay.provider_order_id) AS provider_object_reference,pay.amount_minor,pay.currency,
+			RETURNING pay.id,pay.account_id,pay.provider_object_id AS provider_object_reference,pay.amount_minor,pay.currency,
 				pay.reconciliation_attempts,c.retry_seconds
 		)
 		SELECT id,account_id,provider_object_reference,amount_minor,currency,reconciliation_attempts,retry_seconds FROM claimed`,
@@ -150,7 +150,7 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 		}
 		for rows.Next() {
 			var item reconciliationCandidate
-			if err := rows.Scan(&item.id, &item.accountID, &item.orderID, &item.amount, &item.currency, &item.attempt, &item.retrySeconds); err != nil {
+			if err := rows.Scan(&item.id, &item.accountID, &item.objectID, &item.amount, &item.currency, &item.attempt, &item.retrySeconds); err != nil {
 				rows.Close()
 				return err
 			}
@@ -163,8 +163,8 @@ func (w *Worker) claimReconciliationCandidates(ctx context.Context) ([]reconcili
 		rows.Close()
 		for index := range items {
 			item := &items[index]
-			if err := tx.QueryRow(ctx, `INSERT INTO reconciliation_attempts(payment_id,outcome,provider_order_id)
-				VALUES($1,'in_progress',$2) RETURNING id`, item.id, item.orderID).Scan(&item.attemptID); err != nil {
+			if err := tx.QueryRow(ctx, `INSERT INTO reconciliation_attempts(payment_id,outcome,provider_object_id)
+				VALUES($1,'in_progress',$2) RETURNING id`, item.id, item.objectID).Scan(&item.attemptID); err != nil {
 				return err
 			}
 		}
@@ -182,14 +182,14 @@ func (w *Worker) applyReconciledCapture(ctx context.Context, item reconciliation
 			observation.EventReference = "reconciliation:" + observation.PaymentReference
 		}
 		payload, err := json.Marshal(map[string]any{
-			"payment_id": observation.PaymentReference, "order_id": observation.ObjectReference, "status": "captured",
+			"payment_id": observation.PaymentReference, "object_id": observation.ObjectReference, "status": "captured",
 			"amount": observation.Money.AmountMinor, "currency": observation.Money.Currency,
 		})
 		if err != nil {
 			return err
 		}
 		var eventID uuid.UUID
-		if err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,billmesh_payment_id,provider_order_id,provider_payment_id,
+		if err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,billmesh_payment_id,provider_object_id,provider_payment_id,
 			provider_environment,provider_merchant_account,received_at)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(provider,provider_environment,provider_merchant_account,provider_event_id) DO UPDATE
 			SET provider_event_id=excluded.provider_event_id RETURNING id`, observation.Identity.Provider, observation.EventReference,
@@ -260,8 +260,8 @@ func (w *Worker) recordReconciliationFailure(ctx context.Context, item reconcili
 		issueType := "provider_response_invalid"
 		if failure.code == "authentication" {
 			issueType = "provider_authentication"
-		} else if failure.code == "order_not_found" {
-			issueType = "provider_order_missing"
+		} else if failure.code == "object_not_found" {
+			issueType = "provider_object_missing"
 		} else if failure.code == "captured_payment_mismatch" {
 			issueType = "capture_mismatch"
 		} else if failure.code == "multiple_captured_payments" {
@@ -270,12 +270,12 @@ func (w *Worker) recordReconciliationFailure(ctx context.Context, item reconcili
 		return w.recordReconciliationAttention(ctx, item, issueType, "", failure.Error())
 	}
 	delay := reconciliationBackoff(item.attempt, item.id)
-	w.log.Warn("provider order reconciliation retry scheduled", "payment_id", item.id, "order_id", item.orderID, "error_code", failure.code, "attempt", item.attempt)
+	w.log.Warn("provider object reconciliation retry scheduled", "payment_id", item.id, "provider_object_id", item.objectID, "error_code", failure.code, "attempt", item.attempt)
 	return w.finishReconciliation(ctx, item, "retry_scheduled", failure.code, "", time.Now().UTC().Add(delay))
 }
 
 func (w *Worker) recordReconciliationAttention(ctx context.Context, item reconciliationCandidate, issueType, providerPaymentID, summary string) error {
-	w.log.Error("provider reconciliation requires attention", "payment_id", item.id, "order_id", item.orderID, "issue_type", issueType)
+	w.log.Error("provider reconciliation requires attention", "payment_id", item.id, "provider_object_id", item.objectID, "issue_type", issueType)
 	if w.metrics != nil {
 		w.metrics.paymentLifecycle("mismatched")
 	}
@@ -293,7 +293,7 @@ func (w *Worker) recordReconciliationAttention(ctx context.Context, item reconci
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 			Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 			AccountID: &item.accountID, PaymentID: &item.id,
-			Type: issueType, OrderID: item.orderID, PaymentRef: providerPaymentID, Summary: summary,
+			Type: issueType, ObjectID: item.objectID, PaymentRef: providerPaymentID, Summary: summary,
 		})
 	})
 	if err == nil && w.metrics != nil {
@@ -326,12 +326,12 @@ func classifyProviderReconciliationError(err error) *providerReconciliationError
 	return &providerReconciliationError{code: "transport", cause: err}
 }
 
-func (w *Worker) fetchProviderObservation(ctx context.Context, orderID string, expectedAmount int64, expectedCurrency string) (checkout.ProviderObservation, error) {
-	observation, err := w.provider.FetchPayment(ctx, checkout.FetchRequest{ObjectReference: orderID})
+func (w *Worker) fetchProviderObservation(ctx context.Context, objectID string, expectedAmount int64, expectedCurrency string) (checkout.ProviderObservation, error) {
+	observation, err := w.provider.FetchPayment(ctx, checkout.FetchRequest{ObjectReference: objectID})
 	if err != nil {
 		return checkout.ProviderObservation{}, reconciliationAdapterError(err)
 	}
-	if observation.Identity != w.providerIdentity() || observation.ObjectReference != orderID ||
+	if observation.Identity != w.providerIdentity() || observation.ObjectReference != objectID ||
 		observation.Verification != checkout.VerificationProviderFetch || observation.OccurredAt.IsZero() {
 		return checkout.ProviderObservation{}, &providerReconciliationError{code: "invalid_response", permanent: true}
 	}
@@ -356,7 +356,7 @@ func reconciliationAdapterError(err error) error {
 	case checkout.ProviderFailureAuthentication:
 		return &providerReconciliationError{code: "authentication", permanent: true, cause: err}
 	case checkout.ProviderFailureNotFound:
-		return &providerReconciliationError{code: "order_not_found", permanent: true, cause: err}
+		return &providerReconciliationError{code: "object_not_found", permanent: true, cause: err}
 	case checkout.ProviderFailureMalformedResponse:
 		return &providerReconciliationError{code: "invalid_response", permanent: true, cause: err}
 	case checkout.ProviderFailureConflict:
@@ -369,32 +369,32 @@ func reconciliationAdapterError(err error) error {
 }
 
 type reconciliationIssue struct {
-	Provider, Environment     string
-	MerchantAccount           string
-	AccountID, PaymentID      *uuid.UUID
-	Type, OrderID, PaymentRef string
-	RefundRef, Summary        string
-	Details                   map[string]any
+	Provider, Environment      string
+	MerchantAccount            string
+	AccountID, PaymentID       *uuid.UUID
+	Type, ObjectID, PaymentRef string
+	RefundRef, Summary         string
+	Details                    map[string]any
 }
 
 func upsertReconciliationIssue(ctx context.Context, tx pgx.Tx, issue reconciliationIssue) error {
 	if issue.Provider == "" {
-		issue.Provider = "razorpay"
+		return errors.New("reconciliation issue provider is required")
 	}
 	if issue.MerchantAccount == "" {
-		issue.MerchantAccount = "legacy-unscoped"
+		return errors.New("reconciliation issue merchant account is required")
 	}
 	if issue.Details == nil {
 		issue.Details = map[string]any{}
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO reconciliation_issues(provider,provider_environment,provider_merchant_account,account_id,payment_id,issue_type,
-		provider_order_id,provider_payment_id,provider_refund_id,summary,details)
+		provider_object_id,provider_payment_id,provider_refund_id,summary,details)
 		VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),$10,$11)
 		ON CONFLICT (provider,provider_environment,provider_merchant_account,issue_type,COALESCE(payment_id,'00000000-0000-0000-0000-000000000000'::uuid),
-			COALESCE(provider_order_id,''),COALESCE(provider_payment_id,''),COALESCE(provider_refund_id,'')) WHERE status<>'resolved'
+			COALESCE(provider_object_id,''),COALESCE(provider_payment_id,''),COALESCE(provider_refund_id,'')) WHERE status<>'resolved'
 		DO UPDATE SET last_detected_at=now(),summary=excluded.summary,details=excluded.details,version=reconciliation_issues.version+1`,
 		issue.Provider, issue.Environment, issue.MerchantAccount, issue.AccountID, issue.PaymentID, issue.Type,
-		issue.OrderID, issue.PaymentRef, issue.RefundRef, issue.Summary, issue.Details)
+		issue.ObjectID, issue.PaymentRef, issue.RefundRef, issue.Summary, issue.Details)
 	return err
 }
 
@@ -464,15 +464,14 @@ func (w *Worker) reconcileProviderObject(ctx context.Context, object checkout.Pr
 	}
 	identity := w.providerIdentity()
 	var accountID uuid.UUID
-	var storedObjectID, legacyOrderID *string
+	var storedObjectID *string
 	var receipt, environment, operation, currency, merchantAccount string
 	var amount int64
-	err := w.pool.QueryRow(ctx, `SELECT account_id,provider_object_id,provider_order_id,provider_receipt,provider_environment,
+	err := w.pool.QueryRow(ctx, `SELECT account_id,provider_object_id,provider_idempotency_reference,provider_environment,
 		operation_ref,amount_minor,currency,provider_merchant_account FROM payments WHERE id=$1 AND provider=$2
 		AND provider_environment=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
-		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, paymentID, identity.Provider, identity.Environment,
-		identity.MerchantAccount).Scan(&accountID, &storedObjectID, &legacyOrderID, &receipt, &environment, &operation, &amount, &currency, &merchantAccount)
+		AND provider_merchant_account=$4`, paymentID, identity.Provider, identity.Environment,
+		identity.MerchantAccount).Scan(&accountID, &storedObjectID, &receipt, &environment, &operation, &amount, &currency, &merchantAccount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w.recordOrphanObject(ctx, object, nil, "provider object references a missing Billmesh payment")
 	}
@@ -481,36 +480,23 @@ func (w *Worker) reconcileProviderObject(ctx context.Context, object checkout.Pr
 	}
 	expected := providerObjectExpectation{paymentID: paymentID, accountID: accountID, receipt: receipt, environment: environment,
 		operation: operation, currency: currency, amount: amount}
-	if !providerObjectMatchesPayment(object, expected) ||
-		(merchantAccount != identity.MerchantAccount && merchantAccount != "legacy-unscoped") {
+	if !providerObjectMatchesPayment(object, expected) || merchantAccount != identity.MerchantAccount {
 		return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 			return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 				Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 				AccountID: &accountID, PaymentID: &paymentID,
-				Type: "orphan_order", OrderID: object.ObjectReference, Summary: "provider object does not match its Billmesh payment",
+				Type: "orphan_object", ObjectID: object.ObjectReference, Summary: "provider object does not match its Billmesh payment",
 			})
 		})
 	}
-	if storedObjectID == nil && legacyOrderID != nil {
-		storedObjectID = legacyOrderID
-	}
 	if storedObjectID == nil {
-		_, err = w.pool.Exec(ctx, `UPDATE payments SET provider_order_id=$2,provider_object_id=$2,failure_reason=NULL,
-			reconciliation_outcome='order_recovered',reconciliation_next_attempt_at=now(),updated_at=now()
-			WHERE id=$1 AND provider_order_id IS NULL AND provider_object_id IS NULL`, paymentID, object.ObjectReference)
+		_, err = w.pool.Exec(ctx, `UPDATE payments SET provider_object_id=$2,failure_reason=NULL,
+			reconciliation_outcome='object_recovered',reconciliation_next_attempt_at=now(),updated_at=now()
+			WHERE id=$1 AND provider_object_id IS NULL`, paymentID, object.ObjectReference)
 		return err
 	}
 	if *storedObjectID != object.ObjectReference {
 		return w.recordOrphanObject(ctx, object, &paymentID, "provider object conflicts with the stored Billmesh object")
-	}
-	if legacyOrderID != nil && *legacyOrderID != object.ObjectReference {
-		return w.recordOrphanObject(ctx, object, &paymentID, "provider object conflicts with the stored legacy provider order")
-	}
-	if legacyOrderID == nil {
-		_, err = w.pool.Exec(ctx, `UPDATE payments SET provider_order_id=$2,provider_object_id=$2,failure_reason=NULL,
-			reconciliation_outcome='order_recovered',reconciliation_next_attempt_at=now(),updated_at=now()
-			WHERE id=$1 AND (provider_order_id IS NULL OR provider_order_id=$2)`, paymentID, object.ObjectReference)
-		return err
 	}
 	return nil
 }
@@ -529,7 +515,7 @@ func (w *Worker) recordOrphanObject(ctx context.Context, object checkout.Provide
 	if fetchErr != nil {
 		return fetchErr
 	}
-	issueType := "orphan_order"
+	issueType := "orphan_object"
 	if observation.Outcome == checkout.OutcomeCaptured {
 		issueType = "captured_payment_missing"
 	}
@@ -538,7 +524,7 @@ func (w *Worker) recordOrphanObject(ctx context.Context, object checkout.Provide
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 			Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 			PaymentID: paymentID, Type: issueType,
-			OrderID: object.ObjectReference, PaymentRef: observation.PaymentReference, Summary: summary,
+			ObjectID: object.ObjectReference, PaymentRef: observation.PaymentReference, Summary: summary,
 		})
 	})
 }
@@ -548,10 +534,10 @@ func (w *Worker) reconcileFinancialRecords(ctx context.Context) error {
 		return nil
 	}
 	identity := w.providerIdentity()
-	rows, err := w.pool.Query(ctx, `SELECT id,account_id,COALESCE(provider_object_id,provider_order_id),provider_payment_id,purpose,amount_minor,currency
+	rows, err := w.pool.Query(ctx, `SELECT id,account_id,provider_object_id,provider_payment_id,purpose,amount_minor,currency
 		FROM payments WHERE provider=$1 AND provider_environment=$2 AND status IN ('captured','refunded')
-		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
-		AND COALESCE(provider_object_id,provider_order_id) IS NOT NULL AND provider_payment_id IS NOT NULL
+		AND provider_merchant_account=$3
+		AND provider_object_id IS NOT NULL AND provider_payment_id IS NOT NULL
 		AND COALESCE(finance_reconciled_at,'epoch') <= now()-($4::bigint * interval '1 second')
 		ORDER BY COALESCE(finance_reconciled_at,'epoch'),id LIMIT 100`, identity.Provider, identity.Environment,
 		identity.MerchantAccount, int64(financeInterval/time.Second))
@@ -559,15 +545,15 @@ func (w *Worker) reconcileFinancialRecords(ctx context.Context) error {
 		return err
 	}
 	type financialCandidate struct {
-		id, accountID                uuid.UUID
-		orderID, paymentRef, purpose string
-		amount                       int64
-		currency                     string
+		id, accountID                 uuid.UUID
+		objectID, paymentRef, purpose string
+		amount                        int64
+		currency                      string
 	}
 	items := make([]financialCandidate, 0, 100)
 	for rows.Next() {
 		var item financialCandidate
-		if err := rows.Scan(&item.id, &item.accountID, &item.orderID, &item.paymentRef, &item.purpose, &item.amount, &item.currency); err != nil {
+		if err := rows.Scan(&item.id, &item.accountID, &item.objectID, &item.paymentRef, &item.purpose, &item.amount, &item.currency); err != nil {
 			rows.Close()
 			return err
 		}
@@ -579,28 +565,28 @@ func (w *Worker) reconcileFinancialRecords(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, item := range items {
-		if err := w.reconcileFinancialRecord(ctx, item.id, item.accountID, item.orderID, item.paymentRef, item.purpose, item.amount, item.currency); err != nil {
+		if err := w.reconcileFinancialRecord(ctx, item.id, item.accountID, item.objectID, item.paymentRef, item.purpose, item.amount, item.currency); err != nil {
 			w.log.Warn("financial reconciliation failed", "payment_id", item.id, "error", err)
 		}
 	}
 	return nil
 }
 
-func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accountID uuid.UUID, orderID, paymentRef, purpose string, amount int64, currency string) error {
+func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accountID uuid.UUID, objectID, paymentRef, purpose string, amount int64, currency string) error {
 	provider, err := w.provider.FetchPayment(ctx, checkout.FetchRequest{ObjectReference: paymentRef})
 	if err != nil {
 		if issueType, permanent := reconciliationAdapterIssue(err); permanent {
-			return w.recordFinanceIssue(ctx, paymentID, accountID, orderID, paymentRef, issueType,
+			return w.recordFinanceIssue(ctx, paymentID, accountID, objectID, paymentRef, issueType,
 				"provider payment lookup requires operator attention")
 		}
 		_, _ = w.pool.Exec(ctx, `UPDATE payments SET finance_reconciled_at=now(),finance_reconciliation_outcome='provider_unavailable' WHERE id=$1`, paymentID)
 		return reconciliationAdapterError(err)
 	}
-	if provider.Identity != w.providerIdentity() || provider.PaymentReference != paymentRef || provider.ObjectReference != orderID ||
+	if provider.Identity != w.providerIdentity() || provider.PaymentReference != paymentRef || provider.ObjectReference != objectID ||
 		provider.Money != (checkout.Money{AmountMinor: amount, Currency: currency}) ||
 		(provider.Outcome != checkout.OutcomeCaptured && provider.Outcome != checkout.OutcomeRefunded &&
 			provider.Outcome != checkout.OutcomePartiallyRefunded) {
-		return w.recordFinanceIssue(ctx, paymentID, accountID, orderID, paymentRef, "capture_mismatch", "captured provider payment does not match Billmesh")
+		return w.recordFinanceIssue(ctx, paymentID, accountID, objectID, paymentRef, "capture_mismatch", "captured provider payment does not match Billmesh")
 	}
 	var invoiceCount, fulfillmentCount, ledgerCount int
 	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM invoices WHERE payment_id=$1 AND status IN ('paid','refunded')
@@ -620,15 +606,15 @@ func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accoun
 		return err
 	}
 	if invoiceCount != 1 {
-		return w.recordFinanceIssue(ctx, paymentID, accountID, orderID, paymentRef, "invoice_mismatch", "captured payment does not have exactly one matching invoice")
+		return w.recordFinanceIssue(ctx, paymentID, accountID, objectID, paymentRef, "invoice_mismatch", "captured payment does not have exactly one matching invoice")
 	}
 	if fulfillmentCount != 1 || ledgerCount != 1 {
-		return w.recordFinanceIssue(ctx, paymentID, accountID, orderID, paymentRef, "ledger_mismatch", "captured payment is absent from the fulfilled ledger")
+		return w.recordFinanceIssue(ctx, paymentID, accountID, objectID, paymentRef, "ledger_mismatch", "captured payment is absent from the fulfilled ledger")
 	}
 	refunds, err := w.provider.ListProviderRefunds(ctx, paymentRef)
 	if err != nil {
 		if issueType, permanent := reconciliationAdapterIssue(err); permanent {
-			return w.recordFinanceIssue(ctx, paymentID, accountID, orderID, paymentRef, issueType,
+			return w.recordFinanceIssue(ctx, paymentID, accountID, objectID, paymentRef, issueType,
 				"provider refund inventory requires operator attention")
 		}
 		return reconciliationAdapterError(err)
@@ -646,7 +632,7 @@ func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accoun
 			return err
 		}
 		if matches != 1 {
-			return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, orderID, paymentRef, refund.RefundReference, "refund_mismatch", "provider refund does not match one Billmesh refund and credit note")
+			return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, objectID, paymentRef, refund.RefundReference, "refund_mismatch", "provider refund does not match one Billmesh refund and credit note")
 		}
 	}
 	rows, err := w.pool.Query(ctx, `SELECT provider_refund_id,amount_minor FROM refunds WHERE payment_id=$1`, paymentID)
@@ -663,7 +649,7 @@ func (w *Worker) reconcileFinancialRecord(ctx context.Context, paymentID, accoun
 		providerRefund, found := providerRefunds[refundID]
 		if !found || providerRefund.Money.AmountMinor != refundAmount || providerRefund.Money.Currency != currency {
 			rows.Close()
-			return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, orderID, paymentRef, refundID, "refund_mismatch", "Billmesh refund is absent or different in the provider records")
+			return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, objectID, paymentRef, refundID, "refund_mismatch", "Billmesh refund is absent or different in the provider records")
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -684,11 +670,11 @@ func reconciliationAdapterIssue(err error) (string, bool) {
 	return "provider_response_invalid", true
 }
 
-func (w *Worker) recordFinanceIssue(ctx context.Context, paymentID, accountID uuid.UUID, orderID, paymentRef, issueType, summary string) error {
-	return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, orderID, paymentRef, "", issueType, summary)
+func (w *Worker) recordFinanceIssue(ctx context.Context, paymentID, accountID uuid.UUID, objectID, paymentRef, issueType, summary string) error {
+	return w.recordFinanceIssueWithRefund(ctx, paymentID, accountID, objectID, paymentRef, "", issueType, summary)
 }
 
-func (w *Worker) recordFinanceIssueWithRefund(ctx context.Context, paymentID, accountID uuid.UUID, orderID, paymentRef, refundRef, issueType, summary string) error {
+func (w *Worker) recordFinanceIssueWithRefund(ctx context.Context, paymentID, accountID uuid.UUID, objectID, paymentRef, refundRef, issueType, summary string) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE payments SET finance_reconciled_at=now(),finance_reconciliation_outcome='mismatch' WHERE id=$1`, paymentID); err != nil {
 			return err
@@ -697,7 +683,7 @@ func (w *Worker) recordFinanceIssueWithRefund(ctx context.Context, paymentID, ac
 		return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 			Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 			AccountID: &accountID, PaymentID: &paymentID,
-			Type: issueType, OrderID: orderID, PaymentRef: paymentRef, RefundRef: refundRef, Summary: summary,
+			Type: issueType, ObjectID: objectID, PaymentRef: paymentRef, RefundRef: refundRef, Summary: summary,
 		})
 	})
 }

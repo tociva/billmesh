@@ -111,11 +111,10 @@ operation with a new key. Billmesh creates a new payable resource only after
 revalidating the server-owned amount, currency, product, and policy; the prior
 resource remains pollable as an immutable record of the terminal attempt.
 
-The legacy `POST /v1/payments/orders` response and
-`POST /v1/payments/{id}/confirm` callback are not part of the hosted checkout
-contract. They remain temporarily available only for the coordinated migration
-of existing first-party consumers and are removed after the compatibility
-window described below.
+Provider order creation and browser confirmation callbacks are not public
+Billmesh operations. Applications create a payable resource, follow its hosted
+checkout URL, and poll that same resource after returning. Only verified
+provider webhooks and reconciliation can advance authoritative payment state.
 
 ## Idempotency
 
@@ -157,23 +156,12 @@ URLs. It never includes the checkout token or a provider reference. The return
 page treats the URL as navigation context, fetches the resource under its normal
 application authorization, and trusts only the polled Billmesh state.
 
-## Compatibility and versioning
+## Versioning
 
-Hosted checkout is the only supported checkout shape for newly migrated
-consumers. Billmesh does not serve a response whose fields change according to
-provider. The current Razorpay-shaped contract is a pre-publication legacy
-surface for coordinated first-party migration, not an alternative v1 checkout
-mode.
-
-During the compatibility window:
-
-1. New hosted-checkout operations and response types are introduced.
-2. Console, Daybook, and other first-party consumers migrate to create,
-   redirect, return, and poll.
-3. Legacy payment-order creation and browser confirmation are marked deprecated
-   and excluded from newly generated consumer SDKs.
-4. After every supported consumer migrates and rollback observation completes,
-   legacy operations and schemas are removed.
+Hosted checkout is the only supported checkout shape. Billmesh does not serve a
+response whose fields change according to provider, and there is no
+provider-specific compatibility mode. Console, Daybook, and other consumers
+create a payable resource, redirect, return, and poll through the same contract.
 
 Additive purpose-specific fields may be introduced under `/v1`. Removing or
 changing a common checkout field, status, or failure-code meaning requires a

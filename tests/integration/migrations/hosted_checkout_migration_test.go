@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	"github.com/tociva/billmesh/internal/database"
-	"github.com/tociva/billmesh/tests/testkit"
 )
 
 func TestHostedCheckoutMigrationFromFreshDatabase(t *testing.T) {
@@ -47,112 +46,23 @@ func TestHostedCheckoutMigrationFromFreshDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	requireMigrationVersion(t, ctx, pool, 29)
+	requireMigrationVersion(t, ctx, pool, 30)
 	for _, table := range []string{"checkout_sessions", "credit_pack_purchases"} {
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx,
 			`SELECT to_regclass('billmesh.'||$1) IS NOT NULL`, table).Scan(&exists))
 		require.True(t, exists, table)
 	}
-}
-
-func TestHostedCheckoutMigrationUpgradeAndRollback(t *testing.T) {
-	ctx := context.Background()
-	databaseURL := requireDatabaseURL(t)
-	pool, err := pgxpool.New(ctx, databaseURL)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-
-	requireMigrationVersion(t, ctx, pool, 29)
-	testkit.Truncate(t, pool)
-
-	accountID := uuid.New()
-	paymentID := uuid.New()
-	operationRef := "hosted-rollback-guard-" + uuid.NewString()
-	_, err = pool.Exec(ctx, `INSERT INTO billing_accounts(id,name,external_ref)
-		VALUES($1,'Hosted migration rollback guard',$2)`, accountID, "migration-guard-"+uuid.NewString())
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO payments(
-		id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,
-		provider_environment,provider_merchant_account,checkout_contract
-	) VALUES($1,$2,'razorpay','created',500,'INR',$3,'credit_pack_purchase',
-		'test','merchant-test','hosted_v1')`, paymentID, accountID, operationRef)
-	require.NoError(t, err)
-
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 28)
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 27)
-	err = database.Migrate(ctx, databaseURL, "down")
-	require.ErrorContains(t, err, "cannot roll back hosted checkout migration while hosted_v1 payments contain evidence")
-	requireMigrationVersion(t, ctx, pool, 27)
-
-	_, err = pool.Exec(ctx, `DELETE FROM payments WHERE id=$1`, paymentID)
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `DELETE FROM billing_accounts WHERE id=$1`, accountID)
-	require.NoError(t, err)
-
-	legacyAccountID := uuid.New()
-	legacyPaymentID := uuid.New()
-	legacyOperationRef := "hosted-upgrade-" + uuid.NewString()
-	legacyOrderID := "order_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-
-	t.Cleanup(func() {
-		if migrateErr := database.Migrate(ctx, databaseURL, "up"); migrateErr != nil {
-			t.Errorf("restore migration 29 during cleanup: %v", migrateErr)
-			return
-		}
-		if _, deleteErr := pool.Exec(ctx, `DELETE FROM payments WHERE id=$1`, legacyPaymentID); deleteErr != nil {
-			t.Errorf("delete legacy payment fixture: %v", deleteErr)
-		}
-		if _, deleteErr := pool.Exec(ctx, `DELETE FROM billing_accounts WHERE id=$1`, legacyAccountID); deleteErr != nil {
-			t.Errorf("delete legacy account fixture: %v", deleteErr)
-		}
-	})
-
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 26)
-	requireTableAbsent(t, ctx, pool, "checkout_sessions")
-
-	_, err = pool.Exec(ctx, `INSERT INTO billing_accounts(id,name,external_ref)
-		VALUES($1,'Hosted migration legacy account',$2)`, legacyAccountID, "migration-legacy-"+uuid.NewString())
-	require.NoError(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO payments(
-		id,account_id,provider,provider_order_id,status,amount_minor,currency,
-		operation_ref,purpose,provider_receipt,provider_environment
-	) VALUES($1,$2,'razorpay',$3,'created',500,'INR',$4,'subscription',$5,'test')`,
-		legacyPaymentID, legacyAccountID, legacyOrderID, legacyOperationRef, "receipt-"+uuid.NewString()[:8])
-	require.NoError(t, err)
-
-	require.NoError(t, database.Migrate(ctx, databaseURL, "up"))
-	requireMigrationVersion(t, ctx, pool, 29)
-
-	var purpose, contract, merchantAccount, providerObjectID string
-	require.NoError(t, pool.QueryRow(ctx, `SELECT purpose,checkout_contract,
-		provider_merchant_account,provider_object_id FROM payments WHERE id=$1`, legacyPaymentID).
-		Scan(&purpose, &contract, &merchantAccount, &providerObjectID))
-	require.Equal(t, "subscription_transition", purpose)
-	require.Equal(t, "legacy_provider", contract)
-	require.Equal(t, "legacy-unscoped", merchantAccount)
-	require.Equal(t, legacyOrderID, providerObjectID)
-
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 28)
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 27)
-	require.NoError(t, database.Migrate(ctx, databaseURL, "down"))
-	requireMigrationVersion(t, ctx, pool, 26)
-	requireTableAbsent(t, ctx, pool, "checkout_sessions")
-
-	var restoredPurpose, restoredOrderID string
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT purpose,provider_order_id FROM payments WHERE id=$1`, legacyPaymentID).
-		Scan(&restoredPurpose, &restoredOrderID))
-	require.Equal(t, "subscription", restoredPurpose)
-	require.Equal(t, legacyOrderID, restoredOrderID)
-
-	require.NoError(t, database.Migrate(ctx, databaseURL, "up"))
-	requireMigrationVersion(t, ctx, pool, 29)
+	for _, column := range []string{"provider_order_id", "provider_receipt", "checkout_confirmation_hash", "checkout_confirmed_at"} {
+		requireColumnAbsent(t, ctx, pool, "payments", column)
+	}
+	for _, column := range []string{"provider_object_id", "provider_idempotency_reference"} {
+		requireColumnPresent(t, ctx, pool, "payments", column)
+	}
+	for _, table := range []string{"provider_events", "reconciliation_attempts", "reconciliation_issues"} {
+		requireColumnPresent(t, ctx, pool, table, "provider_object_id")
+		requireColumnAbsent(t, ctx, pool, table, "provider_order_id")
+	}
 }
 
 func requireDatabaseURL(t *testing.T) string {
@@ -180,10 +90,22 @@ func requireMigrationVersion(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	require.Equal(t, expected, version)
 }
 
-func requireTableAbsent(t *testing.T, ctx context.Context, pool *pgxpool.Pool, table string) {
+func requireColumnPresent(t *testing.T, ctx context.Context, pool *pgxpool.Pool, table, column string) {
 	t.Helper()
 	var exists bool
-	require.NoError(t, pool.QueryRow(ctx,
-		`SELECT to_regclass('billmesh.'||$1) IS NOT NULL`, table).Scan(&exists))
-	require.False(t, exists, table)
+	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema='billmesh' AND table_name=$1 AND column_name=$2
+	)`, table, column).Scan(&exists))
+	require.True(t, exists, table+"."+column)
+}
+
+func requireColumnAbsent(t *testing.T, ctx context.Context, pool *pgxpool.Pool, table, column string) {
+	t.Helper()
+	var exists bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema='billmesh' AND table_name=$1 AND column_name=$2
+	)`, table, column).Scan(&exists))
+	require.False(t, exists, table+"."+column)
 }

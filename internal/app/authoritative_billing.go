@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -286,8 +285,8 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		if err := a.ensureTransitionPaymentObject(r.Context(), existing.id); err != nil {
-			if isProviderOrderError(err) {
-				writeProviderOrderError(w, err)
+			if isProviderObjectError(err) {
+				writeProviderObjectError(w, err)
 			} else {
 				writeDBError(w, err)
 			}
@@ -339,29 +338,19 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	requiresPayment := plan.BillingModel == "paid" && (!hasCurrent || current.BillingModel == "free" || operation == "upgrade" || operation == "reactivate")
-	// During the rollout window, callers that supply the registered return URLs
-	// opt into hosted checkout. Legacy callers remain on their existing checkout
-	// contract until Phase 13 removes that compatibility path.
-	useHostedCheckout := requiresPayment &&
-		a.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeSubscriptionTransition, plan.Currency) &&
-		(in.SuccessURL != "" || in.CancelURL != "")
 	if requiresPayment && !plan.CheckoutEnabled {
 		writeError(w, http.StatusConflict, "checkout is not available for this plan")
 		return
 	}
-	if requiresPayment && !a.paymentProviderConfigured() {
+	if requiresPayment && (!a.paymentProviderConfigured() || !a.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeSubscriptionTransition, plan.Currency)) {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "payment checkout is not configured")
 		return
 	}
-	if requiresPayment && !useHostedCheckout && plan.BillingPolicy.Checkout.Presentation == "provider_hosted" && (a.provider == nil || a.provider.CheckoutURL() == "") {
-		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "provider-hosted checkout is not configured")
-		return
-	}
-	if useHostedCheckout && (in.SuccessURL == "" || in.CancelURL == "") {
+	if requiresPayment && (in.SuccessURL == "" || in.CancelURL == "") {
 		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_required", "hosted checkout requires success_url and cancel_url")
 		return
 	}
-	if useHostedCheckout && (claims == nil || a.validateHostedReturnURLs(claims.App, claims.Environment, in.SuccessURL, in.CancelURL) != nil) {
+	if requiresPayment && (claims == nil || a.validateHostedReturnURLs(claims.App, claims.Environment, in.SuccessURL, in.CancelURL) != nil) {
 		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not registered for the application and environment")
 		return
 	}
@@ -376,7 +365,7 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		checkoutExpiresAt = &expires
 	}
 	var hostedSession issuedHostedSession
-	if useHostedCheckout {
+	if requiresPayment {
 		hostedSession, err = a.issueHostedSession(claims, accountID, *checkoutExpiresAt, in.SuccessURL, in.CancelURL)
 		if err != nil {
 			writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "hosted checkout is unavailable")
@@ -454,20 +443,9 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 				return err
 			}
 			if requiresPayment {
-				if useHostedCheckout {
-					if err := a.insertHostedTransitionPayment(r.Context(), tx, claims, hostedSession, transitionID, paymentID,
-						accountID, plan, idempotencyKey, requestHash, w.Header().Get("X-Request-ID")); err != nil {
-						return err
-					}
-				} else {
-					operationRef := "transition:" + transitionID.String()
-					receipt := razorpayReceipt(a.providerEnvironment, operationRef)
-					if _, err := tx.Exec(r.Context(), `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,operation_ref,purpose,transition_id,
-					checkout_expires_at,provider_receipt,provider_environment,provider_merchant_account,request_id)
-					VALUES($1,$2,'razorpay','created',$3,$4,$5,'subscription_transition',$6,$7,$8,$9,$10,$11)`, paymentID, accountID, plan.PriceMinor, plan.Currency,
-						operationRef, transitionID, checkoutExpiresAt, receipt, a.providerEnvironment, a.provider.Identity().MerchantAccount, w.Header().Get("X-Request-ID")); err != nil {
-						return err
-					}
+				if err := a.insertHostedTransitionPayment(r.Context(), tx, claims, hostedSession, transitionID, paymentID,
+					accountID, plan, idempotencyKey, requestHash, w.Header().Get("X-Request-ID")); err != nil {
+					return err
 				}
 			}
 			if requiresPayment || effective == "period_end" {
@@ -482,8 +460,8 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 	}
 	if errors.Is(err, errTransitionReplay) {
 		if err := a.ensureTransitionPaymentObject(r.Context(), transitionID); err != nil {
-			if isProviderOrderError(err) {
-				writeProviderOrderError(w, err)
+			if isProviderObjectError(err) {
+				writeProviderObjectError(w, err)
 			} else {
 				writeDBError(w, err)
 			}
@@ -513,7 +491,7 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		writeDBError(w, err)
 		return
 	}
-	if requiresPayment && useHostedCheckout {
+	if requiresPayment {
 		a.metrics.checkoutSession(string(checkout.PurposeSubscriptionTransition), "created")
 		a.traceHostedCheckout(r.Context(), "created", hostedCheckoutSessionRow{
 			id: hostedSession.id, accountID: accountID, paymentID: paymentID, transitionID: &transitionID,
@@ -522,20 +500,15 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 	}
 
 	if requiresPayment {
-		var providerErr error
-		if useHostedCheckout {
-			_, providerErr = a.ensureHostedProviderObject(r.Context(), paymentID)
-		} else {
-			_, providerErr = a.ensureStoredRazorpayOrder(r.Context(), paymentID)
-		}
+		_, providerErr := a.ensureHostedProviderObject(r.Context(), paymentID)
 		if providerErr != nil {
 			failureCode := "provider_unavailable"
-			if errors.Is(providerErr, errInvalidProviderOrder) || errors.Is(providerErr, errProviderOrderRejected) {
+			if errors.Is(providerErr, errInvalidProviderObject) || errors.Is(providerErr, errProviderObjectRejected) {
 				failureCode = "provider_invalid_response"
 			}
 			_, _ = a.pool.Exec(r.Context(), `UPDATE subscription_transitions SET failure_code=$2,updated_at=now() WHERE id=$1`, transitionID, failureCode)
-			if isProviderOrderError(providerErr) {
-				writeProviderOrderError(w, providerErr)
+			if isProviderObjectError(providerErr) {
+				writeProviderObjectError(w, providerErr)
 			} else {
 				writeDBError(w, providerErr)
 			}
@@ -697,21 +670,20 @@ func (a *API) writeTransitionWithToken(w http.ResponseWriter, r *http.Request, i
 	}
 	var transitionID, productID, planID uuid.UUID
 	var subscriptionID, paymentID *uuid.UUID
-	var operation, effective, status, planFamilyID, planName, billingModel, currency, productSlug string
-	var failureCode, providerOrderID, successURL, cancelURL, checkoutContract *string
-	var price, revision, policyVersion int64
+	var operation, effective, status, planFamilyID, planName, productSlug string
+	var failureCode, successURL, cancelURL *string
+	var revision, policyVersion int64
 	var checkoutExpiryPtr, effectiveAtPtr *time.Time
-	var policy products.BillingPolicy
 	err = a.pool.QueryRow(r.Context(), `SELECT t.id,t.product_id,t.subscription_id,t.target_plan_id,t.target_plan_family_id,t.operation,t.effective,t.status,t.target_plan_name,
-		t.billing_model,t.price_minor,t.currency,t.checkout_expires_at,t.effective_at,t.failure_code,p.id,p.provider_order_id,p.checkout_contract,
-		COALESCE(br.revision,1),pr.slug,t.billing_policy_version,t.success_url,t.cancel_url,t.billing_policy
+		t.checkout_expires_at,t.effective_at,t.failure_code,p.id,
+		COALESCE(br.revision,1),pr.slug,t.billing_policy_version,t.success_url,t.cancel_url
 		FROM subscription_transitions t
 		JOIN products pr ON pr.id=t.product_id
 		LEFT JOIN payments p ON p.transition_id=t.id
 		LEFT JOIN billing_state_revisions br ON br.account_id=t.account_id AND br.product_id=t.product_id
 		WHERE t.id=$1 AND t.account_id=$2`, id, accountID).Scan(&transitionID, &productID, &subscriptionID, &planID, &planFamilyID, &operation, &effective,
-		&status, &planName, &billingModel, &price, &currency, &checkoutExpiryPtr, &effectiveAtPtr, &failureCode, &paymentID, &providerOrderID, &checkoutContract, &revision, &productSlug,
-		&policyVersion, &successURL, &cancelURL, &policy)
+		&status, &planName, &checkoutExpiryPtr, &effectiveAtPtr, &failureCode, &paymentID, &revision, &productSlug,
+		&policyVersion, &successURL, &cancelURL)
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -724,21 +696,10 @@ func (a *API) writeTransitionWithToken(w http.ResponseWriter, r *http.Request, i
 		SnapshotURL:          "/v1/billing-snapshot?product=" + productSlug,
 	}
 	if paymentID != nil {
-		if checkoutContract != nil && *checkoutContract == "hosted_v1" {
-			if checkoutToken != "" && status == string(checkout.StatusRequiresPayment) && checkoutExpiryPtr != nil &&
-				successURL != nil && cancelURL != nil && time.Now().UTC().Before(*checkoutExpiryPtr) {
-				hosted := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+checkoutToken, *checkoutExpiryPtr, *successURL, *cancelURL)
-				result.Checkout = &hosted
-			}
-		} else {
-			legacy := &checkoutResponse{Provider: "razorpay", Presentation: policy.Checkout.Presentation, ExpiresAt: checkoutExpiryPtr, SuccessURL: successURL, CancelURL: cancelURL}
-			if policy.Checkout.Presentation == "provider_hosted" && providerOrderID != nil {
-				value := a.provider.CheckoutURL() + "?order_id=" + url.QueryEscape(*providerOrderID)
-				legacy.CheckoutURL = &value
-			} else if providerOrderID != nil {
-				legacy.ClientConfig = &checkoutClientConfig{PublicKey: a.provider.PublicKey(), OrderID: *providerOrderID, AmountMinor: price, Currency: currency}
-			}
-			result.Checkout = legacy
+		if checkoutToken != "" && status == string(checkout.StatusRequiresPayment) && checkoutExpiryPtr != nil &&
+			successURL != nil && cancelURL != nil && time.Now().UTC().Before(*checkoutExpiryPtr) {
+			hosted := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+checkoutToken, *checkoutExpiryPtr, *successURL, *cancelURL)
+			result.Checkout = &hosted
 		}
 	}
 	w.Header().Set("ETag", billingETag(revision))

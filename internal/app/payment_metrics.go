@@ -17,8 +17,6 @@ var paymentMetricDefinitions = map[string]struct {
 	help string
 	kind string
 }{
-	"billmesh_razorpay_order_create_total":                       {"Razorpay order-create attempts and terminal outcomes.", "counter"},
-	"billmesh_razorpay_order_create_duration_seconds":            {"Razorpay order-create latency by terminal outcome.", "histogram"},
 	"billmesh_razorpay_webhook_requests_total":                   {"Razorpay webhook receipts and processing outcomes.", "counter"},
 	"billmesh_razorpay_webhook_processing_duration_seconds":      {"Razorpay webhook processing latency after signature verification.", "histogram"},
 	"billmesh_razorpay_webhook_acknowledgement_duration_seconds": {"End-to-end Razorpay webhook acknowledgement latency.", "histogram"},
@@ -121,13 +119,6 @@ func (m *paymentMetrics) observe(name string, labels metricLabels, duration time
 	histogram.count++
 	histogram.sum += value
 	m.mu.Unlock()
-}
-
-func (m *paymentMetrics) orderCreate(outcome string, duration time.Duration) {
-	m.increment("billmesh_razorpay_order_create_total", metricLabels{"outcome": outcome})
-	if outcome != "attempt" {
-		m.observe("billmesh_razorpay_order_create_duration_seconds", metricLabels{"outcome": outcome}, duration)
-	}
 }
 
 func (m *paymentMetrics) webhook(outcome string) {

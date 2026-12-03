@@ -30,7 +30,7 @@ func TestInternalSyntheticHostedCheckoutRollout(t *testing.T) {
 	h := testkit.NewHTTP(t)
 	admin := h.IssueToken(t, testkit.Unique("synthetic-admin"), "daybook", testkit.AllPermissions(), nil)
 	policy := products.DefaultBillingPolicy()
-	policy.Checkout.Presentation = "provider_hosted"
+	policy.Checkout.Presentation = "redirect"
 	policy.Checkout.AllowedRedirectOrigins = []string{"https://synthetic.billme.sh"}
 	productRaw := h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/admin/products", map[string]any{
 		"slug": "billmesh-synthetic", "name": "Billmesh Synthetic", "description": "Internal hosted checkout canary",

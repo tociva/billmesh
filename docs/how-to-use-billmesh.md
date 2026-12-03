@@ -226,10 +226,10 @@ Interpret the returned transition status as follows:
 - `failed`, `expired`, or `cancelled`: show a safe failure state and fetch the
   snapshot before offering another action.
 
-The typed `checkout` response is directly usable. For `modal` or `inline`
-presentation, use `client_config.public_key`, `order_id`, `amount_minor`, and
-`currency`. For `provider_hosted`, open `checkout_url`. Never construct a
-checkout from catalogue data or store a provider secret in the consumer.
+The typed `checkout` response always uses `presentation: redirect`. Navigate to
+its opaque Billmesh `url`, then poll the payable resource after returning.
+Never construct checkout from catalogue data, interpret provider references, or
+store a provider credential in the consumer.
 
 ### 6. Confirm effective access
 

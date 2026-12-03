@@ -89,7 +89,7 @@ func TestProviderReconciliationHTTPFailuresAreClassified(t *testing.T) {
 		permanent bool
 	}{
 		{http.StatusUnauthorized, "authentication", true},
-		{http.StatusNotFound, "order_not_found", true},
+		{http.StatusNotFound, "object_not_found", true},
 		{http.StatusTooManyRequests, "provider_transient", false},
 		{http.StatusInternalServerError, "provider_transient", false},
 	}

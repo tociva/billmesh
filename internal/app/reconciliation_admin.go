@@ -25,7 +25,7 @@ type reconciliationIssueResponse struct {
 	PaymentID         *uuid.UUID     `json:"payment_id"`
 	IssueType         string         `json:"issue_type"`
 	Status            string         `json:"status"`
-	ProviderOrderID   *string        `json:"provider_order_id"`
+	ProviderObjectID  *string        `json:"provider_object_id"`
 	ProviderPaymentID *string        `json:"provider_payment_id"`
 	ProviderRefundID  *string        `json:"provider_refund_id"`
 	Summary           string         `json:"summary"`
@@ -48,7 +48,7 @@ func (a *API) listReconciliationIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.pool.Query(r.Context(), `SELECT id,provider,provider_environment,account_id,payment_id,issue_type,status,
-		provider_order_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
+		provider_object_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
 		acknowledged_at,resolved_at,resolution_note,version FROM reconciliation_issues
 		WHERE ($1='all' OR status=$1) ORDER BY last_detected_at DESC,id LIMIT $2`, status, parseLimit(r))
 	if err != nil {
@@ -60,7 +60,7 @@ func (a *API) listReconciliationIssues(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item reconciliationIssueResponse
 		if err := rows.Scan(&item.ID, &item.Provider, &item.Environment, &item.AccountID, &item.PaymentID, &item.IssueType,
-			&item.Status, &item.ProviderOrderID, &item.ProviderPaymentID, &item.ProviderRefundID, &item.Summary, &item.Details,
+			&item.Status, &item.ProviderObjectID, &item.ProviderPaymentID, &item.ProviderRefundID, &item.Summary, &item.Details,
 			&item.FirstDetectedAt, &item.LastDetectedAt, &item.AcknowledgedAt, &item.ResolvedAt, &item.ResolutionNote, &item.Version); err != nil {
 			writeDBError(w, err)
 			return
@@ -146,10 +146,10 @@ func (a *API) actOnReconciliationIssue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		return tx.QueryRow(r.Context(), `SELECT id,provider,provider_environment,account_id,payment_id,issue_type,status,
-			provider_order_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
+			provider_object_id,provider_payment_id,provider_refund_id,summary,details,first_detected_at,last_detected_at,
 			acknowledged_at,resolved_at,resolution_note,version FROM reconciliation_issues WHERE id=$1`, issueID).
 			Scan(&response.ID, &response.Provider, &response.Environment, &response.AccountID, &response.PaymentID, &response.IssueType,
-				&response.Status, &response.ProviderOrderID, &response.ProviderPaymentID, &response.ProviderRefundID, &response.Summary,
+				&response.Status, &response.ProviderObjectID, &response.ProviderPaymentID, &response.ProviderRefundID, &response.Summary,
 				&response.Details, &response.FirstDetectedAt, &response.LastDetectedAt, &response.AcknowledgedAt, &response.ResolvedAt,
 				&response.ResolutionNote, &response.Version)
 	})

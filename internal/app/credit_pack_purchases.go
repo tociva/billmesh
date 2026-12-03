@@ -106,8 +106,8 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := a.ensureCreditPackPurchasePaymentObject(r.Context(), existingID); err != nil {
-			if isProviderOrderError(err) {
-				writeProviderOrderError(w, err)
+			if isProviderObjectError(err) {
+				writeProviderObjectError(w, err)
 			} else {
 				writeDBError(w, err)
 			}
@@ -177,8 +177,8 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, errTransitionReplay) {
 		if err := a.ensureCreditPackPurchasePaymentObject(r.Context(), purchaseID); err != nil {
-			if isProviderOrderError(err) {
-				writeProviderOrderError(w, err)
+			if isProviderObjectError(err) {
+				writeProviderObjectError(w, err)
 			} else {
 				writeDBError(w, err)
 			}
@@ -203,8 +203,8 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		purpose: string(checkout.PurposeCreditPackPurchase),
 	}, "", "", w.Header().Get("X-Request-ID"))
 	if _, err := a.ensureHostedProviderObject(r.Context(), paymentID); err != nil {
-		if isProviderOrderError(err) {
-			writeProviderOrderError(w, err)
+		if isProviderObjectError(err) {
+			writeProviderObjectError(w, err)
 		} else {
 			a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "attach_provider_object", err)
 			writeDBError(w, err)

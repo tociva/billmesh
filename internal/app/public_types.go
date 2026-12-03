@@ -9,30 +9,6 @@ import (
 	"github.com/tociva/billmesh/internal/products"
 )
 
-type checkoutClientConfig struct {
-	PublicKey   string `json:"public_key"`
-	OrderID     string `json:"order_id"`
-	AmountMinor int64  `json:"amount_minor"`
-	Currency    string `json:"currency"`
-}
-
-type checkoutResponse struct {
-	Provider     string                `json:"provider"`
-	Presentation string                `json:"presentation"`
-	CheckoutURL  *string               `json:"checkout_url"`
-	ClientConfig *checkoutClientConfig `json:"client_config"`
-	ExpiresAt    *time.Time            `json:"expires_at"`
-	SuccessURL   *string               `json:"success_url"`
-	CancelURL    *string               `json:"cancel_url"`
-}
-
-type paymentOrderResponse struct {
-	PaymentID    uuid.UUID        `json:"payment_id"`
-	CreditPackID uuid.UUID        `json:"credit_pack_id"`
-	Credits      int64            `json:"credits"`
-	Checkout     checkoutResponse `json:"checkout"`
-}
-
 type creditPackPurchaseResponse struct {
 	ID           uuid.UUID                `json:"id"`
 	CreditPackID uuid.UUID                `json:"credit_pack_id"`
@@ -46,7 +22,7 @@ type creditPackPurchaseResponse struct {
 type paymentResponse struct {
 	ID                uuid.UUID `json:"id"`
 	Provider          string    `json:"provider"`
-	ProviderOrderID   *string   `json:"provider_order_id"`
+	ProviderObjectID  *string   `json:"provider_object_id"`
 	ProviderPaymentID *string   `json:"provider_payment_id"`
 	Status            string    `json:"status"`
 	AmountMinor       int64     `json:"amount_minor"`
@@ -76,21 +52,21 @@ type invoiceListResponse struct {
 }
 
 type subscriptionTransitionResponse struct {
-	ID                   uuid.UUID  `json:"id"`
-	SubscriptionID       *uuid.UUID `json:"subscription_id"`
-	PlanID               uuid.UUID  `json:"plan_id"`
-	PlanFamilyID         string     `json:"plan_family_id"`
-	PlanName             string     `json:"plan_name"`
-	Operation            string     `json:"operation"`
-	Effective            string     `json:"effective"`
-	EffectiveAt          *time.Time `json:"effective_at"`
-	Status               string     `json:"status"`
-	BillingPolicyVersion int64      `json:"billing_policy_version"`
-	FailureCode          *string    `json:"failure_code"`
-	PaymentID            *uuid.UUID `json:"payment_id"`
-	Revision             int64      `json:"revision"`
-	SnapshotURL          string     `json:"snapshot_url"`
-	Checkout             any        `json:"checkout"`
+	ID                   uuid.UUID                `json:"id"`
+	SubscriptionID       *uuid.UUID               `json:"subscription_id"`
+	PlanID               uuid.UUID                `json:"plan_id"`
+	PlanFamilyID         string                   `json:"plan_family_id"`
+	PlanName             string                   `json:"plan_name"`
+	Operation            string                   `json:"operation"`
+	Effective            string                   `json:"effective"`
+	EffectiveAt          *time.Time               `json:"effective_at"`
+	Status               string                   `json:"status"`
+	BillingPolicyVersion int64                    `json:"billing_policy_version"`
+	FailureCode          *string                  `json:"failure_code"`
+	PaymentID            *uuid.UUID               `json:"payment_id"`
+	Revision             int64                    `json:"revision"`
+	SnapshotURL          string                   `json:"snapshot_url"`
+	Checkout             *checkout.HostedCheckout `json:"checkout"`
 }
 
 type billingSnapshotAccount struct {

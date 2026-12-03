@@ -64,7 +64,7 @@ smoke_payment:
   amount_minor: replace_with_minimum_non_zero_amount
   currency: INR
   billmesh_payment_id: pending
-  provider_order_id: pending
+  provider_object_id: pending
   provider_payment_id: pending
   captured_reference: pending
   single_fulfilment_reference: pending

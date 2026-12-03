@@ -13,9 +13,8 @@ func TestRazorpaySignatureVerificationUsesConstantTimeComparison(t *testing.T) {
 	}
 
 	expectedCalls := map[string]string{
-		"signature_security.go":    "Equal",
-		"razorpay_webhooks.go":     "secureHMACEqual",
-		"razorpay_confirmation.go": "secureHMACEqual",
+		"signature_security.go": "Equal",
+		"razorpay_webhooks.go":  "secureHMACEqual",
 	}
 	for filename, function := range expectedCalls {
 		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)

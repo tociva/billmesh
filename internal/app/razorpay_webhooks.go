@@ -273,7 +273,7 @@ func (a *API) logRazorpayWebhook(requestID string, event checkout.ProviderObserv
 		"event_type", event.ProviderEventType,
 		"provider_account_id", event.Identity.MerchantAccount,
 		"provider_payment_id", event.PaymentReference,
-		"provider_order_id", event.ObjectReference,
+		"provider_object_id", event.ObjectReference,
 		"provider_refund_id", event.RefundReference,
 		"supported", event.Supported)
 }
@@ -411,7 +411,7 @@ func (a *API) validateRazorpayEvent(ctx context.Context, event normalizedRazorpa
 			return errors.New("contradictory payment failure")
 		}
 		var exists bool
-		if err := a.pool.QueryRow(ctx, `SELECT true FROM payments WHERE provider=$1 AND provider_order_id=$2 AND provider_environment=$3`,
+		if err := a.pool.QueryRow(ctx, `SELECT true FROM payments WHERE provider=$1 AND provider_object_id=$2 AND provider_environment=$3`,
 			event.Identity.Provider, event.OrderID, event.Identity.Environment).Scan(&exists); err != nil || !exists {
 			return errors.New("unknown payment order")
 		}
@@ -421,7 +421,7 @@ func (a *API) validateRazorpayEvent(ctx context.Context, event normalizedRazorpa
 	}
 	var expectedAmount int64
 	var expectedCurrency string
-	if err := a.pool.QueryRow(ctx, `SELECT amount_minor,currency FROM payments WHERE provider=$1 AND provider_order_id=$2 AND provider_environment=$3`,
+	if err := a.pool.QueryRow(ctx, `SELECT amount_minor,currency FROM payments WHERE provider=$1 AND provider_object_id=$2 AND provider_environment=$3`,
 		event.Identity.Provider, event.OrderID, event.Identity.Environment).Scan(&expectedAmount, &expectedCurrency); err != nil {
 		return errors.New("unknown payment order")
 	}
@@ -454,8 +454,8 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 			if observation.ObjectReference != "" {
 				var paymentID uuid.UUID
 				if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
-				AND COALESCE(provider_object_id,provider_order_id)=$3
-				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+				AND provider_object_id=$3
+				AND provider_merchant_account=$4
 				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
 					observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 					billmeshPaymentID = &paymentID
@@ -466,7 +466,7 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 				var paymentID uuid.UUID
 				if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
 				AND provider_payment_id=$3
-				AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+				AND provider_merchant_account=$4
 				ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, observation.Identity.Provider,
 					observation.Identity.Environment, observation.PaymentReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 					billmeshPaymentID = &paymentID
@@ -475,7 +475,7 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 				}
 			}
 			err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,raw_payload,payload_sha256,provider_account_id,
-			billmesh_payment_id,request_id,provider_order_id,provider_payment_id,provider_refund_id,provider_environment,provider_merchant_account,received_at)
+			billmesh_payment_id,request_id,provider_object_id,provider_payment_id,provider_refund_id,provider_environment,provider_merchant_account,received_at)
 			VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,$14,$15)
 			ON CONFLICT(provider,provider_environment,provider_merchant_account,provider_event_id) DO NOTHING RETURNING id`,
 				observation.Identity.Provider, observation.EventReference, observation.ProviderEventType, string(raw), raw, digest, observation.Identity.MerchantAccount,
@@ -522,9 +522,9 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 func (a *API) recordRefundMismatch(ctx context.Context, event checkout.ProviderObservation) error {
 	var paymentID, accountID uuid.UUID
 	var orderID string
-	err := a.pool.QueryRow(ctx, `SELECT id,account_id,COALESCE(provider_object_id,provider_order_id,'') FROM payments
+	err := a.pool.QueryRow(ctx, `SELECT id,account_id,COALESCE(provider_object_id,'') FROM payments
 		WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		AND provider_merchant_account=$4
 		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, event.Identity.Provider,
 		event.Identity.Environment, event.PaymentReference, event.Identity.MerchantAccount).Scan(&paymentID, &accountID, &orderID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -539,7 +539,7 @@ func (a *API) recordRefundMismatch(ctx context.Context, event checkout.ProviderO
 	if err == nil {
 		issue.PaymentID = &paymentID
 		issue.AccountID = &accountID
-		issue.OrderID = orderID
+		issue.ObjectID = orderID
 	}
 	return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		return upsertReconciliationIssue(ctx, tx, issue)

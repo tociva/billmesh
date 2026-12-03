@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -50,143 +49,10 @@ func validateWebhookEventTypes(values []string) error {
 	return nil
 }
 
-func (a *API) createPaymentOrder(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		CreditPackID uuid.UUID `json:"credit_pack_id"`
-	}
-	if !decode(w, r, &in) {
-		return
-	}
-	if in.CreditPackID == uuid.Nil {
-		writeCodedError(w, http.StatusBadRequest, "credit_pack_id_required", "credit_pack_id is required")
-		return
-	}
-	accountID, err := a.accountIDForClaims(r.Context())
-	if err != nil {
-		writeCodedError(w, http.StatusNotFound, "billing_account_not_found", "billing account not found")
-		return
-	}
-	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" || len(key) > 200 {
-		writeCodedError(w, http.StatusBadRequest, "idempotency_key_required", "a valid Idempotency-Key header is required")
-		return
-	}
-	conn, err := a.pool.Acquire(r.Context())
-	if err != nil {
-		writeDBError(w, err)
-		return
-	}
-	defer conn.Release()
-	lockKey := "credit-pack-order:" + accountID.String() + ":" + key
-	if _, err := conn.Exec(r.Context(), `SELECT pg_advisory_lock(hashtextextended($1,0))`, lockKey); err != nil {
-		writeDBError(w, err)
-		return
-	}
-	defer func() {
-		unlockContext, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_, _ = conn.Exec(unlockContext, `SELECT pg_advisory_unlock(hashtextextended($1,0))`, lockKey)
-	}()
-	operationRef := "credit-pack:" + accountID.String() + ":" + key
-	var existingID, existingPackID uuid.UUID
-	err = conn.QueryRow(r.Context(), `SELECT id,credit_pack_id FROM payments WHERE operation_ref=$1`, operationRef).Scan(&existingID, &existingPackID)
-	if err == nil {
-		if existingPackID != in.CreditPackID {
-			writeCodedError(w, http.StatusConflict, "idempotency_conflict", "idempotency key was reused with a different request")
-			return
-		}
-		if _, err := a.ensureStoredRazorpayOrder(r.Context(), existingID); err != nil {
-			if isProviderOrderError(err) {
-				writeProviderOrderError(w, err)
-			} else {
-				writeDBError(w, err)
-			}
-			return
-		}
-		a.writeCreditPackOrder(w, r, existingID, http.StatusOK)
-		return
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		writeDBError(w, err)
-		return
-	}
-	var packID, productID uuid.UUID
-	var credits, price int64
-	var currency string
-	var policy products.BillingPolicy
-	err = conn.QueryRow(r.Context(), `SELECT cp.id,cp.product_id,cp.credits,cp.price_minor,cp.currency,p.billing_policy
-		FROM credit_packs cp JOIN products p ON p.id=cp.product_id WHERE cp.id=$1 AND cp.active AND p.active`, in.CreditPackID).
-		Scan(&packID, &productID, &credits, &price, &currency, &policy)
-	if err != nil {
-		writeCodedError(w, http.StatusBadRequest, "credit_pack_unavailable", "credit pack is not available")
-		return
-	}
-	if !a.canAccessProduct(r, productID) {
-		writeError(w, 403, "product not accessible")
-		return
-	}
-	if !a.paymentProviderConfigured() {
-		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "payment checkout is not configured")
-		return
-	}
-	if policy.Checkout.Presentation == "provider_hosted" && (a.provider == nil || a.provider.CheckoutURL() == "") {
-		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "provider-hosted checkout is not configured")
-		return
-	}
-	id := uuid.New()
-	expiresAt := time.Now().UTC().Add(30 * time.Minute)
-	receipt := razorpayReceipt(a.providerEnvironment, operationRef)
-	_, err = conn.Exec(r.Context(), `INSERT INTO payments(id,account_id,provider,status,amount_minor,currency,credit_pack_id,credits,operation_ref,
-		checkout_expires_at,provider_receipt,provider_environment,provider_merchant_account,request_id)
-		VALUES($1,$2,'razorpay','created',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, id, accountID, price, currency, packID, credits,
-		operationRef, expiresAt, receipt, a.providerEnvironment, a.provider.Identity().MerchantAccount, w.Header().Get("X-Request-ID"))
-	if err != nil {
-		writeDBError(w, err)
-		return
-	}
-	if _, err := a.ensureStoredRazorpayOrder(r.Context(), id); err != nil {
-		if isProviderOrderError(err) {
-			writeProviderOrderError(w, err)
-		} else {
-			writeDBError(w, err)
-		}
-		return
-	}
-	a.writeCreditPackOrder(w, r, id, http.StatusCreated)
-}
-
-func (a *API) writeCreditPackOrder(w http.ResponseWriter, r *http.Request, paymentID uuid.UUID, statusCode int) {
-	accountID, err := a.accountIDForClaims(r.Context())
-	if err != nil {
-		writeCodedError(w, http.StatusNotFound, "billing_account_not_found", "billing account not found")
-		return
-	}
-	var packID uuid.UUID
-	var orderID, currency string
-	var amount, credits int64
-	var expiresAt *time.Time
-	var policy products.BillingPolicy
-	err = a.pool.QueryRow(r.Context(), `SELECT p.credit_pack_id,p.provider_order_id,p.amount_minor,p.currency,p.credits,p.checkout_expires_at,pr.billing_policy
-		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id JOIN products pr ON pr.id=cp.product_id
-		WHERE p.id=$1 AND p.account_id=$2`, paymentID, accountID).Scan(&packID, &orderID, &amount, &currency, &credits, &expiresAt, &policy)
-	if err != nil {
-		writeDBError(w, err)
-		return
-	}
-	checkout := checkoutResponse{Provider: "razorpay", Presentation: policy.Checkout.Presentation, ExpiresAt: expiresAt}
-	if policy.Checkout.Presentation == "provider_hosted" {
-		value := a.provider.CheckoutURL() + "?order_id=" + url.QueryEscape(orderID)
-		checkout.CheckoutURL = &value
-	} else {
-		checkout.ClientConfig = &checkoutClientConfig{PublicKey: a.provider.PublicKey(), OrderID: orderID, AmountMinor: amount, Currency: currency}
-	}
-	writeJSON(w, statusCode, paymentOrderResponse{PaymentID: paymentID, CreditPackID: packID, Credits: credits, Checkout: checkout})
-}
-
 func refundPayment(ctx context.Context, tx pgx.Tx, identity checkout.AdapterIdentity, providerPaymentID, providerRefundID string, refundAmount int64, refundCurrency string) error {
 	var purpose string
 	if err := tx.QueryRow(ctx, `SELECT purpose FROM payments WHERE provider=$1 AND provider_environment=$2 AND provider_payment_id=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		AND provider_merchant_account=$4
 		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1`, identity.Provider, identity.Environment, providerPaymentID,
 		identity.MerchantAccount).Scan(&purpose); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -227,7 +93,7 @@ func refundCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.A
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,cp.product_id,p.amount_minor,p.credits,p.currency,p.status
 		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id
 		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_payment_id=$3
-		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.provider_merchant_account=$4
 		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p`, identity.Provider, identity.Environment,
 		providerPaymentID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &productID, &amount, &credits, &currency, &status); err != nil {
@@ -308,8 +174,8 @@ func applyProviderCapture(ctx context.Context, tx pgx.Tx, observation checkout.P
 	var amount int64
 	var currency string
 	err := tx.QueryRow(ctx, `SELECT purpose,amount_minor,currency FROM payments
-		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		WHERE provider=$1 AND provider_environment=$2 AND provider_object_id=$3
+		AND provider_merchant_account=$4
 		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
 		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
 		Scan(&purpose, &amount, &currency)
@@ -338,8 +204,8 @@ func applyProviderProcessing(ctx context.Context, tx pgx.Tx, observation checkou
 	var amount int64
 	var existingPaymentReference *string
 	err := tx.QueryRow(ctx, `SELECT id,purpose,status,provider_payment_id,amount_minor,currency FROM payments
-		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		WHERE provider=$1 AND provider_environment=$2 AND provider_object_id=$3
+		AND provider_merchant_account=$4
 		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
 		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
 		Scan(&paymentID, &purpose, &status, &existingPaymentReference, &amount, &currency)
@@ -394,8 +260,8 @@ func applyProviderFailure(ctx context.Context, tx pgx.Tx, observation checkout.P
 	var amount int64
 	var existingPaymentReference *string
 	err := tx.QueryRow(ctx, `SELECT id,account_id,purpose,status,provider_payment_id,amount_minor,currency FROM payments
-		WHERE provider=$1 AND provider_environment=$2 AND COALESCE(provider_object_id,provider_order_id)=$3
-		AND (provider_merchant_account=$4 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
+		WHERE provider=$1 AND provider_environment=$2 AND provider_object_id=$3
+		AND provider_merchant_account=$4
 		ORDER BY (provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, observation.Identity.Provider,
 		observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &purpose, &status, &existingPaymentReference, &amount, &currency)
@@ -499,9 +365,9 @@ func captureCreditPackPayment(ctx context.Context, tx pgx.Tx, identity checkout.
 		p.checkout_contract,cs.credit_pack_purchase_id,cp.validity_days
 		FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id
 		LEFT JOIN checkout_sessions cs ON cs.payment_id=p.id
-		WHERE p.provider=$1 AND p.provider_environment=$2 AND COALESCE(p.provider_object_id,p.provider_order_id)=$3
+		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_object_id=$3
 		AND p.purpose='credit_pack_purchase'
-		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.provider_merchant_account=$4
 		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p`, identity.Provider, identity.Environment,
 		orderID, identity.MerchantAccount).Scan(&payment, &account, &pack, &product, &credits, &amount, &currency,
 		&checkoutContract, &purchaseID, &validityDays)
@@ -607,9 +473,9 @@ func captureSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkou
 	var existingPaymentID *string
 	var amount int64
 	if err := tx.QueryRow(ctx, `SELECT p.id,p.account_id,p.transition_id,p.status,p.provider_payment_id,p.amount_minor,p.currency
-		FROM payments p WHERE p.provider=$1 AND p.provider_environment=$2 AND COALESCE(p.provider_object_id,p.provider_order_id)=$3
+		FROM payments p WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_object_id=$3
 		AND p.purpose='subscription_transition'
-		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.provider_merchant_account=$4
 		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE`, identity.Provider, identity.Environment,
 		orderID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &transitionID, &currentStatus, &existingPaymentID, &amount, &currency); err != nil {
@@ -692,7 +558,7 @@ func recordLateCaptureIssue(ctx context.Context, tx pgx.Tx, identity checkout.Ad
 	return upsertReconciliationIssue(ctx, tx, reconciliationIssue{
 		Provider: identity.Provider, Environment: identity.Environment, MerchantAccount: identity.MerchantAccount,
 		AccountID: &accountID, PaymentID: &paymentID, Type: "late_capture",
-		OrderID: objectReference, PaymentRef: paymentReference, Summary: summary,
+		ObjectID: objectReference, PaymentRef: paymentReference, Summary: summary,
 		Details: map[string]any{
 			"refund_mode": "operator_assisted_refund", "resource_reopened": false, "purpose_fulfilled": false,
 		},
@@ -711,7 +577,7 @@ func refundSubscriptionPayment(ctx context.Context, tx pgx.Tx, identity checkout
 		FROM payments p JOIN subscription_transitions t ON t.id=p.transition_id
 		JOIN subscriptions s ON s.id=t.subscription_id
 		WHERE p.provider=$1 AND p.provider_environment=$2 AND p.provider_payment_id=$3
-		AND (p.provider_merchant_account=$4 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.provider_merchant_account=$4
 		ORDER BY (p.provider_merchant_account=$4) DESC LIMIT 1 FOR UPDATE OF p,t`, identity.Provider, identity.Environment,
 		providerPaymentID, identity.MerchantAccount).
 		Scan(&paymentID, &accountID, &transitionID, &subscriptionID, &productID, &amount, &currency, &status, &policy); err != nil {
@@ -804,7 +670,7 @@ func (a *API) listPayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := parseLimit(r)
-	rows, err := a.pool.Query(r.Context(), `SELECT pay.id,pay.provider,pay.provider_order_id,pay.provider_payment_id,pay.status,pay.amount_minor,pay.currency,pay.created_at
+	rows, err := a.pool.Query(r.Context(), `SELECT pay.id,pay.provider,pay.provider_object_id,pay.provider_payment_id,pay.status,pay.amount_minor,pay.currency,pay.created_at
 		FROM payments pay LEFT JOIN credit_packs cp ON cp.id=pay.credit_pack_id
 		LEFT JOIN subscription_transitions st ON st.id=pay.transition_id
 		JOIN products p ON p.id=COALESCE(cp.product_id,st.product_id)
@@ -819,7 +685,7 @@ func (a *API) listPayments(w http.ResponseWriter, r *http.Request) {
 	items := make([]paymentResponse, 0, limit+1)
 	for rows.Next() {
 		var item paymentResponse
-		if err := rows.Scan(&item.ID, &item.Provider, &item.ProviderOrderID, &item.ProviderPaymentID, &item.Status, &item.AmountMinor, &item.Currency, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Provider, &item.ProviderObjectID, &item.ProviderPaymentID, &item.Status, &item.AmountMinor, &item.Currency, &item.CreatedAt); err != nil {
 			writeDBError(w, err)
 			return
 		}

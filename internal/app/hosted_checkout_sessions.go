@@ -231,7 +231,7 @@ func (a *API) insertHostedCheckoutSession(ctx context.Context, tx pgx.Tx, claims
 
 func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUID) (checkout.ProviderObject, error) {
 	if !a.hostedCheckoutConfigured() {
-		return checkout.ProviderObject{}, errProviderOrderUnavailable
+		return checkout.ProviderObject{}, errProviderObjectUnavailable
 	}
 	conn, err := a.pool.Acquire(ctx)
 	if err != nil {
@@ -256,7 +256,7 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 	err = conn.QueryRow(ctx, `SELECT p.id,p.account_id,p.amount_minor,p.currency,p.operation_ref,p.purpose,
 		cs.product_id,COALESCE(p.transition_id,cs.credit_pack_purchase_id),cs.id,
 		p.provider,p.provider_environment,p.provider_merchant_account,cs.adapter_contract_version,
-		p.provider_object_id,p.provider_receipt,cs.state,cs.expires_at
+		p.provider_object_id,p.provider_idempotency_reference,cs.state,cs.expires_at
 		FROM payments p
 		JOIN checkout_sessions cs ON cs.payment_id=p.id
 		WHERE p.id=$1 AND p.checkout_contract='hosted_v1'`, paymentID).Scan(
@@ -273,21 +273,21 @@ func (a *API) ensureHostedProviderObject(ctx context.Context, paymentID uuid.UUI
 		return checkout.ProviderObject{}, nil
 	}
 	if identity != a.hostedCheckout.provider.Identity() || request.Validate() != nil {
-		return checkout.ProviderObject{}, fmt.Errorf("%w: persisted provider pin is invalid", errInvalidProviderOrder)
+		return checkout.ProviderObject{}, fmt.Errorf("%w: persisted provider pin is invalid", errInvalidProviderObject)
 	}
 	if existing != nil && *existing != "" {
 		return checkout.ProviderObject{ObjectReference: *existing, IdempotencyReference: valueOrEmpty(receipt), Outcome: checkout.OutcomeCreated}, nil
 	}
 	created, err := a.hostedCheckout.provider.CreateOrRecover(ctx, request)
 	if err != nil {
-		mapped := mapProviderOrderError(err)
+		mapped := mapProviderObjectError(err)
 		_, _ = conn.Exec(ctx, `UPDATE payments SET failure_reason=$2,updated_at=now() WHERE id=$1`, paymentID, hostedProviderFailure(mapped))
 		return checkout.ProviderObject{}, mapped
 	}
 	if created.ObjectReference == "" || created.IdempotencyReference == "" {
-		return checkout.ProviderObject{}, fmt.Errorf("%w: provider object references are incomplete", errInvalidProviderOrder)
+		return checkout.ProviderObject{}, fmt.Errorf("%w: provider object references are incomplete", errInvalidProviderObject)
 	}
-	tag, err := conn.Exec(ctx, `UPDATE payments SET provider_object_id=$2,provider_order_id=$2,provider_receipt=$3,
+	tag, err := conn.Exec(ctx, `UPDATE payments SET provider_object_id=$2,provider_idempotency_reference=$3,
 		failure_reason=NULL,updated_at=now() WHERE id=$1 AND provider_object_id IS NULL`,
 		paymentID, created.ObjectReference, created.IdempotencyReference)
 	if err != nil {
@@ -310,7 +310,7 @@ func hostedProviderRecoveryEligible(purpose checkout.Purpose, state string, expi
 }
 
 func hostedProviderFailure(err error) string {
-	if errors.Is(err, errInvalidProviderOrder) || errors.Is(err, errProviderOrderRejected) {
+	if errors.Is(err, errInvalidProviderObject) || errors.Is(err, errProviderObjectRejected) {
 		return "provider_invalid_response"
 	}
 	return "provider_unavailable"
@@ -325,19 +325,15 @@ func valueOrEmpty(value *string) string {
 
 func (a *API) ensureTransitionPaymentObject(ctx context.Context, transitionID uuid.UUID) error {
 	var paymentID uuid.UUID
-	var contract string
-	err := a.pool.QueryRow(ctx, `SELECT id,checkout_contract FROM payments WHERE transition_id=$1`, transitionID).Scan(&paymentID, &contract)
+	err := a.pool.QueryRow(ctx, `SELECT id FROM payments WHERE transition_id=$1`, transitionID).Scan(&paymentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if contract == "hosted_v1" {
-		_, err = a.ensureHostedProviderObject(ctx, paymentID)
-		return err
-	}
-	return a.ensureTransitionRazorpayOrder(ctx, transitionID)
+	_, err = a.ensureHostedProviderObject(ctx, paymentID)
+	return err
 }
 
 func (a *API) ensureCreditPackPurchasePaymentObject(ctx context.Context, purchaseID uuid.UUID) error {

@@ -10,7 +10,7 @@ The support-safe lookup endpoint is:
 
 ```text
 GET /v1/admin/payments/lookup?payment_id=<uuid>
-GET /v1/admin/payments/lookup?provider_order_id=<order_id>
+GET /v1/admin/payments/lookup?provider_object_id=<order_id>
 GET /v1/admin/payments/lookup?provider_payment_id=<payment_id>
 GET /v1/admin/payments/lookup?event_id=<event_id>
 GET /v1/admin/payments/lookup?request_id=<request_id>

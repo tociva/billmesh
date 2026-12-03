@@ -81,7 +81,7 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 		w.metrics.set("billmesh_razorpay_payment_records", metricLabels{"state": state}, 0)
 	}
 	rows, err = w.pool.Query(ctx, `SELECT status::text,count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
-		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider')) GROUP BY status`,
+		AND provider_merchant_account=$3 GROUP BY status`,
 		identity.Provider, identity.Environment, identity.MerchantAccount)
 	if err != nil {
 		return err
@@ -103,8 +103,8 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 
 	var count int64
 	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments WHERE provider=$1 AND provider_environment=$2
-		AND (provider_merchant_account=$3 OR (provider_merchant_account='legacy-unscoped' AND checkout_contract='legacy_provider'))
-		AND status IN ('created','authorized') AND COALESCE(provider_object_id,provider_order_id) IS NOT NULL
+		AND provider_merchant_account=$3
+		AND status IN ('created','authorized') AND provider_object_id IS NOT NULL
 		AND reconciliation_outcome IS DISTINCT FROM 'attention_required'`, identity.Provider, identity.Environment, identity.MerchantAccount).Scan(&count); err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	}
 	w.metrics.set("billmesh_payment_webhook_backlog", metricLabels{"provider": providerLabel}, float64(count))
 
-	issueTypes := []string{"provider_authentication", "provider_order_missing", "provider_response_invalid", "orphan_order", "captured_payment_missing", "capture_mismatch", "invoice_mismatch", "ledger_mismatch", "refund_mismatch", "late_capture", "payment_unresolved", "provider_terminal_state"}
+	issueTypes := []string{"provider_authentication", "provider_object_missing", "provider_response_invalid", "orphan_object", "captured_payment_missing", "capture_mismatch", "invoice_mismatch", "ledger_mismatch", "refund_mismatch", "late_capture", "payment_unresolved", "provider_terminal_state"}
 	for _, issueType := range issueTypes {
 		w.metrics.set("billmesh_razorpay_reconciliation_issues", metricLabels{"type": issueType}, 0)
 		w.metrics.set("billmesh_payment_reconciliation_issues", metricLabels{"provider": providerLabel, "type": issueType}, 0)
@@ -149,7 +149,7 @@ func (w *Worker) refreshOperationalMetrics(ctx context.Context) error {
 	rows.Close()
 
 	if err := w.pool.QueryRow(ctx, `SELECT count(*) FROM payments p WHERE p.provider=$1 AND p.provider_environment=$2
-		AND (p.provider_merchant_account=$3 OR (p.provider_merchant_account='legacy-unscoped' AND p.checkout_contract='legacy_provider'))
+		AND p.provider_merchant_account=$3
 		AND p.status='captured' AND (
 		NOT EXISTS(SELECT 1 FROM invoices i WHERE i.payment_id=p.id) OR
 		(p.credit_pack_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM credit_grants g WHERE g.operation_ref='payment:'||p.id::text)) OR
@@ -200,7 +200,7 @@ func (w *Worker) purgeExpiredRazorpayPayloads(ctx context.Context) error {
 	}
 	w.metrics.set("billmesh_razorpay_raw_payloads_pending_purge", nil, float64(pending))
 	if _, err := w.pool.Exec(ctx, `UPDATE provider_events SET raw_payload=NULL,
-		payload=jsonb_strip_nulls(jsonb_build_object('retained',false,'provider_order_id',provider_order_id,
+		payload=jsonb_strip_nulls(jsonb_build_object('retained',false,'provider_object_id',provider_object_id,
 		'provider_payment_id',provider_payment_id,'provider_refund_id',provider_refund_id))
 		WHERE provider='razorpay' AND raw_payload IS NOT NULL AND received_at<$1`, cutoff); err != nil {
 		return err

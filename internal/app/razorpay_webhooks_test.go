@@ -108,7 +108,7 @@ func TestRazorpayWebhookRejectsUnsafeTransportAndParserInputsBeforePersistence(t
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodPost, "/v1/payments/webhook", bytes.NewReader(malformed))
+			request := httptest.NewRequest(http.MethodPost, "/v1/providers/razorpay/webhook", bytes.NewReader(malformed))
 			for _, value := range test.eventIDs {
 				request.Header.Add("X-Razorpay-Event-Id", value)
 			}
@@ -124,15 +124,19 @@ func TestRazorpayWebhookRejectsUnsafeTransportAndParserInputsBeforePersistence(t
 	}
 }
 
-func TestRazorpayWebhookHasIsolatedAndLegacyRoutes(t *testing.T) {
+func TestRazorpayWebhookHasProviderIsolatedRouteOnly(t *testing.T) {
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(ioDiscard{}, nil)))
-	for _, route := range []string{"/v1/providers/razorpay/webhook", "/v1/payments/webhook"} {
-		request := httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}"))
-		response := httptest.NewRecorder()
-		api.Handler().ServeHTTP(response, request)
-		if response.Code != http.StatusBadRequest {
-			t.Fatalf("route %s status = %d", route, response.Code)
-		}
+	request := httptest.NewRequest(http.MethodPost, "/v1/providers/razorpay/webhook", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	api.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("provider route status = %d", response.Code)
+	}
+	legacyRequest := httptest.NewRequest(http.MethodPost, "/v1/payments/webhook", strings.NewReader("{}"))
+	legacyResponse := httptest.NewRecorder()
+	api.Handler().ServeHTTP(legacyResponse, legacyRequest)
+	if legacyResponse.Code != http.StatusNotFound {
+		t.Fatalf("legacy route status = %d, want %d", legacyResponse.Code, http.StatusNotFound)
 	}
 }
 
@@ -160,7 +164,7 @@ func TestRazorpayWebhookAdmissionLimitsRateAndConcurrentWork(t *testing.T) {
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(ioDiscard{}, nil)))
 	api.ConfigureWebhookLimits(1, 1, 1)
 	request := func() *http.Request {
-		return httptest.NewRequest(http.MethodPost, "/v1/payments/webhook", strings.NewReader("{}"))
+		return httptest.NewRequest(http.MethodPost, "/v1/providers/razorpay/webhook", strings.NewReader("{}"))
 	}
 	first := httptest.NewRecorder()
 	api.paymentWebhook(first, request())

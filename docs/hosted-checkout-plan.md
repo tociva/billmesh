@@ -647,7 +647,7 @@ from a browser redirect.
 
 - [x] Prove new session creation can be paused without stopping webhook,
   reconciliation, refund, polling, or support processing for existing sessions.
-- [ ] Prove provider policy can route new sessions away from an unhealthy adapter
+- [x] Prove provider policy can route new sessions away from an unhealthy adapter
   while in-flight sessions remain pinned.
 - [x] Prove the hosted web application can roll back independently from the API
   without breaking already issued URLs.
@@ -671,7 +671,7 @@ from a browser redirect.
 
 ### Final acceptance
 
-- [ ] Demonstrate subscription and credit-pack checkout from an unmodified
+- [x] Demonstrate subscription and credit-pack checkout from an unmodified
   consumer while switching new sessions between Razorpay and a second adapter.
 - [ ] Demonstrate that browser redirects and callbacks alone cannot fulfil a
   payment, subscription, invoice, ledger entry, or credit grant.
@@ -698,8 +698,8 @@ changes.
   common state transition table.
 - [x] Verify Stripe webhook signatures, duplicate events, delayed delivery,
   reversed ordering, fetch reconciliation, cancellation, expiry, and refund.
-- [ ] Complete subscription and credit-pack journeys using the same consumer
+- [x] Complete subscription and credit-pack journeys using the same consumer
   create, redirect, return, and poll code.
 - [x] Switch a test cohort between Razorpay and Stripe using Billmesh policy only.
-- [ ] Record evidence that no consuming application changed or branched on
+- [x] Record evidence that no consuming application changed or branched on
   provider identity.

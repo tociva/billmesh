@@ -12,8 +12,6 @@ import (
 
 func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *testing.T) {
 	metrics := newPaymentMetrics()
-	metrics.orderCreate("attempt", 0)
-	metrics.orderCreate("success", 125*time.Millisecond)
 	metrics.webhook("received")
 	metrics.webhook("signature_failure")
 	metrics.providerWebhook("razorpay", "signature_failure")
@@ -40,8 +38,6 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 	}
 	body := response.Body.String()
 	for _, expected := range []string{
-		`billmesh_razorpay_order_create_total{outcome="attempt"} 1`,
-		`billmesh_razorpay_order_create_duration_seconds_bucket{outcome="success",le="0.25"} 1`,
 		`billmesh_razorpay_webhook_requests_total{outcome="signature_failure"} 1`,
 		`billmesh_payment_webhook_requests_total{outcome="signature_failure",provider="razorpay"} 1`,
 		`billmesh_razorpay_provider_api_requests_total{operation="create_order",outcome="rate_limited",status_class="4xx"} 1`,
@@ -61,7 +57,7 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 			t.Fatalf("metric %q missing from:\n%s", expected, body)
 		}
 	}
-	for _, forbiddenLabel := range []string{"account_id=", "customer_id=", "payment_id=", "provider_order_id=", "event_id=", "request_id="} {
+	for _, forbiddenLabel := range []string{"account_id=", "customer_id=", "payment_id=", "provider_object_id=", "event_id=", "request_id="} {
 		if strings.Contains(body, forbiddenLabel) {
 			t.Fatalf("high-cardinality label %q found in metrics", forbiddenLabel)
 		}
