@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tociva/billmesh/internal/products"
 	"github.com/tociva/billmesh/tests/testkit"
 )
 
@@ -29,8 +30,11 @@ type cataloguePlan struct {
 func TestJOURNEYPRD001Through004CatalogueLifecycleAndSubscriptionSnapshots(t *testing.T) {
 	h := testkit.NewHTTP(t)
 	admin := h.IssueToken(t, testkit.Unique("catalogue-admin"), "daybook", testkit.AllPermissions(), nil)
+	policy := products.DefaultBillingPolicy()
+	policy.Checkout.AllowedRedirectOrigins = []string{"https://app.daybook.test"}
 	product := testkit.Decode[catalogueProduct](t, h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/admin/products", map[string]any{
-		"slug": testkit.Unique("journey-product"), "name": "Journey Product", "description": "Lifecycle coverage",
+		"slug": "journey-product", "name": "Journey Product", "description": "Lifecycle coverage",
+		"billing_policy": policy,
 		"entitlement_schema": map[string]any{"fields": []any{
 			map[string]any{"key": "reports", "label": "Reports", "type": "boolean", "required": true},
 			map[string]any{"key": "members", "label": "Maximum members", "type": "integer", "required": true, "minimum": 0},

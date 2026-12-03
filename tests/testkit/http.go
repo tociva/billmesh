@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -581,7 +582,31 @@ func launchHostedPayable(t *testing.T, h *HTTP, checkoutView *struct {
 	if checkoutView == nil || checkoutView.URL == "" {
 		t.Fatal("hosted payable omitted checkout URL")
 	}
-	status, launchRaw := LaunchHostedCheckout(t, h, checkoutView.URL)
+	return LaunchHostedCheckoutFixture(t, h, checkoutView.URL)
+}
+
+// LaunchHostedCheckoutFixture reads authoritative amount and currency display
+// data from the hosted session and provider launch fields from the launch
+// response. Amount and currency deliberately do not belong to provider config.
+func LaunchHostedCheckoutFixture(t *testing.T, h *HTTP, checkoutURL string) ProviderObjectFixture {
+	t.Helper()
+	checkoutToken := hostedCheckoutToken(t, checkoutURL)
+	sessionStatus, sessionRaw, _ := h.JSONWithHeaders(t, http.MethodGet, "/v1/hosted-checkout/session", nil, "",
+		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+	if sessionStatus != http.StatusOK {
+		t.Fatalf("read hosted checkout: want status %d, got %d: %s", http.StatusOK, sessionStatus, sessionRaw)
+	}
+	session := Decode[struct {
+		Display struct {
+			AmountMinor string `json:"amount_minor"`
+			Currency    string `json:"currency"`
+		} `json:"display"`
+	}](t, sessionRaw)
+	amountMinor, err := strconv.ParseInt(session.Display.AmountMinor, 10, 64)
+	if err != nil || amountMinor <= 0 || session.Display.Currency == "" {
+		t.Fatalf("hosted checkout display is incomplete: %s", sessionRaw)
+	}
+	status, launchRaw := LaunchHostedCheckout(t, h, checkoutURL)
 	if status != http.StatusOK {
 		t.Fatalf("launch hosted checkout: want status %d, got %d: %s", http.StatusOK, status, launchRaw)
 	}
@@ -590,14 +615,23 @@ func launchHostedPayable(t *testing.T, h *HTTP, checkoutView *struct {
 		Mode    string                `json:"mode"`
 		Config  ProviderObjectFixture `json:"config"`
 	}](t, launchRaw)
-	if launch.Adapter != "razorpay" || launch.Mode != "sdk" || launch.Config.OrderID == "" ||
-		launch.Config.AmountMinor <= 0 || launch.Config.Currency == "" {
+	if launch.Adapter != "razorpay" || launch.Mode != "sdk" || launch.Config.OrderID == "" {
 		t.Fatalf("hosted checkout launch is incomplete: %s", launchRaw)
 	}
+	launch.Config.AmountMinor = amountMinor
+	launch.Config.Currency = session.Display.Currency
 	return launch.Config
 }
 
 func LaunchHostedCheckout(t *testing.T, h *HTTP, checkoutURL string) (int, []byte) {
+	t.Helper()
+	checkoutToken := hostedCheckoutToken(t, checkoutURL)
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "",
+		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+	return status, raw
+}
+
+func hostedCheckoutToken(t *testing.T, checkoutURL string) string {
 	t.Helper()
 	parsed, err := url.Parse(checkoutURL)
 	if err != nil {
@@ -607,9 +641,7 @@ func LaunchHostedCheckout(t *testing.T, h *HTTP, checkoutURL string) (int, []byt
 	if checkoutToken == "" || checkoutToken == parsed.Path {
 		t.Fatalf("hosted checkout URL has no token: %s", checkoutURL)
 	}
-	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "",
-		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
-	return status, raw
+	return checkoutToken
 }
 
 func CreateFundedWallet(t *testing.T, h *HTTP, account, token string) string {

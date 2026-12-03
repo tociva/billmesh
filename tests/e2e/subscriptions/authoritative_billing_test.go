@@ -46,17 +46,7 @@ func launchTransitionCheckout(t *testing.T, h *testkit.HTTP, transition transiti
 	if transition.Checkout == nil || transition.Checkout.URL == "" {
 		t.Fatal("paid transition omitted hosted checkout URL")
 	}
-	status, raw := testkit.LaunchHostedCheckout(t, h, transition.Checkout.URL)
-	if status != http.StatusOK {
-		t.Fatalf("launch hosted transition returned %d: %s", status, raw)
-	}
-	launch := testkit.Decode[struct {
-		Config testkit.ProviderObjectFixture `json:"config"`
-	}](t, raw)
-	if launch.Config.OrderID == "" || launch.Config.AmountMinor <= 0 || launch.Config.Currency == "" {
-		t.Fatalf("hosted transition launch is incomplete: %s", raw)
-	}
-	return launch.Config
+	return testkit.LaunchHostedCheckoutFixture(t, h, transition.Checkout.URL)
 }
 
 type snapshotResponse struct {
