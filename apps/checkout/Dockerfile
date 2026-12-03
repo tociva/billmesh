@@ -13,6 +13,7 @@ FROM nginx:1.27-alpine
 
 ENV CHECKOUT_API_BASE_URL=https://api.billme.sh \
     CHECKOUT_ASSET_ORIGIN=https://assets.billme.sh \
+    CHECKOUT_RELEASE_ID=local \
     NGINX_ENVSUBST_FILTER=CHECKOUT_
 
 COPY apps/checkout/deploy/default.conf.template /etc/nginx/templates/default.conf.template

@@ -1,5 +1,6 @@
 {
   "apiBaseUrl": "http://127.0.0.1:8080",
   "assetOrigins": ["https://assets.billme.sh"],
-  "pollDelaysMs": [1000, 2000, 3000, 5000, 8000, 13000, 21000]
+  "pollDelaysMs": [1000, 2000, 3000, 5000, 8000, 13000, 21000],
+  "releaseId": "local"
 }

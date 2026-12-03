@@ -70,6 +70,7 @@ describe('CheckoutFlowService', () => {
               assetOrigins: ['https://assets.billme.sh'],
               pollDelaysMs: [0, 0],
               apiBaseUrl: 'https://api.example',
+              releaseId: 'test-release',
             },
           },
         },

@@ -1,0 +1,123 @@
+name: Roll back hosted checkout on Cloudflare Pages (development)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deployment_id:
+        description: Successful production Pages deployment UUID to restore
+        required: true
+        type: string
+      confirm:
+        description: Type ROLLBACK
+        required: true
+        type: string
+      reason:
+        description: Incident or change reference
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: development-checkout
+    concurrency:
+      group: deploy-checkout-development
+      cancel-in-progress: false
+    steps:
+      - name: Validate rollback request
+        env:
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          CONFIRM: ${{ inputs.confirm }}
+          REASON: ${{ inputs.reason }}
+          CHECKOUT_PUBLIC_URL: ${{ vars.CHECKOUT_PUBLIC_URL }}
+          CHECKOUT_API_BASE_URL: ${{ vars.CHECKOUT_API_BASE_URL }}
+          CF_CHECKOUT_PROJECT_NAME: ${{ vars.CF_CHECKOUT_PROJECT_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "${CONFIRM}" == ROLLBACK ]]
+          [[ "${DEPLOYMENT_ID}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]
+          [[ -n "${REASON//[[:space:]]/}" && "${#REASON}" -le 200 ]]
+          [[ "${REASON}" != *$'\n'* && "${REASON}" != *$'\r'* ]]
+          [[ "${CHECKOUT_PUBLIC_URL}" =~ ^https://[^/]+/?$ ]]
+          [[ "${CHECKOUT_API_BASE_URL}" =~ ^https://[^/]+/?$ ]]
+          [[ "${CF_CHECKOUT_PROJECT_NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          [[ "${CLOUDFLARE_ACCOUNT_ID}" =~ ^[0-9a-fA-F]{32}$ ]]
+          [[ -n "${CLOUDFLARE_API_TOKEN}" ]]
+      - name: Validate production rollback target
+        env:
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          CF_CHECKOUT_PROJECT_NAME: ${{ vars.CF_CHECKOUT_PROJECT_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          target="${RUNNER_TEMP}/checkout-rollback-target.json"
+          curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${CF_CHECKOUT_PROJECT_NAME}/deployments/${DEPLOYMENT_ID}" \
+            --output "${target}"
+          jq -e --arg id "${DEPLOYMENT_ID}" --arg project "${CF_CHECKOUT_PROJECT_NAME}" \
+            '.success == true and .result.id == $id and .result.project_name == $project and .result.environment == "production" and .result.latest_stage.status == "success"' \
+            "${target}" >/dev/null
+          release_id="$(jq -r '.result.deployment_trigger.metadata.commit_hash // empty' "${target}")"
+          [[ "${release_id}" =~ ^[A-Za-z0-9._-]{1,128}$ ]]
+          echo "TARGET_RELEASE_ID=${release_id}" >>"${GITHUB_ENV}"
+      - name: Restore previous production deployment
+        env:
+          DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+          CF_CHECKOUT_PROJECT_NAME: ${{ vars.CF_CHECKOUT_PROJECT_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          result="${RUNNER_TEMP}/checkout-rollback-result.json"
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${CF_CHECKOUT_PROJECT_NAME}/deployments/${DEPLOYMENT_ID}/rollback" \
+            --output "${result}"
+          jq -e --arg id "${DEPLOYMENT_ID}" '.success == true and .result.id == $id' "${result}" >/dev/null
+      - name: Verify restored checkout release
+        env:
+          CHECKOUT_PUBLIC_URL: ${{ vars.CHECKOUT_PUBLIC_URL }}
+          CHECKOUT_API_BASE_URL: ${{ vars.CHECKOUT_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 "${CHECKOUT_PUBLIC_URL}/health.json" >/dev/null
+          matched=false
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error "${CHECKOUT_PUBLIC_URL}/config/config.json" | jq -e \
+              --arg api "${CHECKOUT_API_BASE_URL}" --arg release "${TARGET_RELEASE_ID}" \
+              '.apiBaseUrl == $api and .releaseId == $release' >/dev/null; then
+              matched=true
+              break
+            fi
+            [[ "${attempt}" -lt 12 ]] && sleep 5
+          done
+          [[ "${matched}" == true ]]
+          headers="${RUNNER_TEMP}/checkout-rollback-headers.txt"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --dump-header "${headers}" \
+            "${CHECKOUT_PUBLIC_URL}/session/rollback-health-check" --output /dev/null
+          grep -iq '^cache-control: no-store' "${headers}"
+          grep -iq '^referrer-policy: no-referrer' "${headers}"
+      - name: Publish rollback summary
+        env:
+          REASON: ${{ inputs.reason }}
+        run: |
+          {
+            echo '### development-checkout Cloudflare Pages rollback'
+            echo '- Deployment: `${{ inputs.deployment_id }}`'
+            echo "- Release: \`${TARGET_RELEASE_ID}\`"
+            echo '- Requested by: `${{ github.actor }}`'
+            echo "- Reason: ${REASON}"
+            echo '- Billmesh API, workers, database migrations, and consumer deployments were not changed.'
+          } >>"${GITHUB_STEP_SUMMARY}"
+      - name: Remove rollback evidence files
+        if: ${{ always() }}
+        run: rm -f "${RUNNER_TEMP}/checkout-rollback-target.json" "${RUNNER_TEMP}/checkout-rollback-result.json" "${RUNNER_TEMP}/checkout-rollback-headers.txt"

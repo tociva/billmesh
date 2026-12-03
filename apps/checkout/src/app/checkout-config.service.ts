@@ -4,6 +4,7 @@ export interface CheckoutRuntimeConfig {
   apiBaseUrl: string;
   assetOrigins: readonly string[];
   pollDelaysMs: readonly number[];
+  releaseId: string;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -15,6 +16,7 @@ export function parseCheckoutConfig(value: unknown): CheckoutRuntimeConfig {
   const apiBaseUrl = value['apiBaseUrl'];
   const assetOrigins = value['assetOrigins'];
   const pollDelaysMs = value['pollDelaysMs'];
+  const releaseId = value['releaseId'];
   if (typeof apiBaseUrl !== 'string' || !/^https?:\/\//.test(apiBaseUrl)) {
     throw new Error('Checkout API origin is invalid.');
   }
@@ -34,10 +36,17 @@ export function parseCheckoutConfig(value: unknown): CheckoutRuntimeConfig {
   ) {
     throw new Error('Checkout polling configuration is invalid.');
   }
+  if (
+    typeof releaseId !== 'string' ||
+    !/^[A-Za-z0-9._-]{1,128}$/.test(releaseId)
+  ) {
+    throw new Error('Checkout release identifier is invalid.');
+  }
   return {
     apiBaseUrl: apiBaseUrl.replace(/\/$/, ''),
     assetOrigins: assetOrigins as string[],
     pollDelaysMs: pollDelaysMs as number[],
+    releaseId,
   };
 }
 
