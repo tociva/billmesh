@@ -18,33 +18,33 @@ import (
 )
 
 func TestRazorpayAuthorizedPaymentDoesNotFulfil(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "authorized-only")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "authorized-only")
 	config := order.Checkout.ClientConfig
 	eventID := testkit.Unique("evt_authorized")
 	providerPaymentID := testkit.Unique("pay_authorized")
 	raw := []byte(fmt.Sprintf(`{"entity":"event","account_id":"%s","event":"payment.authorized","payload":{"payment":{"entity":{"id":"%s","entity":"payment","order_id":"%s","status":"authorized","amount":%d,"currency":"%s"}}}}`,
 		testkit.RazorpayTestAccountID, providerPaymentID, config.OrderID, config.AmountMinor, config.Currency))
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayWebhookFixture{EventID: eventID, Raw: raw}, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayWebhookFixture{EventID: eventID, Raw: raw}, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("signed payment.authorized returned %d", status)
 	}
 	assertUnfulfilledPaymentState(t, pool, order.PaymentID, eventID, true, "authorized", providerPaymentID)
 }
 
 func TestRazorpayCaptureRejectsCrossEnvironmentOrder(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "cross-environment")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "cross-environment")
 	if _, err := pool.Exec(context.Background(), `UPDATE payments SET provider_environment='production' WHERE id=$1`, order.PaymentID); err != nil {
 		t.Fatal(err)
 	}
 	config := order.Checkout.ClientConfig
 	event := testkit.RazorpayPaymentCaptured(testkit.Unique("evt_cross_environment"), config.OrderID, testkit.Unique("pay_cross_environment"), config.AmountMinor, config.Currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
 		t.Fatalf("cross-environment capture returned %d", status)
 	}
 	assertUnfulfilledPayment(t, pool, order.PaymentID, event.EventID, false)
 }
 
 func TestRazorpayCaptureCommitsCompleteAuthoritativeState(t *testing.T) {
-	h, pool, accountID, productID, order := captureOrderFixture(t, "atomic-capture")
+	h, pool, accountID, productID, order := captureHostedPaymentFixture(t, "atomic-capture")
 	var beforeRevision int64
 	if err := pool.QueryRow(context.Background(), `SELECT COALESCE((SELECT revision FROM billing_state_revisions WHERE account_id=$1 AND product_id=$2),0)`, accountID, productID).Scan(&beforeRevision); err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestRazorpayCaptureRollsBackAtEveryFulfilmentStep(t *testing.T) {
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
-			h, pool, accountID, productID, order := captureOrderFixture(t, "rollback-"+strings.ReplaceAll(scenario.name, " ", "-"))
+			h, pool, accountID, productID, order := captureHostedPaymentFixture(t, "rollback-"+strings.ReplaceAll(scenario.name, " ", "-"))
 			if _, err := pool.Exec(context.Background(), `INSERT INTO billing_state_revisions(account_id,product_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, accountID, productID); err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func TestRazorpayCaptureRollsBackAtEveryFulfilmentStep(t *testing.T) {
 			eventID := testkit.Unique("evt_rollback")
 			config := order.Checkout.ClientConfig
 			event := testkit.RazorpayPaymentCaptured(eventID, config.OrderID, testkit.Unique("pay_rollback"), config.AmountMinor, config.Currency)
-			status := h.RazorpayWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret")
+			status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret")
 			removeCaptureFailureTrigger(t, pool, scenario.table)
 			if status < 500 {
 				t.Fatalf("injected %s failure returned %d", scenario.name, status)
@@ -123,7 +123,7 @@ func TestRazorpayCaptureRollsBackAtEveryFulfilmentStep(t *testing.T) {
 }
 
 func TestRazorpayWebhookRacesProviderReconciliationWithoutDoubleFulfilment(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconciliation-race")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconciliation-race")
 	setRazorpayBehavior(t, h, map[string]any{"delay_ms": 750})
 	t.Cleanup(func() { setRazorpayBehavior(t, h, map[string]any{}) })
 	config := order.Checkout.ClientConfig
@@ -170,14 +170,14 @@ func TestRazorpayWebhookRacesProviderReconciliationWithoutDoubleFulfilment(t *te
 	t.Fatal("reconciliation did not finish after the racing webhook")
 }
 
-func captureOrderFixture(t *testing.T, prefix string) (*testkit.HTTP, *pgxpool.Pool, string, string, testkit.PaymentOrderFixture) {
+func captureHostedPaymentFixture(t *testing.T, prefix string) (*testkit.HTTP, *pgxpool.Pool, string, string, testkit.HostedPaymentFixture) {
 	t.Helper()
 	h := testkit.NewHTTP(t)
 	org := testkit.Unique(prefix)
 	token := h.IssueToken(t, org, "daybook", testkit.AllPermissions(), nil)
 	h.Token = token
 	accountID := testkit.CreateFixtureAccount(t, h, org, token)
-	order := testkit.CreateCreditPackOrder(t, h, "daybook", 500, token)
+	order := testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 	pool := e2ePool(t)
 	var productID string
 	if err := pool.QueryRow(context.Background(), `SELECT cp.product_id FROM payments p JOIN credit_packs cp ON cp.id=p.credit_pack_id WHERE p.id=$1`, order.PaymentID).Scan(&productID); err != nil {

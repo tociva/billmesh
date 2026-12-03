@@ -77,10 +77,10 @@ func TestJourney2ExhaustionAndTopUp(t *testing.T) {
 	testkit.CreateFixtureSubscription(t, h, account, token)
 	h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/executions/authorize", map[string]any{"credits": 100, "execution_id": testkit.Unique("exhaust")}, runtime)
 	h.RequireStatus(t, http.StatusConflict, http.MethodPost, "/v1/executions/authorize", map[string]any{"credits": 1, "execution_id": testkit.Unique("blocked")}, runtime)
-	order := testkit.CreateCreditPackOrder(t, h, "daybook", 500, token)
+	order := testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 	config := order.Checkout.ClientConfig
 	require.NotEmpty(t, config.OrderID)
-	require.Equal(t, http.StatusNoContent, h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{"id": testkit.Unique("event"), "type": "payment.captured", "payment_id": testkit.Unique("payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}, "test-webhook-secret"))
+	require.Equal(t, http.StatusNoContent, h.SignedWebhook(t, "/v1/providers/razorpay/webhook", map[string]any{"id": testkit.Unique("event"), "type": "payment.captured", "payment_id": testkit.Unique("payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}, "test-webhook-secret"))
 	h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/executions/authorize", map[string]any{"credits": 1, "execution_id": testkit.Unique("top-up")}, runtime)
 }
 func TestJourney3IndependentTaskmeshSubscription(t *testing.T) {

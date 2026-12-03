@@ -74,7 +74,7 @@ func TestRazorpayWebhookTransportContract(t *testing.T) {
 	assertProviderEventCount(t, pool, "evt_wrong_account", 0)
 
 	undurable := testkit.RazorpayRefundProcessed("evt_undurable", "pay_unknown", "rfnd_unknown", 100, "INR")
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", undurable, "test-webhook-secret"); status >= 200 && status < 300 {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", undurable, "test-webhook-secret"); status >= 200 && status < 300 {
 		t.Fatalf("non-durable receipt returned success %d", status)
 	}
 	assertProviderEventCount(t, pool, "evt_undurable", 0)
@@ -184,37 +184,37 @@ func TestRazorpayWebhookEventIdentityIsScopedByEnvironmentAndMerchant(t *testing
 func TestRazorpayWebhookOrderingAndBusinessIdempotency(t *testing.T) {
 	tests := []struct {
 		name string
-		send func(*testing.T, *testkit.HTTP, testkit.PaymentOrderFixture, string)
+		send func(*testing.T, *testkit.HTTP, testkit.HostedPaymentFixture, string)
 	}{
-		{name: "different event IDs for one capture", send: func(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID string) {
+		{name: "different event IDs for one capture", send: func(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID string) {
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture_first"))
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture_second"))
 		}},
-		{name: "order paid then payment captured", send: func(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID string) {
+		{name: "order paid then payment captured", send: func(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID string) {
 			config := order.Checkout.ClientConfig
-			if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayOrderPaid(testkit.Unique("evt_order_paid"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
+			if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayOrderPaid(testkit.Unique("evt_order_paid"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
 				t.Fatalf("order.paid returned %d", status)
 			}
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture"))
 		}},
-		{name: "payment captured then order paid", send: func(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID string) {
+		{name: "payment captured then order paid", send: func(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID string) {
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture"))
 			config := order.Checkout.ClientConfig
-			if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayOrderPaid(testkit.Unique("evt_order_paid"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
+			if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayOrderPaid(testkit.Unique("evt_order_paid"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
 				t.Fatalf("order.paid returned %d", status)
 			}
 		}},
-		{name: "failed then captured", send: func(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID string) {
+		{name: "failed then captured", send: func(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID string) {
 			config := order.Checkout.ClientConfig
-			if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayPaymentFailed(testkit.Unique("evt_failed"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
+			if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayPaymentFailed(testkit.Unique("evt_failed"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
 				t.Fatalf("payment.failed returned %d", status)
 			}
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture"))
 		}},
-		{name: "captured then stale failure", send: func(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID string) {
+		{name: "captured then stale failure", send: func(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID string) {
 			sendCapture(t, h, order, paymentID, testkit.Unique("evt_capture"))
 			config := order.Checkout.ClientConfig
-			if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayPaymentFailed(testkit.Unique("evt_failed"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
+			if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayPaymentFailed(testkit.Unique("evt_failed"), config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
 				t.Fatalf("stale payment.failed returned %d", status)
 			}
 		}},
@@ -225,7 +225,7 @@ func TestRazorpayWebhookOrderingAndBusinessIdempotency(t *testing.T) {
 			org := testkit.Unique("webhook-ordering")
 			token := h.IssueToken(t, org, "daybook", testkit.AllPermissions(), nil)
 			testkit.CreateFixtureAccount(t, h, org, token)
-			order := testkit.CreateCreditPackOrder(t, h, "daybook", 500, token)
+			order := testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 			paymentID := testkit.Unique("pay")
 			test.send(t, h, order, paymentID)
 			assertCapturedOnce(t, e2ePool(t), order.Checkout.ClientConfig.OrderID)
@@ -274,10 +274,10 @@ func assertProviderEventCount(t *testing.T, pool *pgxpool.Pool, eventID string, 
 	}
 }
 
-func sendCapture(t *testing.T, h *testkit.HTTP, order testkit.PaymentOrderFixture, paymentID, eventID string) {
+func sendCapture(t *testing.T, h *testkit.HTTP, order testkit.HostedPaymentFixture, paymentID, eventID string) {
 	t.Helper()
 	config := order.Checkout.ClientConfig
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", testkit.RazorpayPaymentCaptured(eventID, config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", testkit.RazorpayPaymentCaptured(eventID, config.OrderID, paymentID, config.AmountMinor, config.Currency), "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("payment.captured returned %d", status)
 	}
 }
@@ -290,7 +290,7 @@ func assertCapturedOnce(t *testing.T, pool *pgxpool.Pool, orderID string) {
 		(SELECT count(*) FROM credit_grants WHERE operation_ref='payment:'||p.id),
 		(SELECT count(*) FROM credit_ledger WHERE operation_ref='grant:payment:'||p.id),
 		(SELECT count(*) FROM invoices WHERE payment_id=p.id)
-		FROM payments p WHERE p.provider_order_id=$1`, orderID).Scan(&status, &grants, &ledger, &invoices)
+		FROM payments p WHERE p.provider_object_id=$1`, orderID).Scan(&status, &grants, &ledger, &invoices)
 	if err != nil {
 		t.Fatal(err)
 	}

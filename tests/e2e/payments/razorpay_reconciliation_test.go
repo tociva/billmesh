@@ -20,7 +20,7 @@ import (
 )
 
 func TestRazorpayReconciliationRecoversExactCaptureWithoutWebhook(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconcile-no-webhook")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconcile-no-webhook")
 	config := order.Checkout.ClientConfig
 	addRazorpayPayment(t, h, map[string]any{
 		"id": testkit.Unique("pay_failed_reconciliation"), "order_id": config.OrderID, "status": "failed",
@@ -53,7 +53,7 @@ func TestRazorpayReconciliationRecoversExactCaptureWithoutWebhook(t *testing.T) 
 }
 
 func TestRazorpayReconciliationRejectsMismatchAndProvidesAuditedOperatorWorkflow(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconcile-mismatch")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconcile-mismatch")
 	config := order.Checkout.ClientConfig
 	providerPaymentID := testkit.Unique("pay_mismatched_reconciliation")
 	addRazorpayPayment(t, h, map[string]any{
@@ -89,7 +89,7 @@ func TestRazorpayReconciliationRejectsMismatchAndProvidesAuditedOperatorWorkflow
 }
 
 func TestRazorpayReconciliationRetriesAfterRestartAndWorkersConverge(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconcile-restart")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconcile-restart")
 	config := order.Checkout.ClientConfig
 	providerPaymentID := testkit.Unique("pay_restart_recovery")
 	addRazorpayPayment(t, h, map[string]any{
@@ -132,7 +132,7 @@ func TestRazorpayReconciliationRetriesAfterRestartAndWorkersConverge(t *testing.
 }
 
 func TestRazorpayPermanentAuthenticationFailureRequiresOperatorRetry(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconcile-authentication")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconcile-authentication")
 	config := order.Checkout.ClientConfig
 	providerPaymentID := testkit.Unique("pay_authentication_recovery")
 	addRazorpayPayment(t, h, map[string]any{
@@ -172,7 +172,7 @@ func TestRazorpayPermanentAuthenticationFailureRequiresOperatorRetry(t *testing.
 }
 
 func TestRazorpayReconciliationLeavesAlreadyFulfilledPaymentUnchanged(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "reconcile-already-fulfilled")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "reconcile-already-fulfilled")
 	config := order.Checkout.ClientConfig
 	providerPaymentID := testkit.Unique("pay_already_fulfilled")
 	addRazorpayPayment(t, h, map[string]any{
@@ -219,14 +219,14 @@ func TestRazorpayInventoryDetectsOrphanedCapturedPayment(t *testing.T) {
 	waitForReconciliation(t, func() bool {
 		var count int
 		return pool.QueryRow(context.Background(), `SELECT count(*) FROM reconciliation_issues WHERE issue_type='captured_payment_missing'
-			AND provider_order_id=$1 AND provider_payment_id=$2 AND status='open'`, orderID, providerPaymentID).Scan(&count) == nil && count == 1
+			AND provider_object_id=$1 AND provider_payment_id=$2 AND status='open'`, orderID, providerPaymentID).Scan(&count) == nil && count == 1
 	})
 }
 
 func TestRazorpayInventoryReattachesAmbiguousLocalOrder(t *testing.T) {
-	_, pool, _, _, order := captureOrderFixture(t, "inventory-order-recovery")
+	_, pool, _, _, order := captureHostedPaymentFixture(t, "inventory-order-recovery")
 	providerOrderID := order.Checkout.ClientConfig.OrderID
-	if _, err := pool.Exec(context.Background(), `UPDATE payments SET provider_order_id=NULL,failure_reason='provider_unavailable'
+	if _, err := pool.Exec(context.Background(), `UPDATE payments SET provider_object_id=NULL,failure_reason='provider_unavailable'
 		WHERE id=$1`, order.PaymentID); err != nil {
 		t.Fatal(err)
 	}
@@ -238,14 +238,14 @@ func TestRazorpayInventoryReattachesAmbiguousLocalOrder(t *testing.T) {
 	waitForReconciliation(t, func() bool {
 		var storedOrderID *string
 		var failureReason *string
-		return pool.QueryRow(context.Background(), `SELECT provider_order_id,failure_reason FROM payments WHERE id=$1`, order.PaymentID).
+		return pool.QueryRow(context.Background(), `SELECT provider_object_id,failure_reason FROM payments WHERE id=$1`, order.PaymentID).
 			Scan(&storedOrderID, &failureReason) == nil && storedOrderID != nil && *storedOrderID == providerOrderID && failureReason == nil
 	})
 }
 
 func TestRazorpayFinanceReconciliationFindsLedgerAndRefundMismatches(t *testing.T) {
 	t.Run("captured payment absent from fulfilled ledger", func(t *testing.T) {
-		h, pool, accountID, _, order := captureOrderFixture(t, "finance-ledger-mismatch")
+		h, pool, accountID, _, order := captureHostedPaymentFixture(t, "finance-ledger-mismatch")
 		config := order.Checkout.ClientConfig
 		providerPaymentID := testkit.Unique("pay_missing_ledger")
 		addRazorpayPayment(t, h, map[string]any{
@@ -273,7 +273,7 @@ func TestRazorpayFinanceReconciliationFindsLedgerAndRefundMismatches(t *testing.
 	})
 
 	t.Run("processed provider refund absent from Billmesh", func(t *testing.T) {
-		h, pool, _, _, order := captureOrderFixture(t, "finance-refund-mismatch")
+		h, pool, _, _, order := captureHostedPaymentFixture(t, "finance-refund-mismatch")
 		config := order.Checkout.ClientConfig
 		providerPaymentID := testkit.Unique("pay_refund_mismatch")
 		addRazorpayPayment(t, h, map[string]any{
@@ -298,7 +298,7 @@ func TestRazorpayFinanceReconciliationFindsLedgerAndRefundMismatches(t *testing.
 	})
 
 	t.Run("Billmesh refund absent from provider", func(t *testing.T) {
-		h, pool, _, _, order := captureOrderFixture(t, "finance-local-refund-mismatch")
+		h, pool, _, _, order := captureHostedPaymentFixture(t, "finance-local-refund-mismatch")
 		config := order.Checkout.ClientConfig
 		providerPaymentID := testkit.Unique("pay_local_refund_mismatch")
 		addRazorpayPayment(t, h, map[string]any{

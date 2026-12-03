@@ -3537,7 +3537,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | PAY-046 | U | Inject throttling, server failures, delays, and malformed JSON consistently across every mocked Razorpay read API. |
 | PAY-047 | E | Complete an idempotent credit-pack checkout journey using only server-owned order values and expose purchased credits only after capture confirmation. |
 | PERF-013 | P | Benchmark reservation creation and settlement as one financial operation. |
-| PERF-014 | P | Benchmark concurrent Razorpay checkout-order creation against the fake provider. |
+| PERF-014 | P | Benchmark concurrent hosted checkout reads, provider-object launch, and polling. |
 | PERF-015 | P | Benchmark concurrent captured-payment webhook validation and fulfilment. |
 | PERF-016 | P | Benchmark concurrent provider-neutral hosted checkout session creation. |
 | PERF-017 | P | Benchmark hosted token lookup, page reads, provider launch, and payable-resource polling. |
@@ -3580,6 +3580,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-019 | U | Complete Stripe subscription-transition and credit-pack-purchase readiness journeys through one provider-blind create, redirect, return, and poll harness, with verified webhook evidence as the sole completion authority. |
 | TEST-020 | U | Retain an auditable Stripe readiness record proving the public checkout schema and consuming-application flow contain no provider identity, provider fields, SDK, callback, or branching. |
 | TEST-021 | U | Route only new sessions to an explicitly configured healthy provider fallback, retain the exact provider pin for in-flight sessions, fail closed during total outage, and keep both paid-purpose consumer contracts unchanged. |
+| TEST-022 | U | Reject hosted-checkout final acceptance when evidence is incomplete, any critical/high or domain blocker remains, or an engineering, security, finance, product, operations, or support sign-off is missing. |
 | WAL-019 | I | Reserve credits across multiple grants when one grant cannot cover the requested amount. |
 | WAL-020 | I | Refund consumed purchased credits without silently creating an invalid negative balance. |
 | WAL-021 | I | Recalculate wallet balances from grants, ledger entries, and reservations and detect inconsistencies. |

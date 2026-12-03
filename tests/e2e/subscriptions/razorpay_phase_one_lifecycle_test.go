@@ -22,15 +22,18 @@ func TestPhaseOnePaidTransitionUsesOneTimeOrderWithoutRecurringMandate(t *testin
 	planID := testkit.FixturePlan(t, h, "daybook", "paid", token)
 	beforeOrderCalls := phaseOneProviderOrderCallCount(t, h)
 
-	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": planID}, token,
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{
+		"plan_id": planID, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
+	}, token,
 		http.Header{"Idempotency-Key": []string{testkit.Unique("one-time-order-transition")}})
 	if status != http.StatusCreated {
 		t.Fatalf("create paid transition returned %d: %s", status, raw)
 	}
 	transition := testkit.Decode[transitionResponse](t, raw)
-	if transition.Status != "requires_payment" || transition.Checkout == nil || transition.Checkout.ClientConfig.OrderID == "" {
-		t.Fatalf("phase-one transition did not return a Razorpay Order checkout: %s", raw)
+	if transition.Status != "requires_payment" || transition.Checkout == nil || transition.Checkout.URL == "" {
+		t.Fatalf("phase-one transition did not return hosted checkout: %s", raw)
 	}
+	providerObject := launchTransitionCheckout(t, h, transition)
 	afterOrders := phaseOneProviderOrders(t, h)
 	afterOrderCalls := phaseOneProviderOrderCallCount(t, h)
 	if afterOrderCalls != beforeOrderCalls+1 {
@@ -38,24 +41,24 @@ func TestPhaseOnePaidTransitionUsesOneTimeOrderWithoutRecurringMandate(t *testin
 	}
 	var matched bool
 	for _, order := range afterOrders {
-		if order.ID == transition.Checkout.ClientConfig.OrderID {
+		if order.ID == providerObject.OrderID {
 			matched = order.Entity == "order" && order.Notes["billmesh_environment"] == "test" && order.Notes["billmesh_payment_id"] != ""
 		}
 	}
 	if !matched {
-		t.Fatalf("checkout order %s was not a Billmesh one-time Razorpay Order", transition.Checkout.ClientConfig.OrderID)
+		t.Fatalf("checkout provider object %s was not a Billmesh one-time Razorpay Order", providerObject.OrderID)
 	}
 
 	pool := subscriptionE2EPool(t)
 	var paymentPurpose, paymentStatus, providerOrderID, renewal string
 	var recurringMandate bool
-	if err := pool.QueryRow(context.Background(), `SELECT p.purpose,p.status,p.provider_order_id,
+	if err := pool.QueryRow(context.Background(), `SELECT p.purpose,p.status,p.provider_object_id,
 		t.billing_policy #>> '{lifecycle,renewal}',(t.billing_policy #>> '{checkout,recurring_mandate}')::boolean
 		FROM subscription_transitions t JOIN payments p ON p.transition_id=t.id WHERE t.id=$1`, transition.ID).
 		Scan(&paymentPurpose, &paymentStatus, &providerOrderID, &renewal, &recurringMandate); err != nil {
 		t.Fatal(err)
 	}
-	if paymentPurpose != "subscription_transition" || paymentStatus != "created" || providerOrderID != transition.Checkout.ClientConfig.OrderID || renewal != "manual" || recurringMandate {
+	if paymentPurpose != "subscription_transition" || paymentStatus != "created" || providerOrderID != providerObject.OrderID || renewal != "manual" || recurringMandate {
 		t.Fatalf("phase-one boundary: purpose=%s status=%s order=%s renewal=%s recurring_mandate=%t",
 			paymentPurpose, paymentStatus, providerOrderID, renewal, recurringMandate)
 	}

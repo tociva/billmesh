@@ -43,6 +43,10 @@ These helpers implement the Billmesh image and Kubernetes deployment contract.
 - `run-hosted-checkout-incident-exercise.sh` exercises every provider-neutral
   checkout alert and incident-runbook scenario in a non-production tabletop,
   rejects production targets, and writes checksum-sealed, redacted evidence.
+- `test-hosted-checkout-final-acceptance-contracts.sh` verifies the
+  provider-neutral evidence, zero-blocker, and six-owner sign-off contract.
+- `verify-hosted-checkout-final-acceptance.sh` validates the restricted final
+  acceptance evidence without printing it or implying deployment completion.
 
 See the [development deployment runbook](../../../docs/deployment.md) for the
 complete operator procedure.

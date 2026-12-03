@@ -36,7 +36,7 @@ func TestSecuritySameOrganizationEnvironmentIsolationAcrossRoutes(t *testing.T) 
 			t.Fatal("environment fixture did not create an invoice")
 		}
 		item.invoice = invoices[0].ID
-		item.order = testkit.CreateCreditPackOrder(t, h, "daybook", 500, item.token).Checkout.ClientConfig.OrderID
+		item.order = testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, item.token).Checkout.ClientConfig.OrderID
 		item.webhook = h.MockURL + "/receivers/" + testkit.Unique(name+"-hook")
 		h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/webhooks", map[string]any{"target_url": item.webhook, "secret": "environment-secret-0123456789abcdef"}, item.token)
 		reservation := testkit.ReserveFixture(t, h, item.wallet, item.token)

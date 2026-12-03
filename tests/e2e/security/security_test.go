@@ -244,7 +244,7 @@ func TestSecurityPaymentWebhookRequiresTrustedCaptureFields(t *testing.T) {
 	org := testkit.Unique("gap-payment")
 	token := h.IssueToken(t, org, "daybook", testkit.AllPermissions(), nil)
 	testkit.CreateFixtureAccount(t, h, org, token)
-	order := testkit.CreateCreditPackOrder(t, h, "daybook", 500, token)
+	order := testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 
 	cases := []struct {
 		name  string
@@ -262,7 +262,7 @@ func TestSecurityPaymentWebhookRequiresTrustedCaptureFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if status := h.SignedWebhook(t, "/v1/payments/webhook", tc.event, "test-webhook-secret"); status != http.StatusBadRequest {
+			if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", tc.event, "test-webhook-secret"); status != http.StatusBadRequest {
 				t.Fatalf("GAP-SEC-005: want 400 for untrusted capture fields, got %d", status)
 			}
 		})

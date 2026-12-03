@@ -36,7 +36,7 @@ func TestSecurityTenantListsFiltersLimitsAndForeignCursor(t *testing.T) {
 			t.Fatal("paid subscription produced no invoice")
 		}
 		item.invoice = invoices[0].ID
-		item.order = testkit.CreateCreditPackOrder(t, h, "daybook", 500, item.token).Checkout.ClientConfig.OrderID
+		item.order = testkit.CreateHostedCreditPackPurchase(t, h, "daybook", 500, item.token).Checkout.ClientConfig.OrderID
 		item.webhook = h.MockURL + "/receivers/" + testkit.Unique(label+"-hook")
 		h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/webhooks", map[string]any{"target_url": item.webhook, "secret": "tenant-secret-0123456789abcdef012345"}, item.token)
 		reservation := testkit.ReserveFixture(t, h, item.wallet, item.token)

@@ -10,6 +10,7 @@ scanner="$script_dir/scan-razorpay-release.sh"
 image_verifier="$script_dir/build-and-verify-api-image.sh"
 production_contract="$script_dir/test-razorpay-production-go-live-contracts.sh"
 completion_contract="$script_dir/test-razorpay-release-completion-contracts.sh"
+hosted_completion_contract="$script_dir/test-hosted-checkout-final-acceptance-contracts.sh"
 gitleaks_config="$repository_root/.gitleaks.toml"
 dockerfile="$repository_root/deploy/Dockerfile"
 plan="$repository_root/docs/razorpay-integration-plan.md"
@@ -28,7 +29,7 @@ require_text() {
   grep -Fq -- "$expected" "$file" || fail "$file does not contain: $expected"
 }
 
-for file in "$runner" "$policy" "$scanner" "$image_verifier" "$production_contract" "$completion_contract" "$gitleaks_config" "$dockerfile" "$plan" "$makefile" "$ci_workflow" "$pr_template"; do
+for file in "$runner" "$policy" "$scanner" "$image_verifier" "$production_contract" "$completion_contract" "$hosted_completion_contract" "$gitleaks_config" "$dockerfile" "$plan" "$makefile" "$ci_workflow" "$pr_template"; do
   [ -f "$file" ] || fail "missing quality-gate asset: $file"
 done
 
@@ -42,6 +43,7 @@ require_text "$makefile" 'razorpay-quality-contracts:'
 require_text "$makefile" 'razorpay-test-policy:'
 require_text "$makefile" 'razorpay-production-contracts:'
 require_text "$makefile" 'razorpay-completion-contracts:'
+require_text "$makefile" 'hosted-checkout-final-acceptance-contracts:'
 pass 'Makefile exposes stable quality-gate entry points'
 
 require_text "$scanner" 'govulncheck@v1.7.0'
@@ -80,6 +82,7 @@ require_text "$pr_template" '## Test command'
 require_text "$pr_template" 'Failing test observed before implementation:'
 require_text "$runner" './tools/api/ci/test-razorpay-production-go-live-contracts.sh'
 require_text "$runner" './tools/api/ci/test-razorpay-release-completion-contracts.sh'
+require_text "$runner" './tools/api/ci/test-hosted-checkout-final-acceptance-contracts.sh'
 if [ -f "$consumer_package" ] && [ -f "$consumer_subscription_journey" ] && [ -f "$consumer_credit_pack_journey" ]; then
   require_text "$consumer_package" '"quality:checkout"'
   require_text "$consumer_subscription_journey" "describe('Razorpay checkout journey'"
@@ -89,7 +92,7 @@ elif [ "${REQUIRE_BILLMESH_WEB:-false}" = true ]; then
 fi
 pass 'payment test, PR scenario/TDD evidence, and composed consumer journey policies are mandatory'
 
-for scenario in PERF-013 PERF-014 PERF-015 PAY-044 PAY-045 PAY-046 PAY-047 TEST-006; do
+for scenario in PERF-013 PERF-014 PERF-015 PAY-044 PAY-045 PAY-046 PAY-047 TEST-006 TEST-022; do
   require_text "$repository_root/tests/testdata/test-cases.md" "$scenario"
 done
 pass 'quality and mock-provider scenarios are named in the test manifest'

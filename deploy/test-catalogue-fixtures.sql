@@ -39,7 +39,7 @@ SET billing_policy = jsonb_set(
   '["https://app.daybook.test"]'::jsonb,
   false
 )
-WHERE slug = 'daybook';
+WHERE slug IN ('daybook', 'taskmesh');
 
 INSERT INTO plans(
   product_id, slug, plan_family_id, name, price_minor, currency, included_credits,

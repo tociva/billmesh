@@ -53,7 +53,7 @@ for field in \
   exact_url enabled_events backup_reference restore_drill_reference rollback_drill_reference \
   reconciliation_readiness_reference dashboard_alert_reference paging_drill_reference \
   finance_daily_reconciliation_reference tax_invoice_approval_reference \
-  checkout_containment_reference billmesh_payment_id provider_order_id provider_payment_id \
+  checkout_containment_reference billmesh_payment_id provider_object_id provider_payment_id \
   provider_refund_id engineering security finance product operations support final_decision_reference; do
   require_text "$evidence" "$field:"
 done

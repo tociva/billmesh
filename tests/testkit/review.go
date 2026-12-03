@@ -210,20 +210,18 @@ func exerciseReviewPayment(t *testing.T, h *HTTP, id, org, token string) {
 	CreateFixtureAccount(t, h, org, token)
 	packID := FixtureCreditPack(t, h, "daybook", 500, token)
 	key := Unique("review-payment")
-	orderRaw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": packID}, token,
-		http.Header{"Idempotency-Key": []string{key}})
-	order := Decode[PaymentOrderFixture](t, orderRaw)
+	order := CreateHostedCreditPackPurchaseForPack(t, h, packID, token, key)
 	config := order.Checkout.ClientConfig
 	event := map[string]any{"id": Unique("event"), "type": "payment.captured", "payment_id": Unique("payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}
 	switch id {
 	case "PAY-021":
 		event["amount_minor"] = config.AmountMinor + 1
 		event["currency"] = "USD"
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
 			t.Fatalf("%s: want 400 for mismatched capture, got %d", id, status)
 		}
 	case "PAY-022":
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: capture status %d", id, status)
 		}
 		otherOrg := Unique("other-org")
@@ -234,24 +232,20 @@ func exerciseReviewPayment(t *testing.T, h *HTTP, id, org, token string) {
 			t.Fatalf("%s: payment leaked into another account", id)
 		}
 	case "PAY-023":
-		secondRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": packID}, token,
-			http.Header{"Idempotency-Key": []string{key}})
-		second := Decode[struct {
-			PaymentID string `json:"payment_id"`
-		}](t, secondRaw)
+		second := CreateHostedCreditPackPurchaseForPack(t, h, packID, token, key)
 		if second.PaymentID != order.PaymentID {
 			t.Fatalf("%s: checkout retry created payment %s after %s", id, second.PaymentID, order.PaymentID)
 		}
 	case "PAY-025":
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: capture status %d", id, status)
 		}
 		refund := map[string]any{"id": Unique("refund-event"), "type": "refund.processed", "payment_id": event["payment_id"], "refund_id": Unique("refund"), "amount_minor": config.AmountMinor, "currency": config.Currency}
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", refund, "test-webhook-secret"); status != http.StatusNoContent {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", refund, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: refund status %d", id, status)
 		}
 		event["id"] = Unique("late-capture")
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: late capture status %d", id, status)
 		}
 		raw := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/payments", nil, token)
@@ -270,14 +264,16 @@ func exerciseReviewPayment(t *testing.T, h *HTTP, id, org, token string) {
 		t.Cleanup(func() {
 			_, _ = h.Client.Post(h.MockURL+"/test/failure", "application/json", strings.NewReader(`{"status":0}`))
 		})
-		status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": packID}, token,
+		status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+			"credit_pack_id": packID, "success_url": hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+		}, token,
 			http.Header{"Idempotency-Key": []string{Unique("provider-outage")}})
 		if status != http.StatusServiceUnavailable {
-			t.Fatalf("%s: want 503, got %d: %s", id, status, raw)
+			t.Fatalf("%s: want provider 503, got %d: %s", id, status, raw)
 		}
 	case "PAY-027":
 		event["order_id"] = Unique("unknown-order")
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusBadRequest {
 			t.Fatalf("%s: want 400 for unsupported operation, got %d", id, status)
 		}
 	}
@@ -291,21 +287,16 @@ func exerciseReviewSubscription(t *testing.T, h *HTTP, id, org, token string) {
 	case "SUB-022":
 		before := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/entitlements", nil, token)
 		paid := FixturePlan(t, h, "daybook", "paid", token)
-		raw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": paid}, token,
+		raw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/subscription-transitions", map[string]any{
+			"plan_id": paid, "success_url": hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+		}, token,
 			http.Header{"Idempotency-Key": []string{Unique("failed-upgrade")}})
-		transition := Decode[struct {
-			Checkout struct {
-				ClientConfig struct {
-					OrderID     string `json:"order_id"`
-					AmountMinor int64  `json:"amount_minor"`
-					Currency    string `json:"currency"`
-				} `json:"client_config"`
-			} `json:"checkout"`
-		}](t, raw)
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{
+		transition := Decode[hostedPayableResponse](t, raw)
+		providerObject := launchHostedPayable(t, h, transition.Checkout)
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", map[string]any{
 			"id": Unique("failed-payment"), "type": "payment.failed", "payment_id": Unique("provider-payment"),
-			"order_id": transition.Checkout.ClientConfig.OrderID, "status": "failed",
-			"amount_minor": transition.Checkout.ClientConfig.AmountMinor, "currency": transition.Checkout.ClientConfig.Currency,
+			"order_id": providerObject.OrderID, "status": "failed",
+			"amount_minor": providerObject.AmountMinor, "currency": providerObject.Currency,
 		}, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: failed payment webhook returned %d", id, status)
 		}

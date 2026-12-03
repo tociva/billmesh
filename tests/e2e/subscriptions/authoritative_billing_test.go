@@ -32,12 +32,31 @@ type transitionResponse struct {
 	Status               string `json:"status"`
 	BillingPolicyVersion int64  `json:"billing_policy_version"`
 	Checkout             *struct {
-		ClientConfig struct {
-			OrderID     string `json:"order_id"`
-			AmountMinor int64  `json:"amount_minor"`
-			Currency    string `json:"currency"`
-		} `json:"client_config"`
+		URL string `json:"url"`
 	} `json:"checkout"`
+}
+
+const (
+	subscriptionCheckoutSuccessURL = "https://app.daybook.test/billing/success"
+	subscriptionCheckoutCancelURL  = "https://app.daybook.test/billing/cancel"
+)
+
+func launchTransitionCheckout(t *testing.T, h *testkit.HTTP, transition transitionResponse) testkit.ProviderObjectFixture {
+	t.Helper()
+	if transition.Checkout == nil || transition.Checkout.URL == "" {
+		t.Fatal("paid transition omitted hosted checkout URL")
+	}
+	status, raw := testkit.LaunchHostedCheckout(t, h, transition.Checkout.URL)
+	if status != http.StatusOK {
+		t.Fatalf("launch hosted transition returned %d: %s", status, raw)
+	}
+	launch := testkit.Decode[struct {
+		Config testkit.ProviderObjectFixture `json:"config"`
+	}](t, raw)
+	if launch.Config.OrderID == "" || launch.Config.AmountMinor <= 0 || launch.Config.Currency == "" {
+		t.Fatalf("hosted transition launch is incomplete: %s", raw)
+	}
+	return launch.Config
 }
 
 type snapshotResponse struct {
@@ -105,14 +124,18 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 
 	key := testkit.Unique("paid-transition")
 	headers := http.Header{"Idempotency-Key": []string{key}}
-	status, transitionRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": paidPlan}, token, headers)
+	transitionRequest := map[string]any{
+		"plan_id": paidPlan, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
+	}
+	status, transitionRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", transitionRequest, token, headers)
 	if status != http.StatusCreated {
 		t.Fatalf("create transition returned %d: %s", status, transitionRaw)
 	}
 	transition := testkit.Decode[transitionResponse](t, transitionRaw)
-	if transition.Status != "requires_payment" || transition.Checkout == nil || transition.Checkout.ClientConfig.OrderID == "" {
+	if transition.Status != "requires_payment" || transition.Checkout == nil || transition.Checkout.URL == "" {
 		t.Fatalf("paid transition did not create a server-priced checkout: %s", transitionRaw)
 	}
+	providerObject := launchTransitionCheckout(t, h, transition)
 	if transition.BillingPolicyVersion != catalogue.Product.BillingPolicyVersion {
 		t.Fatalf("transition policy version = %d, catalogue policy version = %d", transition.BillingPolicyVersion, catalogue.Product.BillingPolicyVersion)
 	}
@@ -120,7 +143,7 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 		t.Fatalf("transition plan family = %q, want %q", transition.PlanFamilyID, paidPlanFamily)
 	}
 
-	status, replayRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": paidPlan}, token, headers)
+	status, replayRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", transitionRequest, token, headers)
 	if status != http.StatusOK || testkit.Decode[transitionResponse](t, replayRaw).ID != transition.ID {
 		t.Fatalf("idempotent replay returned %d: %s", status, replayRaw)
 	}
@@ -145,10 +168,10 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 		t.Fatalf("conditional snapshot returned %d, want 304", status)
 	}
 
-	if status := h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{
+	if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", map[string]any{
 		"id": testkit.Unique("paid-event"), "type": "payment.captured", "payment_id": testkit.Unique("provider-payment"),
-		"order_id": transition.Checkout.ClientConfig.OrderID, "status": "captured", "amount_minor": transition.Checkout.ClientConfig.AmountMinor,
-		"currency": transition.Checkout.ClientConfig.Currency,
+		"order_id": providerObject.OrderID, "status": "captured", "amount_minor": providerObject.AmountMinor,
+		"currency": providerObject.Currency,
 	}, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("verified payment capture returned %d", status)
 	}
@@ -261,12 +284,15 @@ func TestTransitionCancellationAndWebhookManagement(t *testing.T) {
 	if paidPlan == "" {
 		t.Fatal("catalogue does not contain a paid plan")
 	}
-	status, staleRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": paidPlan}, token,
+	paidRequest := map[string]any{
+		"plan_id": paidPlan, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
+	}
+	status, staleRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", paidRequest, token,
 		http.Header{"Idempotency-Key": []string{testkit.Unique("stale")}, "If-Match": []string{`"billing-0"`}})
 	if status != http.StatusPreconditionFailed {
 		t.Fatalf("stale transition precondition returned %d: %s", status, staleRaw)
 	}
-	status, transitionRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": paidPlan}, token,
+	status, transitionRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", paidRequest, token,
 		http.Header{"Idempotency-Key": []string{testkit.Unique("cancel-transition")}})
 	if status != http.StatusCreated {
 		t.Fatalf("create cancellable transition returned %d: %s", status, transitionRaw)

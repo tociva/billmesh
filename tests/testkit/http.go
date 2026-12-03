@@ -309,7 +309,7 @@ func ExerciseEndpointContract(t *testing.T, tc PlanCase, endpoint Endpoint) {
 			return
 		case "PAY":
 			createFixtureAccount(t, h, org, token)
-			CreateCreditPackOrder(t, h, "daybook", 500, token)
+			CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 			return
 		case "WH":
 			createFixtureAccount(t, h, org, token)
@@ -386,13 +386,13 @@ func exerciseSpecificRejection(t *testing.T, h *HTTP, tc PlanCase, org, token st
 func exercisePaymentWebhookSignatureCase(t *testing.T, h *HTTP, id, org, token string) {
 	t.Helper()
 	createFixtureAccount(t, h, org, token)
-	order := CreateCreditPackOrder(t, h, "daybook", 500, token)
+	order := CreateHostedCreditPackPurchase(t, h, "daybook", 500, token)
 	config := order.Checkout.ClientConfig
 	event := map[string]any{"id": Unique("payment-event"), "type": "payment.captured", "payment_id": Unique("payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}
 
 	switch id {
 	case "PAY-005":
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
 			t.Fatalf("%s: want 204 for a valid signed payment webhook, got %d", id, status)
 		}
 		raw := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/payments", nil, token)
@@ -400,7 +400,7 @@ func exercisePaymentWebhookSignatureCase(t *testing.T, h *HTTP, id, org, token s
 			t.Fatalf("%s: valid webhook did not capture payment %s: %s", id, order.PaymentID, raw)
 		}
 	case "PAY-006":
-		if status := h.SignedWebhook(t, "/v1/payments/webhook", event, "wrong-secret"); status != http.StatusUnauthorized {
+		if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", event, "wrong-secret"); status != http.StatusUnauthorized {
 			t.Fatalf("%s: want 401 for an invalid payment webhook signature, got %d", id, status)
 		}
 		raw := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/payments", nil, token)
@@ -408,7 +408,7 @@ func exercisePaymentWebhookSignatureCase(t *testing.T, h *HTTP, id, org, token s
 			t.Fatalf("%s: invalid webhook signature changed payment state: %s", id, raw)
 		}
 	case "PAY-007":
-		if status := h.SignedWebhookRaw(t, "/v1/payments/webhook", []byte(`{"id":`), "test-webhook-secret"); status != http.StatusBadRequest {
+		if status := h.SignedWebhookRaw(t, "/v1/providers/razorpay/webhook", []byte(`{"id":`), "test-webhook-secret"); status != http.StatusBadRequest {
 			t.Fatalf("%s: want 400 for a malformed signed payment webhook body, got %d", id, status)
 		}
 		raw := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/payments", nil, token)
@@ -463,7 +463,8 @@ func CreateFixtureSubscription(t *testing.T, h *HTTP, account, token string) str
 }
 
 // ActivatePaidSubscription exercises the public paid path: resolve the plan,
-// create a server-priced transition, and confirm it with a signed provider event.
+// create a server-priced hosted transition, launch it through Billmesh checkout,
+// and complete it with a signed provider event.
 func ActivatePaidSubscription(t *testing.T, h *HTTP, product, planSlug, token string) string {
 	t.Helper()
 	catalogueToken := CatalogueToken(t, h, product)
@@ -486,28 +487,21 @@ func ActivatePaidSubscription(t *testing.T, h *HTTP, product, planSlug, token st
 	if planID == "" {
 		t.Fatalf("paid plan %s/%s was not found", product, planSlug)
 	}
-	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": planID}, token,
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{
+		"plan_id": planID, "success_url": hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+	}, token,
 		http.Header{"Idempotency-Key": []string{Unique("paid-transition")}})
 	if status != http.StatusCreated {
 		t.Fatalf("create paid transition: got %d: %s", status, raw)
 	}
-	transition := Decode[struct {
-		ID       string `json:"id"`
-		Checkout struct {
-			ClientConfig struct {
-				OrderID     string `json:"order_id"`
-				AmountMinor int64  `json:"amount_minor"`
-				Currency    string `json:"currency"`
-			} `json:"client_config"`
-		} `json:"checkout"`
-	}](t, raw)
-	config := transition.Checkout.ClientConfig
-	if config.OrderID == "" {
+	transition := Decode[hostedPayableResponse](t, raw)
+	providerObject := launchHostedPayable(t, h, transition.Checkout)
+	if providerObject.OrderID == "" {
 		t.Fatalf("paid transition did not return checkout: %s", raw)
 	}
-	if status := h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{
-		"id": Unique("event"), "type": "payment.captured", "payment_id": Unique("payment"), "order_id": config.OrderID,
-		"status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency,
+	if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", map[string]any{
+		"id": Unique("event"), "type": "payment.captured", "payment_id": Unique("payment"), "order_id": providerObject.OrderID,
+		"status": "captured", "amount_minor": providerObject.AmountMinor, "currency": providerObject.Currency,
 	}, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("capture paid transition: got %d", status)
 	}
@@ -521,27 +515,101 @@ func ActivatePaidSubscription(t *testing.T, h *HTTP, product, planSlug, token st
 	return completed.SubscriptionID
 }
 
-type PaymentOrderFixture struct {
-	PaymentID string `json:"payment_id"`
-	Checkout  struct {
-		ClientConfig struct {
-			OrderID     string `json:"order_id"`
-			AmountMinor int64  `json:"amount_minor"`
-			Currency    string `json:"currency"`
-		} `json:"client_config"`
+const (
+	hostedTestSuccessURL = "https://app.daybook.test/billing/success"
+	hostedTestCancelURL  = "https://app.daybook.test/billing/cancel"
+)
+
+type hostedPayableResponse struct {
+	ID       string `json:"id"`
+	Checkout *struct {
+		URL string `json:"url"`
 	} `json:"checkout"`
 }
 
-func CreateCreditPackOrder(t *testing.T, h *HTTP, product string, credits int64, token string) PaymentOrderFixture {
-	t.Helper()
-	raw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/payments/orders",
-		map[string]any{"credit_pack_id": FixtureCreditPack(t, h, product, credits, token)}, token,
-		http.Header{"Idempotency-Key": []string{Unique("payment-order")}})
-	order := Decode[PaymentOrderFixture](t, raw)
-	if order.PaymentID == "" || order.Checkout.ClientConfig.OrderID == "" {
-		t.Fatalf("payment order omitted identifiers: %s", raw)
+type ProviderObjectFixture struct {
+	OrderID     string `json:"order_id"`
+	AmountMinor int64  `json:"amount_minor"`
+	Currency    string `json:"currency"`
+}
+
+type HostedPaymentFixture struct {
+	PaymentID  string
+	PurchaseID string
+	Checkout   struct {
+		ClientConfig ProviderObjectFixture
 	}
-	return order
+}
+
+func CreateHostedCreditPackPurchase(t *testing.T, h *HTTP, product string, credits int64, token string) HostedPaymentFixture {
+	t.Helper()
+	return CreateHostedCreditPackPurchaseForPack(t, h, FixtureCreditPack(t, h, product, credits, token), token, Unique("hosted-credit-pack"))
+}
+
+func CreateHostedCreditPackPurchaseForPack(t *testing.T, h *HTTP, creditPackID, token, idempotencyKey string) HostedPaymentFixture {
+	t.Helper()
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+		"credit_pack_id": creditPackID,
+		"success_url":    hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+	}, token, http.Header{"Idempotency-Key": []string{idempotencyKey}})
+	if status != http.StatusCreated && status != http.StatusOK {
+		t.Fatalf("create hosted credit-pack purchase: want status 201 or 200, got %d: %s", status, raw)
+	}
+	purchase := Decode[hostedPayableResponse](t, raw)
+	providerObject := launchHostedPayable(t, h, purchase.Checkout)
+	pool, err := pgxpool.New(context.Background(), os.Getenv("BILLMESH_E2E_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var paymentID string
+	if err := pool.QueryRow(context.Background(), `SELECT payment_id::text FROM checkout_sessions WHERE credit_pack_purchase_id=$1`, purchase.ID).Scan(&paymentID); err != nil {
+		t.Fatal(err)
+	}
+	if paymentID == "" || providerObject.OrderID == "" {
+		t.Fatalf("hosted credit-pack purchase omitted identifiers: %s", raw)
+	}
+	fixture := HostedPaymentFixture{PaymentID: paymentID, PurchaseID: purchase.ID}
+	fixture.Checkout.ClientConfig = providerObject
+	return fixture
+}
+
+func launchHostedPayable(t *testing.T, h *HTTP, checkoutView *struct {
+	URL string `json:"url"`
+}) ProviderObjectFixture {
+	t.Helper()
+	if checkoutView == nil || checkoutView.URL == "" {
+		t.Fatal("hosted payable omitted checkout URL")
+	}
+	status, launchRaw := LaunchHostedCheckout(t, h, checkoutView.URL)
+	if status != http.StatusOK {
+		t.Fatalf("launch hosted checkout: want status %d, got %d: %s", http.StatusOK, status, launchRaw)
+	}
+	launch := Decode[struct {
+		Adapter string                `json:"adapter"`
+		Mode    string                `json:"mode"`
+		Config  ProviderObjectFixture `json:"config"`
+	}](t, launchRaw)
+	if launch.Adapter != "razorpay" || launch.Mode != "sdk" || launch.Config.OrderID == "" ||
+		launch.Config.AmountMinor <= 0 || launch.Config.Currency == "" {
+		t.Fatalf("hosted checkout launch is incomplete: %s", launchRaw)
+	}
+	return launch.Config
+}
+
+func LaunchHostedCheckout(t *testing.T, h *HTTP, checkoutURL string) (int, []byte) {
+	t.Helper()
+	parsed, err := url.Parse(checkoutURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkoutToken := strings.TrimPrefix(parsed.Path, "/session/")
+	if checkoutToken == "" || checkoutToken == parsed.Path {
+		t.Fatalf("hosted checkout URL has no token: %s", checkoutURL)
+	}
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "",
+		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+	return status, raw
 }
 
 func CreateFundedWallet(t *testing.T, h *HTTP, account, token string) string {
@@ -813,7 +881,9 @@ func ExerciseAuthContract(t *testing.T, tc PlanCase) {
 		token = h.IssueToken(t, org, "daybook", permissions, map[string]any{"token_use": "id", "audience": "billmesh-browser-client"})
 	case "AUTH-018":
 		token = h.IssueToken(t, org, "daybook", nil, map[string]any{"client_id": "daybook-catalogue-test"})
-		status, raw, _ := h.JSON(t, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": "00000000-0000-0000-0000-000000000001"}, token)
+		status, raw, _ := h.JSON(t, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+			"credit_pack_id": "00000000-0000-0000-0000-000000000001", "success_url": hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+		}, token)
 		if status != http.StatusForbidden {
 			t.Fatalf("%s: want 403, got %d: %s", tc.ID, status, raw)
 		}
@@ -870,7 +940,9 @@ func ExerciseAuthContract(t *testing.T, tc PlanCase) {
 		service := h.IssueToken(t, org, "daybook", []string{"credits:reserve"}, map[string]any{"sub": "service:runtime"})
 		account := createFixtureAccount(t, h, org, h.IssueToken(t, org, "daybook", permissions, nil))
 		wallet := createFundedWallet(t, h, account, h.IssueToken(t, org, "daybook", permissions, nil))
-		h.RequireStatus(t, http.StatusForbidden, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": "00000000-0000-0000-0000-000000000001"}, service)
+		h.RequireStatus(t, http.StatusForbidden, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+			"credit_pack_id": "00000000-0000-0000-0000-000000000001", "success_url": hostedTestSuccessURL, "cancel_url": hostedTestCancelURL,
+		}, service)
 		h.RequireStatus(t, http.StatusForbidden, http.MethodPost, "/v1/admin/adjustments", map[string]any{"wallet_id": wallet, "amount": 1, "reason": "forbidden"}, service)
 		return
 	case "AUTH-013":

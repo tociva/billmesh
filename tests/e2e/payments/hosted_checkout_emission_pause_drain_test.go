@@ -94,7 +94,7 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 
 	refundID := testkit.Unique("rfnd_emission_pause")
 	refund := testkit.RazorpayRefundProcessed(testkit.Unique("evt_emission_pause_refund"), providerPaymentID, refundID, amount, currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", refund, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", refund, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("refund webhook returned %d after emission pause", status)
 	}
 	waitForEmissionPauseState(t, func() bool {

@@ -18,14 +18,14 @@ import (
 )
 
 func TestRazorpaySupportLookupCorrelatesSafeReferencesAndAuditsAccess(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "support-lookup")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "support-lookup")
 	config := order.Checkout.ClientConfig
 	providerPaymentID := testkit.Unique("pay_support")
 	eventID := testkit.Unique("evt_support")
 	requestID := testkit.Unique("request-support")
 	fixture := testkit.RazorpayPaymentCaptured(eventID, config.OrderID, providerPaymentID, config.AmountMinor, config.Currency)
 
-	request, err := http.NewRequest(http.MethodPost, h.BaseURL+"/v1/payments/webhook", bytes.NewReader(fixture.Raw))
+	request, err := http.NewRequest(http.MethodPost, h.BaseURL+"/v1/providers/razorpay/webhook", bytes.NewReader(fixture.Raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestRazorpaySupportLookupCorrelatesSafeReferencesAndAuditsAccess(t *testing
 	}
 
 	lookups := map[string]string{
-		"payment_id": order.PaymentID, "provider_object_id": config.OrderID, "provider_order_id": config.OrderID,
+		"payment_id": order.PaymentID, "provider_object_id": config.OrderID,
 		"provider_payment_id": providerPaymentID, "event_id": eventID, "request_id": requestID,
 	}
 	for key, value := range lookups {
@@ -96,7 +96,7 @@ func TestRazorpaySupportLookupCorrelatesSafeReferencesAndAuditsAccess(t *testing
 	if !rawPurged || !normalized || len(digest) != 64 {
 		t.Fatalf("retention state raw_purged=%t normalized=%t digest=%q", rawPurged, normalized, digest)
 	}
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", fixture, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", fixture, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("replay after raw-payload retention returned %d", status)
 	}
 }

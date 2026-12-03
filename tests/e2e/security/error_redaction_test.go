@@ -56,8 +56,10 @@ func TestSecurityErrorsAndEventsDoNotExposeSecrets(t *testing.T) {
 	}
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
-	status, body, _ = h.JSONWithHeaders(t, http.MethodPost, "/v1/payments/orders", map[string]any{
+	status, body, _ = h.JSONWithHeaders(t, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
 		"credit_pack_id": testkit.FixtureCreditPack(t, h, "daybook", 500, token),
+		"success_url":    "https://app.daybook.test/billing/success",
+		"cancel_url":     "https://app.daybook.test/billing/cancel",
 	}, token, http.Header{"Idempotency-Key": []string{testkit.Unique("redaction-provider")}})
 	if status != http.StatusServiceUnavailable {
 		t.Fatalf("GAP-SEC-008: provider failure returned %d: %s", status, body)

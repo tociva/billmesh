@@ -767,8 +767,8 @@ The checkboxes remain open until the operator supplies passing output.
   passed the persisted reconciliation restart-convergence scenario.
 - [x] Run load tests for expected checkout and webhook peaks. The Docker-backed
   performance gate passed 11 benchmarks with zero failures on 2026-11-26,
-  including financial-operation `PERF-013`, concurrent checkout-order
-  `PERF-014`, and captured-webhook `PERF-015`.
+  including financial-operation `PERF-013`, concurrent hosted launch-and-poll
+  `PERF-014`, and hosted captured-webhook `PERF-015`.
 - [x] Run OpenAPI validation and route-coverage checks. The complete contracts
   gate passed on 2026-11-26, covering OpenAPI references and registered routes,
   Razorpay environment isolation, Dashboard setup, quality-gate, Helm, and

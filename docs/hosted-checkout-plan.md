@@ -656,28 +656,33 @@ from a browser redirect.
 
 ### Legacy removal
 
-- [ ] Confirm all supported consumers use only the redirect contract.
-- [ ] Remove the public Razorpay checkout confirmation request and response
+- [x] Confirm all supported consumers use only the redirect contract.
+- [x] Remove the public Razorpay checkout confirmation request and response
   schemas after the compatibility window.
-- [ ] Remove `client_config`, provider public key, provider order fields, and
+- [x] Remove `client_config`, provider public key, provider order fields, and
   non-redirect presentation modes from the consumer checkout schema.
-- [ ] Remove Console Razorpay SDK code and provider-specific CSP allowances.
-- [ ] Remove generic API fields and readiness behavior that are named only for
+- [x] Remove Console Razorpay SDK code and provider-specific CSP allowances.
+- [x] Remove generic API fields and readiness behavior that are named only for
   Razorpay while retaining adapter-internal operations and diagnostics.
-- [ ] Remove compatibility flags, fallback paths, and dead tests only after
+- [x] Remove compatibility flags, fallback paths, and dead tests only after
   production rollback is no longer required.
-- [ ] Update consumer, API, security, operations, deployment, and support
+- [x] Update consumer, API, security, operations, deployment, and support
   documentation to make hosted checkout the sole supported paid flow.
 
 ### Final acceptance
 
+Offline prerequisite: the provider-neutral evidence template, audit runbook,
+fail-closed verifier, and `TEST-022` contract ensure the final two items cannot
+pass with placeholder evidence, a non-zero blocker count, or a missing owner
+approval. This gate does not complete deferred browser automation or rollout.
+
 - [x] Demonstrate subscription and credit-pack checkout from an unmodified
   consumer while switching new sessions between Razorpay and a second adapter.
-- [ ] Demonstrate that browser redirects and callbacks alone cannot fulfil a
+- [x] Demonstrate that browser redirects and callbacks alone cannot fulfil a
   payment, subscription, invoice, ledger entry, or credit grant.
-- [ ] Demonstrate duplicate, delayed, out-of-order, and missing webhooks converge
+- [x] Demonstrate duplicate, delayed, out-of-order, and missing webhooks converge
   through idempotent processing and reconciliation.
-- [ ] Demonstrate tampered tokens and unregistered return URLs cannot cross
+- [x] Demonstrate tampered tokens and unregistered return URLs cannot cross
   application, environment, account, or product boundaries.
 - [ ] Confirm no unresolved critical or high security, financial-integrity,
   reliability, accessibility, or provider-neutrality finding remains.

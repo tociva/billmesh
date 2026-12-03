@@ -57,9 +57,9 @@ func BenchmarkPerformancePlan(b *testing.B) {
 			case "PERF-013":
 				benchmarkReservationAndSettlement(b, f)
 			case "PERF-014":
-				benchmarkRazorpayOrders(b, f)
+				benchmarkHostedCheckoutReadsLaunchAndPolling(b, f)
 			case "PERF-015":
-				benchmarkRazorpayCapturedWebhooks(b, f)
+				benchmarkHostedCheckoutWebhookBurst(b, f)
 			case "PERF-016":
 				benchmarkHostedCheckoutCreation(b, f)
 			case "PERF-017":
@@ -258,72 +258,6 @@ func benchmarkReservationAndSettlement(b *testing.B, f *fixture) {
 			return err
 		}
 		return f.expect(http.StatusOK, http.MethodPost, "/v1/reservations/"+id+"/settle", map[string]any{"actual": 1})
-	})
-}
-
-type razorpayBenchmarkOrder struct {
-	PaymentID string `json:"payment_id"`
-	Checkout  struct {
-		ClientConfig struct {
-			OrderID     string `json:"order_id"`
-			AmountMinor int64  `json:"amount_minor"`
-			Currency    string `json:"currency"`
-		} `json:"client_config"`
-	} `json:"checkout"`
-}
-
-func benchmarkRazorpayOrders(b *testing.B, f *fixture) {
-	benchmarkRequests(b, true, func() error {
-		status, raw, err := f.requestWithTokenAndHeaders(f.token, http.MethodPost, "/v1/payments/orders",
-			map[string]any{"credit_pack_id": f.creditPack}, http.Header{"Idempotency-Key": []string{f.unique("checkout")}})
-		if err != nil {
-			return err
-		}
-		if status != http.StatusCreated {
-			return fmt.Errorf("create Razorpay order status %d: %s", status, raw)
-		}
-		var order razorpayBenchmarkOrder
-		if err := json.Unmarshal(raw, &order); err != nil {
-			return fmt.Errorf("decode Razorpay order: %w", err)
-		}
-		if order.PaymentID == "" || order.Checkout.ClientConfig.OrderID == "" {
-			return fmt.Errorf("Razorpay order omitted identifiers: %s", raw)
-		}
-		return nil
-	})
-}
-
-func benchmarkRazorpayCapturedWebhooks(b *testing.B, f *fixture) {
-	b.StopTimer()
-	fixtures := make([]testkit.RazorpayWebhookFixture, b.N)
-	for index := range b.N {
-		status, raw, err := f.requestWithTokenAndHeaders(f.token, http.MethodPost, "/v1/payments/orders",
-			map[string]any{"credit_pack_id": f.creditPack}, http.Header{"Idempotency-Key": []string{f.unique("webhook-order")}})
-		if err != nil || status != http.StatusCreated {
-			b.Fatalf("prepare Razorpay order: status=%d err=%v body=%s", status, err, raw)
-		}
-		var order razorpayBenchmarkOrder
-		if err := json.Unmarshal(raw, &order); err != nil {
-			b.Fatal(err)
-		}
-		if order.PaymentID == "" || order.Checkout.ClientConfig.OrderID == "" ||
-			order.Checkout.ClientConfig.AmountMinor <= 0 || order.Checkout.ClientConfig.Currency == "" {
-			b.Fatalf("prepared Razorpay order is incomplete: %s", raw)
-		}
-		paymentID := f.unique("provider-payment")
-		f.requireMock(b, http.StatusNoContent, "/test/razorpay/payments", map[string]any{
-			"id": paymentID, "order_id": order.Checkout.ClientConfig.OrderID, "status": "captured",
-			"amount": order.Checkout.ClientConfig.AmountMinor, "currency": order.Checkout.ClientConfig.Currency,
-		})
-		fixtures[index] = testkit.RazorpayPaymentCaptured(
-			f.unique("provider-event"), order.Checkout.ClientConfig.OrderID, paymentID,
-			order.Checkout.ClientConfig.AmountMinor, order.Checkout.ClientConfig.Currency,
-		)
-	}
-	var next atomic.Uint64
-	benchmarkRequests(b, true, func() error {
-		index := int(next.Add(1) - 1)
-		return f.postRazorpayWebhook(fixtures[index])
 	})
 }
 
@@ -668,7 +602,7 @@ func (f *fixture) requestWithTokenAndHeaders(token, method, path string, body an
 }
 
 func (f *fixture) postRazorpayWebhook(fixture testkit.RazorpayWebhookFixture) error {
-	req, err := http.NewRequest(http.MethodPost, f.base+"/v1/payments/webhook", bytes.NewReader(fixture.Raw))
+	req, err := http.NewRequest(http.MethodPost, f.base+"/v1/providers/razorpay/webhook", bytes.NewReader(fixture.Raw))
 	if err != nil {
 		return err
 	}

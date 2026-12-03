@@ -21,7 +21,7 @@ type capturedRefundFixture struct {
 	pool              *pgxpool.Pool
 	accountID         string
 	productID         string
-	order             testkit.PaymentOrderFixture
+	order             testkit.HostedPaymentFixture
 	providerPaymentID string
 	walletID          string
 	grantID           string
@@ -30,12 +30,12 @@ type capturedRefundFixture struct {
 }
 
 func TestRazorpayFailureRecordsAttemptWithoutValueAndLateCaptureWins(t *testing.T) {
-	h, pool, _, _, order := captureOrderFixture(t, "failed-late-capture")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "failed-late-capture")
 	config := order.Checkout.ClientConfig
 	failedPaymentID := testkit.Unique("pay_failed")
 	failedEventID := testkit.Unique("evt_failed")
 	failed := testkit.RazorpayPaymentFailed(failedEventID, config.OrderID, failedPaymentID, config.AmountMinor, config.Currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", failed, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", failed, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("payment.failed returned %d", status)
 	}
 
@@ -116,7 +116,7 @@ func TestRazorpayConcurrentRefundDeliveriesApplyOnce(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			request, err := http.NewRequest(http.MethodPost, f.h.BaseURL+"/v1/payments/webhook", bytes.NewReader(fixture.Raw))
+			request, err := http.NewRequest(http.MethodPost, f.h.BaseURL+"/v1/providers/razorpay/webhook", bytes.NewReader(fixture.Raw))
 			if err != nil {
 				results <- deliveryResult{err: err}
 				return
@@ -172,7 +172,7 @@ func TestRazorpayRefundRejectsMalformedMismatchedOverAndOutOfOrderEvents(t *test
 
 	// A provider can deliver refund information before the capture webhook. The
 	// first attempt is surfaced for review; replay after capture is then safe.
-	h, pool, _, _, order := captureOrderFixture(t, "refund-out-of-order")
+	h, pool, _, _, order := captureHostedPaymentFixture(t, "refund-out-of-order")
 	paymentID := testkit.Unique("pay_out_of_order")
 	refundID := testkit.Unique("rfnd_out_of_order")
 	config := order.Checkout.ClientConfig
@@ -356,7 +356,7 @@ func TestRazorpaySubscriptionRefundHonoursRevokeAndRetainPolicies(t *testing.T) 
 
 func newCapturedRefundFixture(t *testing.T, prefix string) capturedRefundFixture {
 	t.Helper()
-	h, pool, accountID, productID, order := captureOrderFixture(t, prefix)
+	h, pool, accountID, productID, order := captureHostedPaymentFixture(t, prefix)
 	providerPaymentID := testkit.Unique("pay_refund")
 	sendCapture(t, h, order, providerPaymentID, testkit.Unique("evt_refund_capture"))
 	f := capturedRefundFixture{h: h, pool: pool, accountID: accountID, productID: productID, order: order, providerPaymentID: providerPaymentID}
@@ -373,7 +373,7 @@ func newCapturedRefundFixture(t *testing.T, prefix string) capturedRefundFixture
 func sendRefund(t *testing.T, h *testkit.HTTP, paymentID, refundID string, amount int64, currency string) int {
 	t.Helper()
 	event := testkit.RazorpayRefundProcessed(testkit.Unique("evt_refund"), paymentID, refundID, amount, currency)
-	return h.RazorpayWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret")
+	return h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret")
 }
 
 func assertCreditRefundState(t *testing.T, f capturedRefundFixture, wantStatus string, wantRefunds int, wantAmount, wantReversed, wantAvailable int64) {

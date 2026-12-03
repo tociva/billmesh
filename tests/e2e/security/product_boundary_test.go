@@ -83,11 +83,9 @@ func TestSecuritySharedAccountProductBoundaries(t *testing.T) {
 	packID := testkit.Decode[struct {
 		ID string `json:"id"`
 	}](t, packRaw).ID
-	orderRaw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/payments/orders", map[string]any{"credit_pack_id": packID}, taskmesh,
-		http.Header{"Idempotency-Key": []string{testkit.Unique("taskmesh-order")}})
-	order := testkit.Decode[testkit.PaymentOrderFixture](t, orderRaw)
+	order := testkit.CreateHostedCreditPackPurchaseForPack(t, h, packID, taskmesh, testkit.Unique("taskmesh-purchase"))
 	config := order.Checkout.ClientConfig
-	if status := h.SignedWebhook(t, "/v1/payments/webhook", map[string]any{"id": testkit.Unique("taskmesh-capture"), "type": "payment.captured", "payment_id": testkit.Unique("provider-payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.SignedWebhook(t, "/v1/providers/razorpay/webhook", map[string]any{"id": testkit.Unique("taskmesh-capture"), "type": "payment.captured", "payment_id": testkit.Unique("provider-payment"), "order_id": config.OrderID, "status": "captured", "amount_minor": config.AmountMinor, "currency": config.Currency}, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("taskmesh payment capture returned %d", status)
 	}
 	if body := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/payments?limit=1", nil, daybook); strings.Contains(string(body), config.OrderID) {

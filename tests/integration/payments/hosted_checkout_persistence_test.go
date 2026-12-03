@@ -26,7 +26,7 @@ type hostedPersistenceFixture struct {
 	expiresAt  time.Time
 }
 
-func TestHostedCheckoutFreshSchemaAndLegacyPaymentClassification(t *testing.T) {
+func TestHostedCheckoutFreshSchemaRejectsUnpinnedPayments(t *testing.T) {
 	pool := testkit.Database(t)
 	testkit.Truncate(t, pool)
 	ctx := context.Background()
@@ -39,15 +39,20 @@ func TestHostedCheckoutFreshSchemaAndLegacyPaymentClassification(t *testing.T) {
 
 	accountID := insertHostedAccount(t, ctx, pool)
 	var paymentID uuid.UUID
-	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO payments(
+	err := pool.QueryRow(ctx, `INSERT INTO payments(
 		account_id,provider,status,amount_minor,currency,operation_ref
-	) VALUES($1,'razorpay','created',500,'INR',$2) RETURNING id`, accountID, "legacy-"+uuid.NewString()).Scan(&paymentID))
+	) VALUES($1,'razorpay','created',500,'INR',$2) RETURNING id`, accountID, "unpinned-"+uuid.NewString()).Scan(&paymentID)
+	require.Error(t, err)
+
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO payments(
+		account_id,provider,provider_environment,provider_merchant_account,status,amount_minor,currency,operation_ref
+	) VALUES($1,'razorpay','test','acc_test','created',500,'INR',$2) RETURNING id`, accountID, "hosted-"+uuid.NewString()).Scan(&paymentID))
 	var purpose, contract, merchant string
 	require.NoError(t, pool.QueryRow(ctx, `SELECT purpose,checkout_contract,provider_merchant_account
 		FROM payments WHERE id=$1`, paymentID).Scan(&purpose, &contract, &merchant))
 	require.Equal(t, "credit_pack_purchase", purpose)
-	require.Equal(t, "legacy_provider", contract)
-	require.Equal(t, "legacy-unscoped", merchant)
+	require.Equal(t, "hosted_v1", contract)
+	require.Equal(t, "acc_test", merchant)
 }
 
 func TestHostedCheckoutConstraintsAndSnapshotMatching(t *testing.T) {

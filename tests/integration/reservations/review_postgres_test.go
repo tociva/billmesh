@@ -310,7 +310,7 @@ func TestPAY024ConcurrentCheckoutIdempotencyCreatesOnePayment(t *testing.T) {
 	for range 2 {
 		go func() {
 			<-start
-			_, err := pool.Exec(ctx, `INSERT INTO payments(account_id,provider,provider_order_id,status,amount_minor,currency,operation_ref) VALUES($1,'razorpay',$2,'created',49900,'INR',$3)`, accountID, "order_"+uuid.NewString(), operation)
+			_, err := pool.Exec(ctx, `INSERT INTO payments(account_id,provider,provider_object_id,provider_environment,provider_merchant_account,status,amount_minor,currency,operation_ref) VALUES($1,'razorpay',$2,'test','acc_test','created',49900,'INR',$3)`, accountID, "order_"+uuid.NewString(), operation)
 			errs <- err
 		}()
 	}
@@ -325,7 +325,7 @@ func TestINV009InvoiceTotalsReconcileWithPayment(t *testing.T) {
 	var accountID uuid.UUID
 	require.NoError(t, pool.QueryRow(ctx, `SELECT account_id FROM wallets WHERE id=$1`, wallet.ID).Scan(&accountID))
 	var paymentID uuid.UUID
-	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO payments(account_id,provider,provider_order_id,status,amount_minor,currency,operation_ref) VALUES($1,'razorpay',$2,'captured',49900,'INR',$3) RETURNING id`, accountID, "order_"+uuid.NewString(), "payment-"+uuid.NewString()).Scan(&paymentID))
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO payments(account_id,provider,provider_object_id,provider_environment,provider_merchant_account,status,amount_minor,currency,operation_ref) VALUES($1,'razorpay',$2,'test','acc_test','captured',49900,'INR',$3) RETURNING id`, accountID, "order_"+uuid.NewString(), "payment-"+uuid.NewString()).Scan(&paymentID))
 	var invoiceID uuid.UUID
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO invoices(account_id,payment_id,billing_operation_ref,invoice_number,status,currency,subtotal_minor,total_minor,finalized_at,paid_at) VALUES($1,$2,$3,$4,'paid','INR',49900,49900,now(),now()) RETURNING id`, accountID, paymentID, "invoice-op-"+uuid.NewString(), "INV-"+uuid.NewString()).Scan(&invoiceID))
 	_, err := pool.Exec(ctx, `INSERT INTO invoice_lines(invoice_id,description,quantity,unit_price_minor,amount_minor) VALUES($1,'Credit purchase',1,49900,49900)`, invoiceID)

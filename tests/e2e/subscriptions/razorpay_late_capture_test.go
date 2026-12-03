@@ -21,7 +21,7 @@ func TestRazorpayLateCaptureIsRetainedWithoutActivatingCancelledOrExpiredTransit
 			testkit.CreateFixtureAccount(t, h, org, token)
 			planID := testkit.FixturePlan(t, h, "daybook", "paid", token)
 			status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{
-				"plan_id": planID,
+				"plan_id": planID, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
 			}, token, http.Header{"Idempotency-Key": []string{testkit.Unique("late-transition")}})
 			if status != http.StatusCreated {
 				t.Fatalf("create paid transition returned %d: %s", status, raw)
@@ -30,6 +30,7 @@ func TestRazorpayLateCaptureIsRetainedWithoutActivatingCancelledOrExpiredTransit
 			if transition.Checkout == nil {
 				t.Fatalf("paid transition omitted checkout: %s", raw)
 			}
+			config := launchTransitionCheckout(t, h, transition)
 
 			// Transition creation and any browser-side success claim cannot activate billing.
 			before := testkit.Decode[snapshotResponse](t, h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/billing-snapshot?product=daybook", nil, token))
@@ -47,11 +48,10 @@ func TestRazorpayLateCaptureIsRetainedWithoutActivatingCancelledOrExpiredTransit
 				}
 			}
 
-			config := transition.Checkout.ClientConfig
 			providerPaymentID := testkit.Unique("pay_late")
 			eventID := testkit.Unique("evt_late")
 			event := testkit.RazorpayPaymentCaptured(eventID, config.OrderID, providerPaymentID, config.AmountMinor, config.Currency)
-			if status := h.RazorpayWebhook(t, "/v1/payments/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
+			if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", event, "test-webhook-secret"); status != http.StatusNoContent {
 				t.Fatalf("late capture returned %d", status)
 			}
 
@@ -88,7 +88,9 @@ func TestRazorpayDuplicateCaptureCompletesSubscriptionExactlyOnce(t *testing.T) 
 	token := h.IssueToken(t, org, "daybook", []string{"billing:read", "billing:write"}, nil)
 	testkit.CreateFixtureAccount(t, h, org, token)
 	planID := testkit.FixturePlan(t, h, "daybook", "paid", token)
-	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": planID}, token,
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{
+		"plan_id": planID, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
+	}, token,
 		http.Header{"Idempotency-Key": []string{testkit.Unique("duplicate-capture-transition")}})
 	if status != http.StatusCreated {
 		t.Fatalf("create paid transition returned %d: %s", status, raw)
@@ -97,17 +99,17 @@ func TestRazorpayDuplicateCaptureCompletesSubscriptionExactlyOnce(t *testing.T) 
 	if transition.Checkout == nil {
 		t.Fatalf("paid transition omitted checkout: %s", raw)
 	}
-	config := transition.Checkout.ClientConfig
+	config := launchTransitionCheckout(t, h, transition)
 	paymentID := testkit.Unique("pay_duplicate_subscription")
 	first := testkit.RazorpayPaymentCaptured(testkit.Unique("evt_duplicate_first"), config.OrderID, paymentID, config.AmountMinor, config.Currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", first, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", first, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("first capture returned %d", status)
 	}
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", first, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", first, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("same-event replay returned %d", status)
 	}
 	second := testkit.RazorpayPaymentCaptured(testkit.Unique("evt_duplicate_second"), config.OrderID, paymentID, config.AmountMinor, config.Currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", second, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", second, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("second-event replay returned %d", status)
 	}
 
@@ -137,7 +139,9 @@ func TestRazorpayAuthorizationBlocksSubscriptionCancellationWithoutFulfilling(t 
 	token := h.IssueToken(t, org, "daybook", []string{"billing:read", "billing:write"}, nil)
 	testkit.CreateFixtureAccount(t, h, org, token)
 	planID := testkit.FixturePlan(t, h, "daybook", "paid", token)
-	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{"plan_id": planID}, token,
+	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", map[string]any{
+		"plan_id": planID, "success_url": subscriptionCheckoutSuccessURL, "cancel_url": subscriptionCheckoutCancelURL,
+	}, token,
 		http.Header{"Idempotency-Key": []string{testkit.Unique("authorized-transition")}})
 	if status != http.StatusCreated {
 		t.Fatalf("create paid transition returned %d: %s", status, raw)
@@ -146,11 +150,11 @@ func TestRazorpayAuthorizationBlocksSubscriptionCancellationWithoutFulfilling(t 
 	if transition.Checkout == nil {
 		t.Fatalf("paid transition omitted checkout: %s", raw)
 	}
-	config := transition.Checkout.ClientConfig
+	config := launchTransitionCheckout(t, h, transition)
 	providerPaymentID := testkit.Unique("pay_authorized_subscription")
 	authorized := testkit.RazorpayPaymentAuthorized(testkit.Unique("evt_authorized_subscription"), config.OrderID,
 		providerPaymentID, config.AmountMinor, config.Currency)
-	if status := h.RazorpayWebhook(t, "/v1/payments/webhook", authorized, "test-webhook-secret"); status != http.StatusNoContent {
+	if status := h.RazorpayWebhook(t, "/v1/providers/razorpay/webhook", authorized, "test-webhook-secret"); status != http.StatusNoContent {
 		t.Fatalf("payment.authorized returned %d", status)
 	}
 
