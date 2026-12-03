@@ -1,0 +1,1608 @@
+<main class="catalogue-page catalogue-page--product-form">
+  <section class="product-setup-layout" aria-labelledby="product-setup-title">
+    <div class="product-form-column">
+      <tng-card variant="outline" padding="lg">
+        @if (loading()) {
+          <p class="state" role="status">Loading product…</p>
+        } @else {
+          <form [formGroup]="form" (ngSubmit)="submit()">
+            <label>
+              <span>Slug</span>
+              <tng-input
+                tngAngularForms
+                formControlName="slug"
+                ariaLabel="Product slug"
+                autocomplete="off"
+                fullWidth
+              />
+              @if (form.controls.slug.invalid && form.controls.slug.touched) {
+                <small class="field-error"
+                  >Use lowercase letters, numbers, and single hyphens.</small
+                >
+              }
+            </label>
+            <label>
+              <span>Name</span>
+              <tng-input
+                tngAngularForms
+                formControlName="name"
+                ariaLabel="Product name"
+                autocomplete="off"
+                fullWidth
+              />
+            </label>
+            <label>
+              <span>Description</span>
+              <tng-textarea
+                ariaLabel="Product description"
+                rows="5"
+                [value]="form.controls.description.value"
+                (valueChange)="updateText(form.controls.description, $event)"
+              />
+            </label>
+            <fieldset class="policy-group" formGroupName="delegatedAccess">
+              <legend>Delegated access</legend>
+              <div class="delegation-section-heading">
+                <p class="field-help">
+                  Map each environment to one IdNest grant authorizer and the
+                  actor clients required by this product implementation.
+                </p>
+                @if (
+                  form.controls.delegatedAccess.controls.configurations.length
+                ) {
+                  <tng-button
+                    type="button"
+                    appearance="outline"
+                    (click)="addDelegationConfiguration()"
+                  >
+                    <tng-icon icon="plus" aria-hidden="true" />
+                    Add environment
+                  </tng-button>
+                }
+              </div>
+              @if (
+                form.controls.delegatedAccess.controls.configurations.length
+              ) {
+                <tng-accordion
+                  class="delegation-accordion"
+                  ariaLabel="Delegated-access environments"
+                  type="multiple"
+                  collapsible
+                  [defaultValue]="delegationExpandedEnvironments()"
+                >
+                  @for (
+                    configuration of form.controls.delegatedAccess.controls
+                      .configurations.controls;
+                    track configuration;
+                    let configurationIndex = $index
+                  ) {
+                    <tng-accordion-item
+                      [value]="configuration.controls.environment.value"
+                    >
+                      <tng-accordion-trigger>
+                        <span class="delegation-accordion-summary">
+                          <span class="delegation-environment-identity">
+                            <span class="delegation-icon-tile">
+                              <tng-icon icon="server" aria-hidden="true" />
+                            </span>
+                            <span>
+                              <strong>{{
+                                delegationLabel(
+                                  configuration.controls.environment.value
+                                )
+                              }}</strong>
+                              <small>{{
+                                configuration.controls.authorizerClientId
+                                  .value || 'Authorizer not configured'
+                              }}</small>
+                            </span>
+                          </span>
+                          <span class="delegation-accordion-meta">
+                            <span class="delegation-actor-count">
+                              <tng-icon icon="usersRound" aria-hidden="true" />
+                              {{ delegationActorSummary(configuration) }}
+                            </span>
+                            @if (configuration.controls.expectedVersion.value) {
+                              <span class="delegation-version"
+                                >v{{
+                                  configuration.controls.expectedVersion.value
+                                }}</span
+                              >
+                            }
+                            <tng-tag
+                              size="sm"
+                              [tone]="
+                                delegationConfigurationStatusTone(configuration)
+                              "
+                              [attr.aria-label]="
+                                'Environment status: ' +
+                                delegationConfigurationStatusLabel(
+                                  configuration
+                                )
+                              "
+                            >
+                              @if (
+                                delegationConfigurationStatus(configuration) ===
+                                'incomplete'
+                              ) {
+                                <tng-icon
+                                  tngTagIcon
+                                  icon="triangleAlert"
+                                  aria-hidden="true"
+                                />
+                              }
+                              {{
+                                delegationConfigurationStatusLabel(
+                                  configuration
+                                )
+                              }}
+                            </tng-tag>
+                          </span>
+                        </span>
+                      </tng-accordion-trigger>
+
+                      <tng-accordion-panel>
+                        <div class="delegation-environment-panel">
+                          <header class="delegation-environment-toolbar">
+                            <div class="delegation-authorizer">
+                              <span class="delegation-icon-tile">
+                                <tng-icon icon="keyRound" aria-hidden="true" />
+                              </span>
+                              <div>
+                                <span>Grant authorizer client</span>
+                                <div class="delegation-client-value">
+                                  <code>{{
+                                    configuration.controls.authorizerClientId
+                                      .value || 'Not configured'
+                                  }}</code>
+                                  @if (
+                                    configuration.controls.authorizerClientId
+                                      .value
+                                  ) {
+                                    <tng-copy-button
+                                      appearance="ghost"
+                                      size="sm"
+                                      copyLabel="Copy client ID"
+                                      copiedLabel="Copied"
+                                      [text]="
+                                        configuration.controls
+                                          .authorizerClientId.value
+                                      "
+                                    />
+                                  }
+                                </div>
+                              </div>
+                            </div>
+
+                            <div class="delegated-environment__actions">
+                              <tng-button
+                                type="button"
+                                appearance="outline"
+                                size="sm"
+                                (click)="
+                                  editDelegationConfiguration(
+                                    configuration,
+                                    configurationIndex
+                                  )
+                                "
+                              >
+                                <tng-icon icon="pencil" aria-hidden="true" />
+                                Edit environment
+                              </tng-button>
+                              <tng-button
+                                type="button"
+                                appearance="outline"
+                                size="sm"
+                                tone="danger"
+                                (click)="
+                                  removeDelegationConfiguration(
+                                    configurationIndex
+                                  )
+                                "
+                              >
+                                <tng-icon
+                                  [icon]="
+                                    configuration.controls.expectedVersion
+                                      .value > 0
+                                      ? 'power'
+                                      : 'trash2'
+                                  "
+                                  aria-hidden="true"
+                                />
+                                {{
+                                  configuration.controls.expectedVersion.value >
+                                  0
+                                    ? 'Disable environment'
+                                    : 'Remove environment'
+                                }}
+                              </tng-button>
+                            </div>
+                          </header>
+
+                          <div class="delegation-actors-heading">
+                            <div>
+                              <h4>
+                                <tng-icon
+                                  icon="usersRound"
+                                  aria-hidden="true"
+                                />
+                                Actor clients
+                              </h4>
+                              <p class="field-help">
+                                Assign the OAuth clients used by this product
+                                implementation.
+                              </p>
+                            </div>
+                            @if (configuration.controls.actors.length) {
+                              <tng-button
+                                type="button"
+                                appearance="outline"
+                                size="sm"
+                                (click)="addDelegationActor(configuration)"
+                              >
+                                <tng-icon icon="plus" aria-hidden="true" />
+                                Add actor client
+                              </tng-button>
+                            }
+                          </div>
+
+                          @if (configuration.controls.actors.length) {
+                            <tng-table
+                              [ariaLabel]="
+                                'OAuth actor clients for ' +
+                                configuration.controls.environment.value
+                              "
+                              density="comfortable"
+                              [columns]="delegationActorColumns"
+                              [items]="delegationActorRows(configuration)"
+                            >
+                              <ng-template
+                                tngTableCellTemplate="clientId"
+                                let-row="row"
+                              >
+                                <code>{{ row.controls.clientId.value }}</code>
+                              </ng-template>
+                              <ng-template
+                                tngTableCellTemplate="profile"
+                                let-row="row"
+                              >
+                                {{
+                                  delegationLabel(row.controls.profile.value)
+                                }}
+                              </ng-template>
+                              <ng-template
+                                tngTableCellTemplate="actorType"
+                                let-row="row"
+                              >
+                                {{
+                                  delegationLabel(row.controls.actorType.value)
+                                }}
+                              </ng-template>
+                              <ng-template
+                                tngTableCellTemplate="scope"
+                                let-row="row"
+                              >
+                                <code>{{
+                                  delegationScope(row.controls.profile.value)
+                                }}</code>
+                              </ng-template>
+                              <ng-template
+                                tngTableCellTemplate="status"
+                                let-row="row"
+                              >
+                                <tng-tag
+                                  size="sm"
+                                  [tone]="
+                                    row.controls.enabled.value
+                                      ? 'success'
+                                      : 'neutral'
+                                  "
+                                >
+                                  {{
+                                    row.controls.enabled.value
+                                      ? 'Active'
+                                      : 'Disabled'
+                                  }}
+                                </tng-tag>
+                              </ng-template>
+                              <ng-template
+                                tngTableCellTemplate="actions"
+                                let-rowIndex="rowIndex"
+                              >
+                                <div class="row-actions delegation-row-actions">
+                                  <button
+                                    type="button"
+                                    class="icon-action"
+                                    aria-label="Edit actor client"
+                                    title="Edit actor client"
+                                    (click)="
+                                      editDelegationActor(
+                                        configuration,
+                                        rowIndex
+                                      )
+                                    "
+                                  >
+                                    <tng-icon
+                                      icon="pencil"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="icon-action danger"
+                                    aria-label="Remove actor client"
+                                    title="Remove actor client"
+                                    (click)="
+                                      removeDelegationActor(
+                                        configuration,
+                                        rowIndex
+                                      )
+                                    "
+                                  >
+                                    <tng-icon
+                                      icon="trash2"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </div>
+                              </ng-template>
+                            </tng-table>
+                          } @else {
+                            <tng-empty class="delegation-empty" align="start">
+                              <tng-empty-icon>
+                                <tng-icon
+                                  icon="usersRound"
+                                  aria-hidden="true"
+                                />
+                              </tng-empty-icon>
+                              <tng-empty-title
+                                >No actor clients</tng-empty-title
+                              >
+                              <tng-empty-description>
+                                Add at least one enabled actor before activating
+                                this environment.
+                              </tng-empty-description>
+                              <tng-empty-actions>
+                                <tng-button
+                                  type="button"
+                                  appearance="outline"
+                                  (click)="addDelegationActor(configuration)"
+                                >
+                                  <tng-icon icon="plus" aria-hidden="true" />
+                                  Add actor client
+                                </tng-button>
+                              </tng-empty-actions>
+                            </tng-empty>
+                          }
+                        </div>
+                      </tng-accordion-panel>
+                    </tng-accordion-item>
+                  }
+                </tng-accordion>
+              } @else {
+                <tng-empty class="delegation-empty" align="start">
+                  <tng-empty-icon>
+                    <tng-icon icon="shieldCheck" aria-hidden="true" />
+                  </tng-empty-icon>
+                  <tng-empty-title
+                    >No delegated access configured</tng-empty-title
+                  >
+                  <tng-empty-description>
+                    Add an environment when this product uses delegated IdNest
+                    access.
+                  </tng-empty-description>
+                  <tng-empty-actions>
+                    <tng-button
+                      type="button"
+                      appearance="outline"
+                      (click)="addDelegationConfiguration()"
+                    >
+                      <tng-icon icon="plus" aria-hidden="true" />
+                      Add environment
+                    </tng-button>
+                  </tng-empty-actions>
+                </tng-empty>
+              }
+
+              @if (
+                form.controls.delegatedAccess.controls.configurations.dirty
+              ) {
+                <p class="delegation-staged-changes" role="status">
+                  <tng-icon icon="info" aria-hidden="true" />
+                  Delegated-access changes will be applied when you save the
+                  product.
+                </p>
+              }
+
+              <tng-dialog
+                class="delegation-dialog"
+                description="Configure the environment and its IdNest grant authorizer client."
+                [open]="editingDelegationConfiguration() !== null"
+                [title]="delegationConfigurationEditorTitle()"
+                [closeOnBackdrop]="true"
+                [closeOnEscape]="true"
+                (openChange)="onDelegationConfigurationEditorOpenChange($event)"
+              >
+                @if (editingDelegationConfiguration(); as configurationEditor) {
+                  <div
+                    class="delegation-dialog-form"
+                    [formGroup]="configurationEditor.draft"
+                  >
+                    <div class="form-grid">
+                      <label>
+                        <span>Environment</span>
+                        <tng-input
+                          tngAngularForms
+                          formControlName="environment"
+                          ariaLabel="Delegated access environment"
+                          autocomplete="off"
+                          fullWidth
+                        />
+                        @if (
+                          configurationEditor.draft.controls.environment
+                            .disabled
+                        ) {
+                          <small class="field-help"
+                            >An existing environment identifier cannot be
+                            changed.</small
+                          >
+                        }
+                      </label>
+                      <label>
+                        <span>Grant authorizer client ID</span>
+                        <tng-input
+                          tngAngularForms
+                          formControlName="authorizerClientId"
+                          ariaLabel="Grant authorizer OAuth client ID"
+                          autocomplete="off"
+                          fullWidth
+                        />
+                      </label>
+                    </div>
+                    <label class="boolean-field">
+                      <tng-checkbox tngAngularForms formControlName="enabled" />
+                      <span>Enable this environment</span>
+                    </label>
+                    @if (
+                      delegationConfigurationEditorValidationError();
+                      as editorError
+                    ) {
+                      <p class="notice notice--error" role="alert">
+                        {{ editorError }}
+                      </p>
+                    }
+                    <div class="form-actions delegation-dialog-actions">
+                      <tng-button
+                        type="button"
+                        appearance="outline"
+                        (click)="closeDelegationConfigurationEditor()"
+                        >Cancel</tng-button
+                      >
+                      <tng-button
+                        type="button"
+                        [disabled]="
+                          delegationConfigurationEditorValidationError() !== ''
+                        "
+                        (click)="applyDelegationConfiguration()"
+                        >Apply changes</tng-button
+                      >
+                    </div>
+                  </div>
+                }
+              </tng-dialog>
+
+              <tng-dialog
+                class="delegation-dialog"
+                description="Configure how this IdNest OAuth client acts for the product."
+                [open]="editingDelegationActor() !== null"
+                [title]="delegationActorEditorTitle()"
+                [closeOnBackdrop]="true"
+                [closeOnEscape]="true"
+                (openChange)="onDelegationActorEditorOpenChange($event)"
+              >
+                @if (editingDelegationActor(); as actorEditor) {
+                  <div
+                    class="delegation-dialog-form"
+                    [formGroup]="actorEditor.draft"
+                  >
+                    <div class="form-grid">
+                      <label>
+                        <span>Actor client ID</span>
+                        <tng-input
+                          tngAngularForms
+                          formControlName="clientId"
+                          ariaLabel="Delegation actor OAuth client ID"
+                          autocomplete="off"
+                          fullWidth
+                        />
+                      </label>
+                      <label>
+                        <span>Billmesh profile</span>
+                        <tng-select
+                          aria-label="Billmesh actor profile"
+                          [options]="delegationProfileOptions"
+                          [value]="actorEditor.draft.controls.profile.value"
+                          (valueChange)="
+                            updateDelegationProfile(actorEditor.draft, $event)
+                          "
+                        />
+                      </label>
+                      <label>
+                        <span>Actor type</span>
+                        <tng-select
+                          aria-label="Delegation actor type"
+                          [options]="
+                            delegationActorTypeOptions(
+                              actorEditor.draft.controls.profile.value
+                            )
+                          "
+                          [value]="actorEditor.draft.controls.actorType.value"
+                          (valueChange)="
+                            updateSelect(
+                              actorEditor.draft.controls.actorType,
+                              $event
+                            )
+                          "
+                        />
+                      </label>
+                      <label>
+                        <span>Derived scope</span>
+                        <tng-input
+                          [value]="
+                            delegationScope(
+                              actorEditor.draft.controls.profile.value
+                            )
+                          "
+                          ariaLabel="Derived Billmesh scope"
+                          readonly
+                          fullWidth
+                        />
+                      </label>
+                    </div>
+                    <label class="boolean-field">
+                      <tng-checkbox tngAngularForms formControlName="enabled" />
+                      <span>Enable actor client</span>
+                    </label>
+                    @if (
+                      delegationActorEditorValidationError();
+                      as editorError
+                    ) {
+                      <p class="notice notice--error" role="alert">
+                        {{ editorError }}
+                      </p>
+                    }
+                    <div class="form-actions delegation-dialog-actions">
+                      <tng-button
+                        type="button"
+                        appearance="outline"
+                        (click)="closeDelegationActorEditor()"
+                        >Cancel</tng-button
+                      >
+                      <tng-button
+                        type="button"
+                        [disabled]="
+                          delegationActorEditorValidationError() !== ''
+                        "
+                        (click)="applyDelegationActor()"
+                        >Apply changes</tng-button
+                      >
+                    </div>
+                  </div>
+                }
+              </tng-dialog>
+              @if (delegationValidationError(); as delegationError) {
+                <p class="notice notice--error" role="alert">
+                  {{ delegationError }}
+                </p>
+              }
+            </fieldset>
+            <section class="policy-panel" formGroupName="policy">
+              <header>
+                <div>
+                  <p class="eyebrow">Billing behavior</p>
+                  <h3>Product billing policy</h3>
+                  <p class="field-help">
+                    Billmesh evaluates this versioned policy for every new
+                    billing command. Existing and pending operations retain
+                    their policy snapshot.
+                  </p>
+                </div>
+                @if (product(); as item) {
+                  <span class="status active"
+                    >Policy v{{ item.billing_policy_version }}</span
+                  >
+                }
+              </header>
+
+              <fieldset class="policy-group">
+                <legend>Customer and Free eligibility</legend>
+                <div class="form-grid">
+                  <label>
+                    <span class="policy-label">
+                      Customer scope
+                      <tng-tooltip
+                        ariaLabel="Help for customer scope"
+                        [text]="
+                          policyHelp(
+                            'customer.scope',
+                            form.controls.policy.controls.customerScope.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Customer scope"
+                      [options]="options('customer.scope')"
+                      [value]="
+                        form.controls.policy.controls.customerScope.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.customerScope,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Free subscriptions per customer</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Free subscriptions per customer"
+                      min="0"
+                      max="1000000"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.freeAllowance.value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.freeAllowance,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Ownership change
+                      <tng-tooltip
+                        ariaLabel="Help for ownership change"
+                        [text]="
+                          policyHelp(
+                            'customer.ownership_change',
+                            form.controls.policy.controls.ownershipChange.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Ownership change"
+                      [options]="options('customer.ownership_change')"
+                      [value]="
+                        form.controls.policy.controls.ownershipChange.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.ownershipChange,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Ownership transfer
+                      <tng-tooltip
+                        ariaLabel="Help for ownership transfer"
+                        [text]="
+                          policyHelp(
+                            'customer.ownership_transfer',
+                            form.controls.policy.controls.ownershipTransfer
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Ownership transfer"
+                      [options]="options('customer.ownership_transfer')"
+                      [value]="
+                        form.controls.policy.controls.ownershipTransfer.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.ownershipTransfer,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Ineligible new owner
+                      <tng-tooltip
+                        ariaLabel="Help for ineligible new owner"
+                        [text]="
+                          policyHelp(
+                            'customer.ineligible_owner_action',
+                            form.controls.policy.controls.ineligibleOwnerAction
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Ineligible new owner"
+                      [options]="options('customer.ineligible_owner_action')"
+                      [value]="
+                        form.controls.policy.controls.ineligibleOwnerAction
+                          .value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.ineligibleOwnerAction,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="policy-group">
+                <legend>Account onboarding</legend>
+                <div class="form-grid">
+                  <label>
+                    <span class="policy-label">
+                      Initial plan
+                      <tng-tooltip
+                        ariaLabel="Help for initial plan"
+                        [text]="
+                          policyHelp(
+                            'onboarding.initial_plan',
+                            form.controls.policy.controls.initialPlan.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Initial plan"
+                      [options]="options('onboarding.initial_plan')"
+                      [value]="form.controls.policy.controls.initialPlan.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.initialPlan,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Ineligible onboarding
+                      <tng-tooltip
+                        ariaLabel="Help for ineligible onboarding"
+                        [text]="
+                          policyHelp(
+                            'onboarding.ineligible_action',
+                            form.controls.policy.controls
+                              .onboardingIneligibleAction.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Ineligible onboarding"
+                      [options]="options('onboarding.ineligible_action')"
+                      [value]="
+                        form.controls.policy.controls.onboardingIneligibleAction
+                          .value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls
+                            .onboardingIneligibleAction,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Data after account deletion
+                      <tng-tooltip
+                        ariaLabel="Help for data after account deletion"
+                        [text]="
+                          policyHelp(
+                            'onboarding.deletion_retention',
+                            form.controls.policy.controls.deletionRetention
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Deletion retention"
+                      [options]="options('onboarding.deletion_retention')"
+                      [value]="
+                        form.controls.policy.controls.deletionRetention.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.deletionRetention,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="allowWithoutSubscription"
+                    />
+                    <span>Allow accounts without an active subscription</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="policy-group">
+                <legend>Catalogue and trials</legend>
+                <div class="form-grid">
+                  <label>
+                    <span class="policy-label">
+                      Catalogue access
+                      <tng-tooltip
+                        ariaLabel="Help for catalogue access"
+                        [text]="
+                          policyHelp(
+                            'catalogue.access',
+                            form.controls.policy.controls.catalogueAccess.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Catalogue access"
+                      [options]="options('catalogue.access')"
+                      [value]="
+                        form.controls.policy.controls.catalogueAccess.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.catalogueAccess,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Presentation fields</span>
+                    <tng-input
+                      tngAngularForms
+                      formControlName="presentationFields"
+                      ariaLabel="Presentation fields"
+                      fullWidth
+                    />
+                    <small class="field-help"
+                      >Comma-separated safe fields.</small
+                    >
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="catalogueRequired"
+                    />
+                    <span
+                      >Require catalogue access before account creation</span
+                    >
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="trialEnabled"
+                    />
+                    <span>Enable trials</span>
+                  </label>
+                  @if (form.controls.policy.controls.trialEnabled.value) {
+                    <label>
+                      <span>Trial days</span>
+                      <tng-input
+                        type="number"
+                        ariaLabel="Trial days"
+                        min="1"
+                        max="3650"
+                        fullWidth
+                        [value]="
+                          numberInputValue(
+                            form.controls.policy.controls.trialDays.value
+                          )
+                        "
+                        (valueChange)="
+                          updateNumber(
+                            form.controls.policy.controls.trialDays,
+                            $event
+                          )
+                        "
+                      />
+                    </label>
+                    <label>
+                      <span class="policy-label">
+                        After the trial ends
+                        <tng-tooltip
+                          ariaLabel="Help for trial conversion"
+                          [text]="
+                            policyHelp(
+                              'catalogue.trial_conversion',
+                              form.controls.policy.controls.trialConversion
+                                .value
+                            )
+                          "
+                          triggerLabel="?"
+                        />
+                      </span>
+                      <tng-select
+                        aria-label="Trial conversion"
+                        [options]="options('catalogue.trial_conversion')"
+                        [value]="
+                          form.controls.policy.controls.trialConversion.value
+                        "
+                        (valueChange)="
+                          updateSelect(
+                            form.controls.policy.controls.trialConversion,
+                            $event
+                          )
+                        "
+                      />
+                    </label>
+                  }
+                </div>
+              </fieldset>
+
+              <fieldset class="policy-group">
+                <legend>Subscription lifecycle</legend>
+                <div class="form-grid">
+                  <label>
+                    <span class="policy-label">
+                      Changes between paid plans
+                      <tng-tooltip
+                        ariaLabel="Help for changes between paid plans"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.paid_to_paid',
+                            form.controls.policy.controls.paidToPaid.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Paid-to-Paid changes"
+                      [options]="options('lifecycle.paid_to_paid')"
+                      [value]="form.controls.policy.controls.paidToPaid.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.paidToPaid,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Default cancellation timing
+                      <tng-tooltip
+                        ariaLabel="Help for default cancellation timing"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.cancellation_default',
+                            form.controls.policy.controls.cancellationDefault
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Cancellation default"
+                      [options]="options('lifecycle.cancellation_default')"
+                      [value]="
+                        form.controls.policy.controls.cancellationDefault.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.cancellationDefault,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Refund for immediate cancellation
+                      <tng-tooltip
+                        ariaLabel="Help for immediate cancellation refunds"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.immediate_cancel_refund',
+                            form.controls.policy.controls.immediateCancelRefund
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Immediate-cancellation refund"
+                      [options]="options('lifecycle.immediate_cancel_refund')"
+                      [value]="
+                        form.controls.policy.controls.immediateCancelRefund
+                          .value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.immediateCancelRefund,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Reactivating a subscription
+                      <tng-tooltip
+                        ariaLabel="Help for subscription reactivation"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.reactivation',
+                            form.controls.policy.controls.reactivation.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Reactivation"
+                      [options]="options('lifecycle.reactivation')"
+                      [value]="form.controls.policy.controls.reactivation.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.reactivation,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Downgrade while over the new limit
+                      <tng-tooltip
+                        ariaLabel="Help for over-limit downgrades"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.over_limit',
+                            form.controls.policy.controls.overLimit.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Over-limit downgrade"
+                      [options]="options('lifecycle.over_limit')"
+                      [value]="form.controls.policy.controls.overLimit.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.overLimit,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Renewal authority
+                      <tng-tooltip
+                        ariaLabel="Help for renewal authority"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.renewal',
+                            form.controls.policy.controls.renewal.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Renewal"
+                      [options]="options('lifecycle.renewal')"
+                      [value]="form.controls.policy.controls.renewal.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.renewal,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Failed-payment recovery
+                      <tng-tooltip
+                        ariaLabel="Help for failed-payment recovery"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.dunning',
+                            form.controls.policy.controls.dunning.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Dunning"
+                      [options]="options('lifecycle.dunning')"
+                      [value]="form.controls.policy.controls.dunning.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.dunning,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Grace period days</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Grace period days"
+                      min="0"
+                      max="365"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.gracePeriodDays.value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.gracePeriodDays,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      When a subscription expires
+                      <tng-tooltip
+                        ariaLabel="Help for subscription expiration"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.expiration',
+                            form.controls.policy.controls.expiration.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Expiration"
+                      [options]="options('lifecycle.expiration')"
+                      [value]="form.controls.policy.controls.expiration.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.expiration,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Access after a refund
+                      <tng-tooltip
+                        ariaLabel="Help for access after a refund"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.refund_entitlements',
+                            form.controls.policy.controls.refundEntitlements
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Refund entitlements"
+                      [options]="options('lifecycle.refund_entitlements')"
+                      [value]="
+                        form.controls.policy.controls.refundEntitlements.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.refundEntitlements,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      Access after a chargeback
+                      <tng-tooltip
+                        ariaLabel="Help for access after a chargeback"
+                        [text]="
+                          policyHelp(
+                            'lifecycle.chargeback_entitlements',
+                            form.controls.policy.controls.chargebackEntitlements
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Chargeback entitlements"
+                      [options]="options('lifecycle.chargeback_entitlements')"
+                      [value]="
+                        form.controls.policy.controls.chargebackEntitlements
+                          .value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.chargebackEntitlements,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="allowImmediateCancel"
+                    />
+                    <span>Allow immediate cancellation</span>
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="allowCancellationWithdraw"
+                    />
+                    <span>Allow withdrawal of scheduled cancellation</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="policy-group">
+                <legend>Projection and outage behavior</legend>
+                <div class="form-grid">
+                  <label>
+                    <span>Fresh snapshot seconds</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Fresh snapshot seconds"
+                      min="0"
+                      max="2592000"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.freshSeconds.value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.freshSeconds,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Degraded-mode seconds</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Degraded-mode seconds"
+                      min="0"
+                      max="2592000"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.degradedSeconds.value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.degradedSeconds,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Refresh interval seconds</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Refresh interval seconds"
+                      min="1"
+                      max="2592000"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.refreshSeconds.value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.refreshSeconds,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span>Reconciliation interval seconds</span>
+                    <tng-input
+                      type="number"
+                      ariaLabel="Reconciliation interval seconds"
+                      min="1"
+                      max="2592000"
+                      fullWidth
+                      [value]="
+                        numberInputValue(
+                          form.controls.policy.controls.reconciliationSeconds
+                            .value
+                        )
+                      "
+                      (valueChange)="
+                        updateNumber(
+                          form.controls.policy.controls.reconciliationSeconds,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label class="policy-wide">
+                    <span>Fail-closed operations</span>
+                    <tng-input
+                      tngAngularForms
+                      formControlName="failClosedOperations"
+                      ariaLabel="Fail-closed operations"
+                      fullWidth
+                    />
+                    <small class="field-help"
+                      >Comma-separated operation classes.</small
+                    >
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="policy-group">
+                <legend>Checkout</legend>
+                <div class="form-grid">
+                  <label>
+                    <span class="policy-label">
+                      Where checkout opens
+                      <tng-tooltip
+                        ariaLabel="Help for where checkout opens"
+                        [text]="
+                          policyHelp(
+                            'checkout.presentation',
+                            form.controls.policy.controls.checkoutPresentation
+                              .value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Checkout presentation"
+                      [options]="options('checkout.presentation')"
+                      [value]="
+                        form.controls.policy.controls.checkoutPresentation.value
+                      "
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.checkoutPresentation,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label>
+                    <span class="policy-label">
+                      How payment is confirmed
+                      <tng-tooltip
+                        ariaLabel="Help for payment confirmation"
+                        [text]="
+                          policyHelp(
+                            'checkout.confirmation',
+                            form.controls.policy.controls.confirmation.value
+                          )
+                        "
+                        triggerLabel="?"
+                      />
+                    </span>
+                    <tng-select
+                      aria-label="Checkout confirmation"
+                      [options]="options('checkout.confirmation')"
+                      [value]="form.controls.policy.controls.confirmation.value"
+                      (valueChange)="
+                        updateSelect(
+                          form.controls.policy.controls.confirmation,
+                          $event
+                        )
+                      "
+                    />
+                  </label>
+                  <label class="boolean-field">
+                    <tng-checkbox
+                      tngAngularForms
+                      formControlName="recurringMandate"
+                    />
+                    <span>Require recurring mandate</span>
+                  </label>
+                  <label class="policy-wide">
+                    <span>Allowed redirect origins</span>
+                    <tng-textarea
+                      ariaLabel="Allowed redirect origins"
+                      rows="4"
+                      [value]="
+                        form.controls.policy.controls.redirectOrigins.value
+                      "
+                      (valueChange)="
+                        updateText(
+                          form.controls.policy.controls.redirectOrigins,
+                          $event
+                        )
+                      "
+                    />
+                    <small class="field-help"
+                      >One HTTPS origin per line. HTTP is allowed only for
+                      localhost.</small
+                    >
+                  </label>
+                </div>
+              </fieldset>
+
+              <section
+                class="policy-review"
+                aria-labelledby="policy-review-heading"
+              >
+                <div>
+                  <p class="eyebrow">Review</p>
+                  <h4 id="policy-review-heading">Effective configuration</h4>
+                </div>
+                <dl>
+                  <div>
+                    <dt>Customer</dt>
+                    <dd>
+                      {{
+                        policyOptionLabel(
+                          form.controls.policy.controls.customerScope.value,
+                          'customer.scope'
+                        )
+                      }}
+                      ·
+                      {{ form.controls.policy.controls.freeAllowance.value }}
+                      Free
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Onboarding</dt>
+                    <dd>
+                      {{
+                        policyOptionLabel(
+                          form.controls.policy.controls.initialPlan.value,
+                          'onboarding.initial_plan'
+                        )
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Catalogue</dt>
+                    <dd>
+                      {{
+                        policyOptionLabel(
+                          form.controls.policy.controls.catalogueAccess.value,
+                          'catalogue.access'
+                        )
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Paid changes</dt>
+                    <dd>
+                      {{
+                        policyOptionLabel(
+                          form.controls.policy.controls.paidToPaid.value,
+                          'lifecycle.paid_to_paid'
+                        )
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Cancellation</dt>
+                    <dd>
+                      {{
+                        policyOptionLabel(
+                          form.controls.policy.controls.cancellationDefault
+                            .value,
+                          'lifecycle.cancellation_default'
+                        )
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Snapshot freshness</dt>
+                    <dd>
+                      {{ form.controls.policy.controls.freshSeconds.value }}
+                      seconds
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              @if (policyValidationError(); as policyError) {
+                <p class="notice notice--error" role="alert">
+                  {{ policyError }}
+                </p>
+              }
+            </section>
+            <billmesh-product-entitlements
+              [schema]="product()?.entitlement_schema || emptySchema"
+            />
+            @if (error()) {
+              <p class="notice notice--error" role="alert">{{ error() }}</p>
+            }
+            <div class="form-actions">
+              <tng-button type="button" appearance="outline" (click)="back()"
+                >Cancel</tng-button
+              >
+              <tng-button
+                type="submit"
+                appearance="solid"
+                tone="primary"
+                [disabled]="!canSave()"
+              >
+                {{ saving() ? 'Saving…' : 'Save product' }}
+              </tng-button>
+            </div>
+          </form>
+        }
+      </tng-card>
+    </div>
+
+    <aside class="product-setup-overview" aria-labelledby="product-setup-title">
+      <div class="product-setup-copy">
+        <p class="eyebrow">Product setup</p>
+        <h1 id="product-setup-title">{{ title() }}</h1>
+        <p>
+          {{
+            editMode
+              ? 'Update product details, billing behavior, and entitlements.'
+              : 'Create a billable product with its billing behavior and entitlements.'
+          }}
+        </p>
+        <tng-stepper
+          class="product-setup-stepper"
+          orientation="vertical"
+          ariaLabel="Product setup progress"
+          [ordered]="true"
+          [steps]="setupSteps()"
+          [value]="activeSetupStep()"
+        />
+      </div>
+    </aside>
+  </section>
+</main>

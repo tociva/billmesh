@@ -101,10 +101,11 @@ services:
       HOSTED_CHECKOUT_UI_ENABLED: "true"
       HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED: "true"
       HOSTED_CHECKOUT_PROVIDER: razorpay
-      HOSTED_CHECKOUT_ROLLOUT_COHORTS: '[{"name":"daybook-test-all-paid","application":"daybook","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"taskmesh-test-all-paid","application":"taskmesh","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]'
+      HOSTED_CHECKOUT_ROLLOUT_COHORTS: '[{"name":"daybook-test-staging-all-paid","application":"daybook","environment":"staging","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"daybook-test-all-paid","application":"daybook","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"taskmesh-test-all-paid","application":"taskmesh","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"journey-product-test-all-paid","application":"journey-product","environment":"production","purposes":["subscription_transition"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]'
       HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
       HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"taskmesh","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
+      HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"staging","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"daybook","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"taskmesh","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"journey-product","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
+      CHECKOUT_RELEASE_ID: test-runtime
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       AUTH_FAILURES_PER_MINUTE: "1000"
       MUTATION_BURST: "500"
@@ -141,22 +142,6 @@ services:
       runtime-grants:
         condition: service_completed_successfully
 
-  checkout:
-    build:
-      context: ../../billmesh-web
-      dockerfile: apps/checkout/Dockerfile
-    environment:
-      CHECKOUT_API_BASE_URL: http://api:8080
-      CHECKOUT_ASSET_ORIGIN: https://assets.billme.sh
-    depends_on:
-      api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health.json"]
-      interval: 2s
-      timeout: 3s
-      retries: 15
-
   consumer-return:
     image: nginx:1.27-alpine
     volumes:
@@ -180,7 +165,7 @@ services:
       BILLMESH_RUNTIME_DATABASE_URL: postgres://billmesh_runtime:runtimepassword@postgres:5432/billmesh_e2e?sslmode=disable&search_path=billmesh
       BILLMESH_RESTORE_DATABASE_URL: postgres://billmesh:testpassword@postgres:5432/billmesh_restore?sslmode=disable&search_path=billmesh
       BILLMESH_ROUTE_TRACE_FILE: /tmp/billmesh-route-trace.ndjson
-      HOSTED_CHECKOUT_WEB_URL: http://checkout:8080
+      HOSTED_CHECKOUT_WEB_URL: http://api:8080
       CONSUMER_RETURN_WEB_URL: http://consumer-return:8080
     volumes:
       - ./test-certs/ca.crt:/certs/ca.crt:ro
@@ -200,8 +185,6 @@ services:
         condition: service_healthy
       worker:
         condition: service_started
-      checkout:
-        condition: service_healthy
       consumer-return:
         condition: service_healthy
 

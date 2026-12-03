@@ -57,6 +57,7 @@ jobs:
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
           KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
           API_HOSTNAME: ${{ vars.API_HOSTNAME }}
+          CHECKOUT_HOSTNAME: ${{ vars.CHECKOUT_HOSTNAME }}
           KUBERNETES_ACCESS_HOSTNAME: ${{ vars.KUBERNETES_ACCESS_HOSTNAME }}
           KUBECONFIG_BASE64: ${{ secrets.KUBECONFIG_BASE64 }}
           CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
@@ -73,7 +74,8 @@ jobs:
           [[ "${AWS_DEPLOY_ROLE_ARN}" == arn:aws:iam::${AWS_ACCOUNT_ID}:role/* ]]
           [[ "${ECR_REPOSITORY}" =~ ^[a-z0-9][a-z0-9._/-]*$ ]]
           [[ "${KUBE_NAMESPACE}" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]]
-          [[ "${API_HOSTNAME}" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "${API_HOSTNAME}" =~ ^[a-z0-9.-]+$ ]]
+          [[ "${CHECKOUT_HOSTNAME}" =~ ^[a-z0-9.-]+$ && "${CHECKOUT_HOSTNAME}" != "${API_HOSTNAME}" ]]
           [[ "${KUBERNETES_ACCESS_HOSTNAME}" =~ ^[A-Za-z0-9.-]+$ ]]
           [[ -n "${KUBECONFIG_BASE64}" && -n "${CLOUDFLARE_ACCESS_CLIENT_ID}" && -n "${CLOUDFLARE_ACCESS_CLIENT_SECRET}" ]]
       - name: Check out deployment tooling
@@ -234,6 +236,9 @@ jobs:
           HOSTED_CHECKOUT_BASE_URL: ${{ vars.HOSTED_CHECKOUT_BASE_URL }}
           HOSTED_CHECKOUT_TOKEN_KEY: ${{ secrets.HOSTED_CHECKOUT_TOKEN_KEY }}
           HOSTED_CHECKOUT_RETURN_URLS: ${{ vars.HOSTED_CHECKOUT_RETURN_URLS }}
+          BILLMESH_API_PUBLIC_HOST: ${{ vars.API_HOSTNAME }}
+          BILLMESH_CHECKOUT_PUBLIC_HOST: ${{ vars.CHECKOUT_HOSTNAME }}
+          CHECKOUT_ASSET_ORIGIN: ${{ vars.CHECKOUT_ASSET_ORIGIN }}
           RAZORPAY_BASE_URL: ${{ vars.RAZORPAY_BASE_URL }}
           RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
           RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
@@ -310,6 +315,7 @@ jobs:
         env:
           KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
           API_HOSTNAME: ${{ vars.API_HOSTNAME }}
+          CHECKOUT_HOSTNAME: ${{ vars.CHECKOUT_HOSTNAME }}
           HOSTED_CHECKOUT_ROLLOUT: ${{ inputs.hosted_checkout_rollout }}
         run: |
           set -euo pipefail
@@ -318,6 +324,7 @@ jobs:
           kubectl get service billmesh-api --namespace "${KUBE_NAMESPACE}" >/dev/null
           readiness_file="${RUNNER_TEMP}/billmesh-readiness.json"
           curl --fail --silent --show-error --retry 12 --retry-delay 5 "https://${API_HOSTNAME}/readyz" --output "${readiness_file}"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 "https://${CHECKOUT_HOSTNAME}/health.json" | jq -e '.status == "ok"' >/dev/null
           if [[ "${HOSTED_CHECKOUT_ROLLOUT}" == dormant ]]; then
             ./tools/api/ci/verify-hosted-checkout-dormant-deployment.sh "${APP_ENV_FILE}" "${readiness_file}"
           fi

@@ -3572,7 +3572,7 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-011 | E | Enable hosted checkout only for Daybook development subscriptions while keeping Daybook credit-pack checkout outside the cohort. |
 | TEST-012 | E | Enable both paid hosted-checkout purposes for Daybook development while keeping Daybook staging outside the cohort. |
 | TEST-013 | E | Pause new hosted-checkout emission while an issued session still launches, reconciles, polls, refunds, and remains available to support lookup. |
-| TEST-014 | E | Replace only the hosted checkout web release while preserving the API process, issued URL, checkout token, launch, and consumer polling. |
+| TEST-014 | E | Replace the unified API and hosted-checkout runtime with a previous verified release while preserving the issued URL, checkout token, launch, and consumer polling. |
 | TEST-015 | U | Make the Stripe test adapter pass the provider-neutral identity, capability, readiness, idempotent creation, hosted launch, fetch, cancellation, and refund contract without changing the consumer checkout schema. |
 | TEST-016 | U | Verify signed Stripe PaymentIntent lifecycle events normalize to created, pending, authorized, captured, failed, and cancelled outcomes while invalid, changed, stale, or duplicate signature headers are rejected. |
 | TEST-017 | U | Make duplicate, delayed, reversed, missing-webhook, cancellation, expiry, late-capture, and refund Stripe evidence converge through the common reducer and bounded reconciliation inventory. |

@@ -3,6 +3,7 @@
 /.env
 /.idea
 /.vscode
+/.pnpm-store/
 /tmp/
 .terraform/
 *.tfstate

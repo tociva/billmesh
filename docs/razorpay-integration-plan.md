@@ -356,7 +356,7 @@ are not inferred from passing tests alone.
 - [x] `gotestsum --format testname -- -v ./internal/app ./tests/fakeserver
   ./tests/testkit` — all focused backend tests passed on 2026-11-25.
 - [x] `make test-e2e` — all end-to-end tests passed on 2026-11-25.
-- [x] `pnpm nx test console --skip-nx-cache` in `billmesh-web` — all consumer
+- [x] `pnpm --dir web exec nx test console --skip-nx-cache` — all consumer
   unit, component, accessibility, responsive, and CSP tests passed on
   2026-11-25.
 - [x] `GOCACHE=/private/tmp/billmesh-go-cache GOFLAGS=-mod=readonly go build

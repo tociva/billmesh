@@ -47,6 +47,7 @@ type API struct {
 	metrics             *paymentMetrics
 	browser             browserAuth
 	hostedCheckout      *hostedCheckoutRuntime
+	checkoutWeb         *checkoutWebRuntime
 }
 
 type browserAuth interface {
@@ -254,12 +255,15 @@ func (a *API) Handler() http.Handler {
 		})
 		mux.Handle("/api/v1/", a.browser.Middleware(http.StripPrefix("/api", browserProtected)))
 	}
-	handler := http.Handler(requestID(requestLog(a.log, recoverer(httpresponse.JSONFallbacks(mux)))))
+	handler := http.Handler(recoverer(httpresponse.JSONFallbacks(mux)))
 	handler = a.hostedCheckoutPreflight(handler)
 	if a.browser != nil {
 		handler = a.browser.CORS(handler)
 	}
-	return handler
+	if a.checkoutWeb != nil {
+		handler = a.routePublicHosts(handler)
+	}
+	return requestID(requestLog(a.log, handler))
 }
 
 func (a *API) ready(w http.ResponseWriter, r *http.Request) {
@@ -817,7 +821,7 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		next.ServeHTTP(w, r)
 		if !strings.HasSuffix(r.URL.Path, "healthz") {
-			log.Info("request", "request_id", w.Header().Get("X-Request-ID"), "method", r.Method, "path", r.URL.Path, "duration", time.Since(start))
+			log.Info("request", "request_id", w.Header().Get("X-Request-ID"), "method", r.Method, "path", checkout.RedactCheckoutTelemetry(r.URL.Path), "duration", time.Since(start))
 		}
 	})
 }

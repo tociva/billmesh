@@ -1,0 +1,303 @@
+<main class="catalogue-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Catalogue</p>
+      <h2>{{ product()?.name || 'Product' }}</h2>
+      <p>
+        {{
+          product()?.description || 'Product details and subscription plans.'
+        }}
+      </p>
+    </div>
+    <div class="actions">
+      <tng-button type="button" appearance="outline" (click)="back()"
+        >Back</tng-button
+      >
+      @if (product(); as item) {
+        <tng-button type="button" appearance="outline" (click)="editProduct()"
+          >Edit</tng-button
+        >
+        @if (item.active) {
+          <tng-button
+            type="button"
+            appearance="outline"
+            tone="danger"
+            (click)="archiveProduct()"
+            >Archive</tng-button
+          >
+        } @else {
+          <tng-button
+            type="button"
+            appearance="solid"
+            tone="primary"
+            (click)="reactivateProduct()"
+            >Reactivate</tng-button
+          >
+        }
+      }
+    </div>
+  </header>
+
+  @if (error()) {
+    <p class="notice notice--error" role="alert">{{ error() }}</p>
+  }
+
+  <tng-card variant="outline" padding="lg">
+    @if (loading()) {
+      <p class="state" role="status">Loading product…</p>
+    } @else if (product(); as item) {
+      <div class="panel-stack">
+        <div class="detail-grid">
+          <dl>
+            <dt>Slug</dt>
+            <dd>{{ item.slug }}</dd>
+          </dl>
+          <dl>
+            <dt>Status</dt>
+            <dd>
+              <span
+                [class]="item.active ? 'status active' : 'status archived'"
+                >{{ item.active ? 'Active' : 'Archived' }}</span
+              >
+            </dd>
+          </dl>
+          <dl>
+            <dt>Created</dt>
+            <dd>{{ item.created_at | date: 'medium' }}</dd>
+          </dl>
+          <dl>
+            <dt>Last updated</dt>
+            <dd>{{ item.updated_at | date: 'medium' }}</dd>
+          </dl>
+        </div>
+
+        <section class="plans-section" aria-labelledby="billing-policy-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Billing behavior</p>
+              <h3 id="billing-policy-heading">
+                Product policy v{{ item.billing_policy_version }}
+              </h3>
+            </div>
+          </div>
+          <div class="detail-grid">
+            <dl>
+              <dt>Customer scope</dt>
+              <dd>{{ item.billing_policy.customer.scope }}</dd>
+            </dl>
+            <dl>
+              <dt>Free allowance</dt>
+              <dd>{{ item.billing_policy.customer.free_allowance }}</dd>
+            </dl>
+            <dl>
+              <dt>Initial plan</dt>
+              <dd>{{ item.billing_policy.onboarding.initial_plan }}</dd>
+            </dl>
+            <dl>
+              <dt>Catalogue access</dt>
+              <dd>{{ item.billing_policy.catalogue.access }}</dd>
+            </dl>
+            <dl>
+              <dt>Paid plan changes</dt>
+              <dd>{{ item.billing_policy.lifecycle.paid_to_paid }}</dd>
+            </dl>
+            <dl>
+              <dt>Cancellation</dt>
+              <dd>
+                {{ item.billing_policy.lifecycle.cancellation_default }} ·
+                immediate
+                {{
+                  item.billing_policy.lifecycle.allow_immediate_cancel
+                    ? 'allowed'
+                    : 'disabled'
+                }}
+              </dd>
+            </dl>
+            <dl>
+              <dt>Snapshot freshness</dt>
+              <dd>
+                {{ item.billing_policy.projection.fresh_seconds }} seconds
+              </dd>
+            </dl>
+            <dl>
+              <dt>Checkout</dt>
+              <dd>{{ item.billing_policy.checkout.presentation }}</dd>
+            </dl>
+          </div>
+        </section>
+
+        <section
+          class="plans-section"
+          aria-labelledby="delegated-access-heading"
+        >
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">IdNest integration</p>
+              <h3 id="delegated-access-heading">Delegated access</h3>
+              <p class="section-description">
+                OAuth client IDs and the Billmesh profiles assigned to this
+                product.
+              </p>
+            </div>
+          </div>
+
+          @if (delegatedAccessLoading()) {
+            <p class="state" role="status">Loading delegated access…</p>
+          } @else if (delegatedAccessError()) {
+            <div
+              class="notice notice--error delegated-access-error"
+              role="alert"
+            >
+              <span>{{ delegatedAccessError() }}</span>
+              <tng-button
+                type="button"
+                appearance="outline"
+                (click)="loadDelegatedAccess()"
+                >Retry</tng-button
+              >
+            </div>
+          } @else if (delegatedAccess().length) {
+            <div class="delegated-environments">
+              @for (
+                configuration of delegatedAccess();
+                track configuration.environment
+              ) {
+                <article class="delegated-environment">
+                  <header class="delegated-environment__header">
+                    <div>
+                      <p class="eyebrow">Environment</p>
+                      <h4>
+                        {{ delegationLabel(configuration.environment) }}
+                      </h4>
+                    </div>
+                    <span
+                      [class]="
+                        configuration.enabled
+                          ? 'status active'
+                          : 'status archived'
+                      "
+                    >
+                      {{ configuration.enabled ? 'Active' : 'Disabled' }}
+                    </span>
+                  </header>
+
+                  <div class="detail-grid delegated-environment__summary">
+                    <dl>
+                      <dt>Grant authorizer client</dt>
+                      <dd>
+                        <code>{{ configuration.authorizer_client_id }}</code>
+                      </dd>
+                    </dl>
+                    <dl>
+                      <dt>Configuration</dt>
+                      <dd>
+                        Version {{ configuration.version }} · Updated
+                        {{ configuration.updated_at | date: 'medium' }}
+                      </dd>
+                    </dl>
+                  </div>
+
+                  @if (configuration.actors.length) {
+                    <tng-table
+                      [ariaLabel]="
+                        'Delegated access actors for ' +
+                        configuration.environment
+                      "
+                      density="comfortable"
+                      [columns]="delegationActorColumns"
+                      [items]="configuration.actors"
+                    >
+                      <ng-template
+                        tngTableCellTemplate="client_id"
+                        let-row="row"
+                      >
+                        <code>{{ row.client_id }}</code>
+                      </ng-template>
+                      <ng-template tngTableCellTemplate="profile" let-row="row">
+                        {{ delegationLabel(row.profile) }}
+                      </ng-template>
+                      <ng-template
+                        tngTableCellTemplate="actor_type"
+                        let-row="row"
+                      >
+                        {{ delegationLabel(row.actor_type) }}
+                      </ng-template>
+                      <ng-template tngTableCellTemplate="scope" let-row="row">
+                        <code>{{ delegationScope(row.profile) }}</code>
+                      </ng-template>
+                      <ng-template tngTableCellTemplate="status" let-row="row">
+                        <span
+                          [class]="
+                            row.enabled ? 'status active' : 'status archived'
+                          "
+                        >
+                          {{ row.enabled ? 'Active' : 'Disabled' }}
+                        </span>
+                      </ng-template>
+                    </tng-table>
+                  } @else {
+                    <p class="state">No actor clients are configured.</p>
+                  }
+                </article>
+              }
+            </div>
+          } @else {
+            <p class="state">No delegated access is configured.</p>
+          }
+        </section>
+
+        <section
+          class="plans-section"
+          aria-labelledby="entitlement-schema-heading"
+        >
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Configuration</p>
+              <h3 id="entitlement-schema-heading">Entitlement schema</h3>
+            </div>
+          </div>
+          @if (item.entitlement_schema.fields.length) {
+            <tng-table
+              ariaLabel="Entitlement schema fields"
+              density="comfortable"
+              [columns]="entitlementColumns"
+              [items]="item.entitlement_schema.fields"
+            >
+              <ng-template tngTableCellTemplate="label" let-row="row">
+                <div class="schema-field-name">
+                  <strong>{{ row.label || '—' }}</strong>
+                  @if (row.description) {
+                    <small>{{ row.description }}</small>
+                  }
+                </div>
+              </ng-template>
+              <ng-template tngTableCellTemplate="key" let-row="row">
+                <code>{{ row.key || '—' }}</code>
+              </ng-template>
+              <ng-template tngTableCellTemplate="type" let-row="row">
+                {{ row.type }}
+              </ng-template>
+              <ng-template tngTableCellTemplate="required" let-row="row">
+                <span
+                  [class]="row.required ? 'status active' : 'status archived'"
+                >
+                  {{ row.required ? 'Required' : 'Optional' }}
+                </span>
+              </ng-template>
+              <ng-template tngTableCellTemplate="default" let-row="row">
+                <code>{{ entitlementDefault(row) }}</code>
+              </ng-template>
+              <ng-template tngTableCellTemplate="constraints" let-row="row">
+                {{ entitlementConstraints(row) }}
+              </ng-template>
+            </tng-table>
+          } @else {
+            <p class="state">This product has no entitlements.</p>
+          }
+        </section>
+
+        <billmesh-plan-list [product]="item" />
+      </div>
+    }
+  </tng-card>
+</main>

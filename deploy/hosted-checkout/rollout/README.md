@@ -72,13 +72,12 @@ reconcile a capture, be polled, receive a refund webhook, and be found through
 the audited support lookup. The gate keeps its short-lived checkout token in a
 named Docker volume and removes that volume during cleanup.
 
-Before accepting the independent hosted-web rollback boundary, run:
+Before accepting the unified runtime rollback boundary, run:
 
 ```sh
 make test-hosted-checkout-web-rollback
 ```
 
-This gate records an issued URL against a candidate checkout release, replaces
-only the checkout service with a previous release marker, verifies the API
-service identity did not change, and proves the same URL and token can still
-read, launch, and poll afterward.
+This gate records an issued URL against a candidate runtime release, replaces
+the unified API/checkout container with a previous release marker, and proves
+the same URL and token can still read, launch, and poll afterward.

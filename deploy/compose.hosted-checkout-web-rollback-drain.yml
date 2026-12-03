@@ -1,5 +1,5 @@
 services:
-  checkout:
+  api:
     environment:
       CHECKOUT_RELEASE_ID: previous
 

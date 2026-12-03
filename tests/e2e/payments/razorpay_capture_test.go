@@ -32,7 +32,11 @@ func TestRazorpayAuthorizedPaymentDoesNotFulfil(t *testing.T) {
 
 func TestRazorpayCaptureRejectsCrossEnvironmentOrder(t *testing.T) {
 	h, pool, _, _, order := captureHostedPaymentFixture(t, "cross-environment")
-	if _, err := pool.Exec(context.Background(), `UPDATE payments SET provider_environment='production' WHERE id=$1`, order.PaymentID); err != nil {
+	if _, err := pool.Exec(context.Background(), `WITH payment AS (
+		UPDATE payments SET provider_environment='production' WHERE id=$1 RETURNING id
+	)
+	UPDATE checkout_sessions SET provider_environment='production'
+	WHERE payment_id=(SELECT id FROM payment)`, order.PaymentID); err != nil {
 		t.Fatal(err)
 	}
 	config := order.Checkout.ClientConfig

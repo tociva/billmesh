@@ -26,7 +26,7 @@ grep -Fqx 'HOSTED_CHECKOUT_TOKEN_KEY=preserved-token-key' "$environment" || fail
 grep -Fqx 'BILLMESH_ENVIRONMENT=development' "$environment" || fail 'development environment prerequisite missing'
 grep -Fqx 'HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false' "$environment" || fail 'dormant emission flag missing'
 grep -Fqx 'HOSTED_CHECKOUT_ROLLOUT_COHORTS=[]' "$environment" || fail 'dormant cohort is not empty'
-[ "$(stat -f '%Lp' "$environment" 2>/dev/null || stat -c '%a' "$environment")" = 600 ] || fail 'environment permissions are not 600'
+[ "$(stat -c '%a' "$environment" 2>/dev/null || stat -f '%Lp' "$environment")" = 600 ] || fail 'environment permissions are not 600'
 echo 'PASS: dormant profile preserves secrets and installs fail-closed values'
 
 before=$(cksum "$environment")

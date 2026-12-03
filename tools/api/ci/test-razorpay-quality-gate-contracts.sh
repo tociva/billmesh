@@ -3,7 +3,7 @@ set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
-consumer_root=${BILLMESH_WEB_ROOT:-"$repository_root/../billmesh-web"}
+consumer_root=${BILLMESH_WEB_ROOT:-"$repository_root/web"}
 runner="$script_dir/run-razorpay-quality-gates.sh"
 policy="$script_dir/verify-razorpay-test-policy.sh"
 scanner="$script_dir/scan-razorpay-release.sh"

@@ -1,0 +1,8 @@
+.angular
+.git
+.nx
+.pnpm-store
+.DS_Store
+dist
+node_modules
+tmp

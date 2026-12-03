@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -91,6 +92,30 @@ func run() error {
 		api.ConfigureRazorpay(cfg.Razorpay)
 		if err := api.ConfigureHostedCheckout(cfg.HostedCheckout); err != nil {
 			return fmt.Errorf("configure hosted checkout: %w", err)
+		}
+		if staticDir := os.Getenv("CHECKOUT_STATIC_DIR"); cfg.HostedCheckout.Enabled && staticDir != "" {
+			checkoutURL, err := url.Parse(cfg.HostedCheckout.BaseURL)
+			if err != nil {
+				return fmt.Errorf("configure checkout web: %w", err)
+			}
+			checkoutHost := strings.TrimSpace(os.Getenv("BILLMESH_CHECKOUT_PUBLIC_HOST"))
+			if checkoutHost == "" {
+				checkoutHost = checkoutURL.Hostname()
+			}
+			assetOrigin := strings.TrimSpace(os.Getenv("CHECKOUT_ASSET_ORIGIN"))
+			if assetOrigin == "" {
+				assetOrigin = "https://assets.billme.sh"
+			}
+			releaseID := strings.TrimSpace(os.Getenv("CHECKOUT_RELEASE_ID"))
+			if releaseID == "" {
+				releaseID = "unknown"
+			}
+			if err := api.ConfigureCheckoutWeb(app.CheckoutWebConfig{
+				APIHost: strings.TrimSpace(os.Getenv("BILLMESH_API_PUBLIC_HOST")), CheckoutHost: checkoutHost,
+				StaticDir: staticDir, AssetOrigin: assetOrigin, ReleaseID: releaseID, APIBaseURL: cfg.HostedCheckout.BaseURL,
+			}); err != nil {
+				return fmt.Errorf("configure checkout web: %w", err)
+			}
 		}
 		managers := make([]*bff.Manager, 0, len(cfg.BFF.Realms))
 		for _, realm := range cfg.BFF.Realms {

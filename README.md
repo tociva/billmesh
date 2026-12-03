@@ -9,7 +9,26 @@ Billmesh is a modular Go billing service for Daybook and Taskmesh. PostgreSQL is
 - PostgreSQL schema for accounts, products/plans, subscriptions, isolated wallets, grants, reservations, ledger, usage, payments, provider deduplication, outbox events, and webhook delivery.
 - Row-locked credit reservations, idempotent grants/reservations/settlement, and append-only ledger writes.
 - Durable SSE history with `Last-Event-ID` replay and a retrying webhook worker.
+- The Nx workspace under `web/`, containing Checkout, Console, Admin, and shared
+  TypeScript libraries. Checkout is compiled into the Billmesh runtime image;
+  Console and Admin retain independent deployment workflows.
 - Unit tests, real-PostgreSQL integration tests, an E2E topology, fake IdNest/Razorpay/webhook services, Docker image, and CI.
+
+## Repository layout
+
+The Go module remains at the repository root. Frontend applications and
+libraries live under `web/`, preserving the imported web repository history
+without colliding with root documentation, scripts, or CI configuration.
+
+Common entry points are available from the root:
+
+```sh
+make run-api
+make run-checkout
+make build-checkout
+make test-web
+make quality
+```
 
 ## Documentation
 
@@ -38,7 +57,7 @@ Billmesh is a modular Go billing service for Daybook and Taskmesh. PostgreSQL is
 
 ## Run locally
 
-Requirements: Go 1.24+, Docker, and Docker Compose.
+Requirements: Go 1.24+, Node.js 22, pnpm, Docker, and Docker Compose.
 
 ```sh
 cp .env.example .env
@@ -112,7 +131,7 @@ certificate paths in the proposed configuration before installing it.
 
    Ensure the `http` block in `$NGINX_ROOT/nginx.conf` contains
    `include servers/*;`. Install the Console and Admin server blocks from the
-   sibling `billmesh-web` repository when those applications are needed.
+   `web/` workspace when those applications are needed.
 
 5. Start Billmesh normally, then validate and reload the developer-managed
    proxy:

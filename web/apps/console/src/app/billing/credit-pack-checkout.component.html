@@ -1,0 +1,56 @@
+<section class="checkout-card" aria-labelledby="credit-pack-title">
+  <p class="eyebrow">Prepaid credits</p>
+  <h2 id="credit-pack-title">Buy a credit pack</h2>
+
+  <p
+    class="status"
+    [class.error]="flow.state() === 'failed'"
+    aria-live="polite"
+    aria-atomic="true"
+  >
+    @if (busy()) {
+      <span class="spinner" aria-hidden="true"></span>
+    }
+    {{ flow.message() }}
+  </p>
+
+  <ul class="pack-list" aria-label="Available credit packs">
+    @for (pack of flow.packs(); track pack.id) {
+      <li>
+        <div>
+          <h3>{{ pack.name }}</h3>
+          <p>{{ pack.credits }} credits</p>
+          @if (pack.validity_days) {
+            <p>Valid for {{ pack.validity_days }} days</p>
+          }
+        </div>
+        <div class="pack-action">
+          <strong>
+            {{
+              pack.price_minor / 100
+                | currency: pack.currency : 'symbol' : '1.2-2'
+            }}
+          </strong>
+          <button type="button" [disabled]="busy()" (click)="purchase(pack)">
+            Buy securely
+          </button>
+          @if (
+            flow.selectedPackId() === pack.id &&
+            (flow.state() === 'failed' ||
+              flow.state() === 'cancelled' ||
+              flow.state() === 'expired' ||
+              flow.state() === 'offline')
+          ) {
+            <button class="secondary" type="button" (click)="retry(pack)">
+              Retry checkout
+            </button>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+
+  <p class="safety-note">
+    Credits are granted only after Billmesh confirms the payment.
+  </p>
+</section>

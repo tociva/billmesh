@@ -16,14 +16,14 @@ import (
 	"github.com/tociva/billmesh/tests/testkit"
 )
 
-func TestIssuedURLSurvivesIndependentHostedWebRollback(t *testing.T) {
+func TestIssuedURLSurvivesUnifiedRuntimeRollback(t *testing.T) {
 	evidence := readWebRollbackEvidence(t)
 	h := testkit.NewHTTP(t)
 	checkoutWeb := strings.TrimRight(os.Getenv("HOSTED_CHECKOUT_WEB_URL"), "/")
 	if checkoutWeb == "" {
 		t.Fatal("HOSTED_CHECKOUT_WEB_URL is required")
 	}
-	assertWebRollbackRelease(t, checkoutWeb, "previous", evidence.CheckoutPath, h.BaseURL)
+	assertWebRollbackRelease(t, checkoutWeb, "previous", evidence.CheckoutPath, evidence.CheckoutOrigin)
 	checkoutHeaders := http.Header{"Authorization": []string{"Checkout " + evidence.CheckoutToken}}
 	sessionRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", checkoutHeaders)
 	if !bytes.Contains(sessionRaw, []byte(`"state":"requires_payment"`)) {

@@ -325,7 +325,7 @@ from a browser redirect.
 ### Application foundation
 
 - [x] Add a dedicated checkout web application and deployment target for
-  `checkout.billme.sh` in the `billmesh-web` workspace.
+  `checkout.billme.sh` in the `web/` workspace.
 - [x] Keep the hosted app independent from Console and Admin authentication and
   authorize it only through the opaque checkout token.
 - [x] Add local and test origins, TLS routing, runtime configuration, CSP, and
@@ -649,8 +649,8 @@ from a browser redirect.
   reconciliation, refund, polling, or support processing for existing sessions.
 - [x] Prove provider policy can route new sessions away from an unhealthy adapter
   while in-flight sessions remain pinned.
-- [x] Prove the hosted web application can roll back independently from the API
-  without breaking already issued URLs.
+- [x] Prove the unified API/hosted-web image can roll back without breaking
+  already issued URLs.
 - [x] Document database, API, hosted-app, provider-policy, and consumer rollback
   boundaries.
 
