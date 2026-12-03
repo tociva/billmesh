@@ -1,0 +1,286 @@
+<main
+  class="catalogue-page catalogue-upload-area"
+  tngFileUpload
+  accept=".json,application/json"
+  [multiple]="false"
+  [maxSize]="importMaxSize"
+  [disabled]="importing() || exporting()"
+  (filesSelected)="handleDroppedFile($event)"
+  (filesRejected)="handleRejectedFile($event)"
+  (dragStateChange)="handleDragState($event)"
+>
+  @if (uploadDragState() === 'dragging') {
+    <div class="catalogue-drop-overlay" aria-hidden="true">
+      <div>
+        <strong>Drop catalogue JSON to import</strong>
+        <span>Release anywhere in this area</span>
+      </div>
+    </div>
+  }
+
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">Catalogue</p>
+      <h2>Products</h2>
+      <p>
+        Manage customer-visible products, pricing, credits, and entitlements.
+      </p>
+    </div>
+    <div class="actions">
+      <billmesh-filter-popover
+        ariaLabel="Product filters"
+        title="Filter products"
+        [fields]="filterFields"
+        [value]="filterValue()"
+        (filterApply)="applyFilters($event)"
+      />
+      <tng-button
+        type="button"
+        appearance="outline"
+        [disabled]="exporting() || importing()"
+        (click)="exportCatalogue()"
+      >
+        {{ exporting() ? 'Exporting…' : 'Export JSON' }}
+      </tng-button>
+      <tng-button
+        type="button"
+        appearance="outline"
+        [disabled]="exporting() || importing()"
+        (click)="toggleImport()"
+      >
+        Import JSON
+      </tng-button>
+      <tng-button
+        type="button"
+        appearance="solid"
+        tone="primary"
+        (click)="createProduct()"
+      >
+        Create product
+      </tng-button>
+    </div>
+  </header>
+
+  @if (transferError()) {
+    <p class="notice notice--error" role="alert">{{ transferError() }}</p>
+  }
+
+  @if (transferSuccess()) {
+    <p class="notice notice--success" role="status">
+      {{ transferSuccess() }}
+    </p>
+  }
+
+  @if (importOpen()) {
+    <tng-card variant="outline" padding="lg">
+      <section class="import-panel" aria-labelledby="import-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Portable catalogue</p>
+            <h3 id="import-heading">Import catalogue JSON</h3>
+            <p>
+              Import validates products, plans, credit packs, and delegated
+              access before creating them in one transaction. If any product
+              slug already exists, nothing is imported.
+            </p>
+          </div>
+          <tng-button
+            type="button"
+            appearance="outline"
+            [disabled]="importing()"
+            (click)="toggleImport()"
+            >Close</tng-button
+          >
+        </div>
+
+        <div class="import-drop-zone">
+          <input
+            #catalogueFileInput
+            class="visually-hidden"
+            type="file"
+            accept=".json,application/json"
+            [disabled]="importing()"
+            (change)="handleFileInput($event)"
+          />
+          <div>
+            <strong>Drop a catalogue JSON file here</strong>
+            <span>One JSON file, up to 1 MB</span>
+          </div>
+          <tng-button
+            type="button"
+            appearance="outline"
+            [disabled]="importing()"
+            (click)="catalogueFileInput.click()"
+            >Choose file</tng-button
+          >
+        </div>
+
+        @if (selectedImport(); as selected) {
+          <div class="import-summary">
+            <div>
+              <strong>{{ selected.fileName }}</strong>
+              <span>
+                {{ selected.transfer.products.length }} product(s) ·
+                {{ importPlanCount(selected.transfer) }} plan(s) ·
+                {{ importCreditPackCount(selected.transfer) }} credit pack(s) ·
+                {{ importDelegatedAccessCount(selected.transfer) }} delegated
+                environment(s) ·
+                {{ importActorCount(selected.transfer) }} actor(s)
+              </span>
+            </div>
+            <div class="actions">
+              <tng-button
+                type="button"
+                appearance="outline"
+                [disabled]="importing()"
+                (click)="clearImport()"
+                >Remove</tng-button
+              >
+              <tng-button
+                type="button"
+                appearance="solid"
+                tone="primary"
+                [disabled]="
+                  importing() || selected.transfer.products.length === 0
+                "
+                (click)="importCatalogue()"
+              >
+                {{ importing() ? 'Importing…' : 'Import catalogue' }}
+              </tng-button>
+            </div>
+          </div>
+        }
+      </section>
+    </tng-card>
+  }
+
+  @if (error()) {
+    <div class="notice notice--error" role="alert">
+      {{ error() }}
+      <button type="button" class="action-button" (click)="loadProducts()">
+        Retry
+      </button>
+    </div>
+  }
+
+  <tng-card variant="outline" padding="lg">
+    <div class="panel-stack">
+      @if (!loading() && !products().length) {
+        <section class="empty-state" aria-labelledby="empty-products-heading">
+          <div class="empty-state__content">
+            <p class="eyebrow">Product catalogue</p>
+            <h3 id="empty-products-heading">
+              {{
+                query() || status() !== 'all'
+                  ? 'No products match these filters'
+                  : 'Create your first product'
+              }}
+            </h3>
+            <p>
+              {{
+                query() || status() !== 'all'
+                  ? 'Try changing the filters, or create a new product.'
+                  : 'Add pricing, credits, and entitlements to begin building your catalogue.'
+              }}
+            </p>
+            <tng-button
+              type="button"
+              appearance="solid"
+              tone="primary"
+              (click)="createProduct()"
+            >
+              Create product
+            </tng-button>
+          </div>
+        </section>
+      } @else {
+        <tng-table
+          ariaLabel="Products"
+          density="comfortable"
+          [columns]="columns"
+          [items]="products()"
+          [loading]="loading()"
+          [error]="!!error()"
+          [sortActive]="sort()"
+          [sortDirection]="direction()"
+          (sortChange)="changeSort($event)"
+        >
+          <ng-template tngTableCellTemplate="name" let-row="row">
+            <button
+              type="button"
+              class="link-button"
+              (click)="viewProduct(row)"
+            >
+              {{ row.name }}
+            </button>
+          </ng-template>
+          <ng-template tngTableCellTemplate="description" let-row="row">
+            {{ row.description || '—' }}
+          </ng-template>
+          <ng-template tngTableCellTemplate="status" let-row="row">
+            <span [class]="row.active ? 'status active' : 'status archived'">
+              {{ row.active ? 'Active' : 'Archived' }}
+            </span>
+          </ng-template>
+          <ng-template tngTableCellTemplate="updated_at" let-row="row">
+            {{ row.updated_at | date: 'mediumDate' }}
+          </ng-template>
+          <ng-template tngTableCellTemplate="actions" let-row="row">
+            <div class="row-actions">
+              <button
+                type="button"
+                class="icon-action"
+                aria-label="View product"
+                title="View product"
+                (click)="viewProduct(row)"
+              >
+                <tng-icon icon="eye" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="icon-action"
+                aria-label="Edit product"
+                title="Edit product"
+                (click)="editProduct(row)"
+              >
+                <tng-icon icon="pencil" aria-hidden="true" />
+              </button>
+              @if (row.active) {
+                <button
+                  type="button"
+                  class="icon-action danger"
+                  aria-label="Archive product"
+                  title="Archive product"
+                  (click)="archiveProduct(row)"
+                >
+                  <tng-icon icon="trash2" aria-hidden="true" />
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="icon-action"
+                  aria-label="Reactivate product"
+                  title="Reactivate product"
+                  (click)="reactivateProduct(row)"
+                >
+                  <tng-icon icon="archiveRestore" aria-hidden="true" />
+                </button>
+              }
+            </div>
+          </ng-template>
+        </tng-table>
+        <div class="pagination-footer">
+          <tng-paginator
+            ariaLabel="Product pagination"
+            [pageIndex]="pageIndex()"
+            [pageSize]="pageSize()"
+            [pageSizeOptions]="[10, 25, 50, 100]"
+            [totalItems]="total()"
+            [disabled]="loading()"
+            (pageChange)="changePage($event)"
+          />
+        </div>
+      }
+    </div>
+  </tng-card>
+</main>

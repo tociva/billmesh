@@ -1,0 +1,83 @@
+name: Deploy hosted checkout to Cloudflare Pages (development)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: development-checkout
+    concurrency:
+      group: deploy-checkout-development
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@5d160c5bc68a09337ad0d5654e237e03253b5879 # v1.0.0
+        with:
+          version: 11.10.0
+          runtime: node@22.22.2
+          cache: true
+          install: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm test:checkout
+      - name: Render checkout runtime configuration
+        env:
+          CHECKOUT_API_BASE_URL: ${{ vars.CHECKOUT_API_BASE_URL }}
+          CHECKOUT_ASSET_ORIGIN: ${{ vars.CHECKOUT_ASSET_ORIGIN }}
+          CHECKOUT_RELEASE_ID: ${{ github.sha }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'apps/checkout/public/config/config.tpl.json';
+          let value = fs.readFileSync(path, 'utf8');
+          for (const name of ['CHECKOUT_API_BASE_URL', 'CHECKOUT_ASSET_ORIGIN']) {
+            const replacement = process.env[name]?.trim();
+            if (!replacement?.startsWith('https://')) throw new Error(`${name} must be HTTPS.`);
+            value = value.replaceAll(JSON.stringify(`$${name}`), JSON.stringify(replacement));
+          }
+          const releaseId = process.env.CHECKOUT_RELEASE_ID?.trim();
+          if (!releaseId || !/^[A-Za-z0-9._-]{1,128}$/.test(releaseId)) throw new Error('CHECKOUT_RELEASE_ID is invalid.');
+          value = value.replaceAll(JSON.stringify('$CHECKOUT_RELEASE_ID'), JSON.stringify(releaseId));
+          fs.writeFileSync('apps/checkout/public/config/config.json', JSON.stringify(JSON.parse(value), null, 2) + '\n');
+          NODE
+      - run: pnpm exec nx build checkout --configuration production --skip-nx-cache
+      - name: Validate deployment inputs
+        env:
+          CHECKOUT_PUBLIC_URL: ${{ vars.CHECKOUT_PUBLIC_URL }}
+          CF_CHECKOUT_PROJECT_NAME: ${{ vars.CF_CHECKOUT_PROJECT_NAME }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [[ "${CHECKOUT_PUBLIC_URL}" =~ ^https:// ]]
+          [[ -n "${CF_CHECKOUT_PROJECT_NAME}" && -n "${CLOUDFLARE_ACCOUNT_ID}" && -n "${CLOUDFLARE_API_TOKEN}" ]]
+          test -f dist/apps/checkout/browser/index.html
+          test -f dist/apps/checkout/browser/_headers
+      - name: Deploy checkout
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_CHECKOUT_PROJECT_NAME: ${{ vars.CF_CHECKOUT_PROJECT_NAME }}
+        run: |
+          pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.112.0 pages deploy dist/apps/checkout/browser \
+            --project-name "${CF_CHECKOUT_PROJECT_NAME}" \
+            --branch main \
+            --commit-hash "${GITHUB_SHA}" \
+            --commit-dirty=false
+      - name: Verify health and security headers
+        env:
+          CHECKOUT_PUBLIC_URL: ${{ vars.CHECKOUT_PUBLIC_URL }}
+          CHECKOUT_API_BASE_URL: ${{ vars.CHECKOUT_API_BASE_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 5 "${CHECKOUT_PUBLIC_URL}/health.json"
+          curl --fail --silent --show-error --head "${CHECKOUT_PUBLIC_URL}/session/health-check" | grep -i 'referrer-policy: no-referrer'
+          curl --fail --silent --show-error --retry 5 "${CHECKOUT_PUBLIC_URL}/config/config.json" | jq -e \
+            --arg api "${CHECKOUT_API_BASE_URL}" --arg release "${GITHUB_SHA}" \
+            '.apiBaseUrl == $api and .releaseId == $release' >/dev/null

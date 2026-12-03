@@ -1,0 +1,24 @@
+server {
+  listen 8080;
+  server_name _;
+  root /usr/share/nginx/html;
+
+  add_header Cache-Control "no-store" always;
+  add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; script-src 'self' https://checkout.razorpay.com; style-src 'self'; img-src 'self' data: ${CHECKOUT_ASSET_ORIGIN} https://cdn.razorpay.com; connect-src 'self' ${CHECKOUT_API_BASE_URL} https://api.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; font-src 'self'; worker-src 'none'; manifest-src 'none'" always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+  add_header Referrer-Policy "no-referrer" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header X-Frame-Options "DENY" always;
+
+  location = /health.json {
+    try_files $uri =404;
+  }
+
+  location = /config/config.json {
+    try_files $uri =404;
+  }
+
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+}

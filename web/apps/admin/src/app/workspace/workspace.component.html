@@ -1,0 +1,132 @@
+<main id="overview" tabindex="-1">
+  <section class="welcome" aria-labelledby="welcome-title">
+    <div>
+      <p class="eyebrow">Admin workspace</p>
+      <h2 id="welcome-title">{{ greeting() }}, {{ firstName() }}.</h2>
+      <p>
+        Manage the billing catalogue and keep customer operations moving from
+        one secure workspace.
+      </p>
+    </div>
+    <div class="welcome-badge" aria-label="Workspace status">
+      <span class="pulse" aria-hidden="true"></span>
+      <span>
+        <small>Workspace status</small>
+        <strong>Ready for operations</strong>
+      </span>
+    </div>
+  </section>
+
+  <section class="summary-grid" aria-label="Access summary">
+    <article>
+      <span class="summary-icon summary-icon--green" aria-hidden="true">✓</span>
+      <div>
+        <small>Session</small>
+        <strong>Authenticated</strong>
+        <span>Server-managed BFF session</span>
+      </div>
+    </article>
+    <article>
+      <span class="summary-icon summary-icon--violet" aria-hidden="true"
+        >A</span
+      >
+      <div>
+        <small>Access level</small>
+        <strong>{{ roleLabel }}</strong>
+        <span>Dedicated Admin client</span>
+      </div>
+    </article>
+    <article>
+      <span class="summary-icon summary-icon--blue" aria-hidden="true">#</span>
+      <div>
+        <small>Authorization</small>
+        <strong>IdNest Admin</strong>
+        <span>Validated by the Billmesh BFF</span>
+      </div>
+    </article>
+  </section>
+
+  <section class="section-block" aria-labelledby="areas-title">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Administration</p>
+        <h2 id="areas-title">Billing operations</h2>
+        <p>Core areas available to the Billmesh operations team.</p>
+      </div>
+      <tng-tag tone="neutral">{{ adminAreas.length }} areas</tng-tag>
+    </div>
+
+    <div class="area-grid">
+      @for (area of adminAreas; track area.id) {
+        <article class="area-card" [id]="area.id">
+          <span
+            [class]="'area-monogram area-monogram--' + area.tone"
+            aria-hidden="true"
+          >
+            {{ area.shortLabel }}
+          </span>
+          <div>
+            <h3>{{ area.label }}</h3>
+            <p>{{ area.description }}</p>
+          </div>
+          <span class="area-status">
+            <span aria-hidden="true"></span>
+            Secured
+          </span>
+        </article>
+      }
+    </div>
+  </section>
+
+  <section class="detail-grid">
+    <article class="access-panel" id="security">
+      <div class="section-heading section-heading--compact">
+        <div>
+          <p class="eyebrow">Security & access</p>
+          <h2>Your admin session</h2>
+        </div>
+        <span class="verified-badge">Verified</span>
+      </div>
+
+      <dl>
+        <div>
+          <dt>Signed in as</dt>
+          <dd>
+            {{ authStore.currentUser()?.email ?? 'Billmesh administrator' }}
+          </dd>
+        </div>
+        <div>
+          <dt>Authorization</dt>
+          <dd>{{ roleLabel }}</dd>
+        </div>
+        <div>
+          <dt>Session type</dt>
+          <dd>Opaque browser session</dd>
+        </div>
+      </dl>
+    </article>
+
+    <article class="authorization-panel">
+      <div class="section-heading section-heading--compact">
+        <div>
+          <p class="eyebrow">Authorization</p>
+          <h2>Access source</h2>
+        </div>
+      </div>
+      <dl>
+        <div>
+          <dt>Identity provider</dt>
+          <dd>IdNest</dd>
+        </div>
+        <div>
+          <dt>Client</dt>
+          <dd>Billmesh Admin</dd>
+        </div>
+        <div>
+          <dt>Enforcement</dt>
+          <dd>Server-side BFF session</dd>
+        </div>
+      </dl>
+    </article>
+  </section>
+</main>

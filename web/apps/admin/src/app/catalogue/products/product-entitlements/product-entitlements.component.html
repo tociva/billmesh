@@ -1,0 +1,462 @@
+<section class="entitlement-panel" aria-labelledby="schema-heading">
+  <div class="section-heading">
+    <div>
+      <h3 id="schema-heading">Entitlement schema</h3>
+      <p>
+        Define the labeled fields that appear when administrators create plans.
+      </p>
+    </div>
+    <tng-button type="button" appearance="outline" (click)="addField()"
+      >Add entitlement</tng-button
+    >
+  </div>
+
+  @if (!fields.length) {
+    <p class="state">
+      No entitlements are defined. Plans for this product will store an empty
+      entitlement object.
+    </p>
+  }
+
+  @if (fields.length) {
+    <tng-table
+      ariaLabel="Entitlement schema fields"
+      density="comfortable"
+      [columns]="entitlementColumns"
+      [items]="fieldRows()"
+    >
+      <ng-template tngTableCellTemplate="label" let-row="row">
+        <div class="schema-field-name">
+          <strong>{{
+            control(row, 'label').value || 'New entitlement'
+          }}</strong>
+          @if (control(row, 'description').value) {
+            <small>{{ control(row, 'description').value }}</small>
+          }
+        </div>
+      </ng-template>
+      <ng-template tngTableCellTemplate="key" let-row="row">
+        <code>{{ control(row, 'key').value || '—' }}</code>
+      </ng-template>
+      <ng-template tngTableCellTemplate="type" let-row="row">
+        {{ typeLabel(row) }}
+      </ng-template>
+      <ng-template tngTableCellTemplate="required" let-row="row">
+        <span
+          [class]="
+            control(row, 'required').value ? 'status active' : 'status archived'
+          "
+        >
+          {{ control(row, 'required').value ? 'Required' : 'Optional' }}
+        </span>
+      </ng-template>
+      <ng-template tngTableCellTemplate="default" let-row="row">
+        <code>{{ defaultSummary(row) }}</code>
+      </ng-template>
+      <ng-template tngTableCellTemplate="constraints" let-row="row">
+        {{ constraintSummary(row) }}
+      </ng-template>
+      <ng-template
+        tngTableCellTemplate="actions"
+        let-row="row"
+        let-rowIndex="rowIndex"
+      >
+        <div class="row-actions entitlement-row-actions">
+          <tng-button
+            type="button"
+            appearance="outline"
+            size="sm"
+            (click)="editField(row)"
+            >Edit</tng-button
+          >
+          <tng-button
+            type="button"
+            appearance="outline"
+            size="sm"
+            [disabled]="rowIndex === 0"
+            (click)="moveField(fields, rowIndex, -1)"
+            >Up</tng-button
+          >
+          <tng-button
+            type="button"
+            appearance="outline"
+            size="sm"
+            [disabled]="rowIndex === fieldCount(fields) - 1"
+            (click)="moveField(fields, rowIndex, 1)"
+            >Down</tng-button
+          >
+          <tng-button
+            type="button"
+            appearance="outline"
+            size="sm"
+            tone="danger"
+            (click)="removeField(fields, rowIndex)"
+            >Remove</tng-button
+          >
+        </div>
+      </ng-template>
+    </tng-table>
+  }
+
+  <tng-dialog
+    class="entitlement-dialog"
+    description="Configure the entitlement stored on plans for this product."
+    [open]="editingField() !== null"
+    [title]="editorTitle()"
+    [closeOnBackdrop]="true"
+    [closeOnEscape]="true"
+    (openChange)="onEditorOpenChange($event)"
+  >
+    @if (editingField(); as activeField) {
+      <div class="entitlement-dialog-form">
+        <ng-container
+          *ngTemplateOutlet="
+            fieldEditor;
+            context: {
+              $implicit: activeField,
+              parent: fields,
+              index: fieldIndex(activeField),
+              item: false,
+              tableManaged: true,
+            }
+          "
+        />
+        <div class="form-actions">
+          <tng-button type="button" appearance="outline" (click)="closeEditor()"
+            >Done editing</tng-button
+          >
+        </div>
+      </div>
+    }
+  </tng-dialog>
+  @if (duplicateKeys(fields)) {
+    <p class="field-error" role="alert">Entitlement keys must be unique.</p>
+  }
+</section>
+
+<ng-template
+  #fieldEditor
+  let-group
+  let-parent="parent"
+  let-index="index"
+  let-item="item"
+  let-tableManaged="tableManaged"
+>
+  <fieldset class="schema-field">
+    <legend>
+      {{
+        item ? 'List item' : control(group, 'label').value || 'New entitlement'
+      }}
+    </legend>
+    <div class="form-grid">
+      @if (!item) {
+        <label>
+          <span>Key</span>
+          <tng-input
+            tngAngularForms
+            autocomplete="off"
+            placeholder="workflow_execution"
+            ariaLabel="Entitlement key"
+            fullWidth
+            [formControl]="control(group, 'key')"
+          />
+          @if (control(group, 'key').invalid && control(group, 'key').touched) {
+            <small class="field-error"
+              >Use lowercase letters, numbers, and underscores.</small
+            >
+          }
+        </label>
+        <label>
+          <span>Label</span>
+          <tng-input
+            tngAngularForms
+            autocomplete="off"
+            placeholder="Workflow execution"
+            ariaLabel="Entitlement label"
+            fullWidth
+            [formControl]="control(group, 'label')"
+          />
+        </label>
+      }
+      <label>
+        <span>Type</span>
+        <tng-select
+          aria-label="Entitlement type"
+          [options]="types"
+          [value]="control(group, 'type').value"
+          (valueChange)="
+            updateControl(control(group, 'type'), $event); onTypeChange(group)
+          "
+        />
+      </label>
+      @if (!item) {
+        <label>
+          <span>Description</span>
+          <tng-input
+            tngAngularForms
+            autocomplete="off"
+            ariaLabel="Entitlement description"
+            fullWidth
+            [formControl]="control(group, 'description')"
+          />
+        </label>
+      }
+    </div>
+
+    <div class="schema-flags">
+      @if (!item) {
+        <label class="boolean-field"
+          ><tng-checkbox
+            tngAngularForms
+            [formControl]="control(group, 'required')"
+          /><span>Required</span></label
+        >
+      }
+      <label class="boolean-field"
+        ><tng-checkbox
+          tngAngularForms
+          [formControl]="control(group, 'nullable')"
+        /><span>Allow null</span></label
+      >
+      <label class="boolean-field"
+        ><tng-checkbox
+          tngAngularForms
+          [formControl]="control(group, 'defaultEnabled')"
+        /><span>Set a default</span></label
+      >
+    </div>
+
+    @if (control(group, 'defaultEnabled').value) {
+      <label>
+        <span>Default value</span>
+        @if (fieldType(group) === 'boolean') {
+          <tng-select
+            aria-label="Default value"
+            [options]="booleanOptions"
+            [value]="control(group, 'defaultValue').value"
+            (valueChange)="
+              updateControl(control(group, 'defaultValue'), $event)
+            "
+          />
+        } @else if (fieldType(group) === 'select') {
+          <tng-select
+            aria-label="Default value"
+            [options]="selectOptions(group)"
+            [value]="control(group, 'defaultValue').value"
+            (valueChange)="
+              updateControl(control(group, 'defaultValue'), $event)
+            "
+          />
+        } @else if (
+          fieldType(group) !== 'object' && fieldType(group) !== 'array'
+        ) {
+          <tng-input
+            tngAngularForms
+            ariaLabel="Default value"
+            fullWidth
+            [type]="
+              fieldType(group) === 'integer' || fieldType(group) === 'number'
+                ? 'number'
+                : 'text'
+            "
+            [formControl]="control(group, 'defaultValue')"
+          />
+        } @else {
+          <small class="field-help"
+            >Structured defaults start empty and are populated by their child
+            fields.</small
+          >
+        }
+      </label>
+    }
+
+    @if (fieldType(group) === 'integer' || fieldType(group) === 'number') {
+      <div class="form-grid">
+        <label
+          ><span>Minimum</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Minimum"
+            fullWidth
+            [formControl]="control(group, 'minimum')"
+        /></label>
+        <label
+          ><span>Maximum</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Maximum"
+            fullWidth
+            [formControl]="control(group, 'maximum')"
+        /></label>
+      </div>
+    }
+    @if (fieldType(group) === 'string') {
+      <div class="form-grid">
+        <label
+          ><span>Minimum length</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Minimum length"
+            min="0"
+            step="1"
+            fullWidth
+            [formControl]="control(group, 'minLength')"
+        /></label>
+        <label
+          ><span>Maximum length</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Maximum length"
+            min="0"
+            step="1"
+            fullWidth
+            [formControl]="control(group, 'maxLength')"
+        /></label>
+      </div>
+    }
+    @if (fieldType(group) === 'select') {
+      <div class="nested-editor">
+        <div class="section-heading">
+          <strong>Options</strong
+          ><tng-button
+            type="button"
+            appearance="outline"
+            (click)="addOption(group)"
+            >Add option</tng-button
+          >
+        </div>
+        @for (
+          option of options(group).controls;
+          track option;
+          let optionIndex = $index
+        ) {
+          <div class="option-row">
+            <tng-input
+              tngAngularForms
+              placeholder="Label"
+              ariaLabel="Option label"
+              fullWidth
+              [formControl]="control(asGroup(option), 'label')"
+            />
+            <tng-input
+              tngAngularForms
+              placeholder="value"
+              ariaLabel="Option value"
+              fullWidth
+              [formControl]="control(asGroup(option), 'value')"
+            />
+            <tng-button
+              type="button"
+              appearance="outline"
+              tone="danger"
+              (click)="removeOption(group, optionIndex)"
+              >Remove</tng-button
+            >
+          </div>
+        }
+      </div>
+    }
+    @if (fieldType(group) === 'object') {
+      <div class="nested-editor">
+        <div class="section-heading">
+          <strong>Nested fields</strong
+          ><tng-button
+            type="button"
+            appearance="outline"
+            (click)="addField(nestedFields(group))"
+            >Add field</tng-button
+          >
+        </div>
+        @for (
+          nested of nestedFields(group).controls;
+          track nested;
+          let nestedIndex = $index
+        ) {
+          <ng-container
+            *ngTemplateOutlet="
+              fieldEditor;
+              context: {
+                $implicit: asGroup(nested),
+                parent: nestedFields(group),
+                index: nestedIndex,
+                item: false,
+              }
+            "
+          />
+        }
+        @if (duplicateKeys(nestedFields(group))) {
+          <small class="field-error">Nested keys must be unique.</small>
+        }
+      </div>
+    }
+    @if (fieldType(group) === 'array') {
+      <div class="form-grid">
+        <label
+          ><span>Minimum items</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Minimum items"
+            min="0"
+            step="1"
+            fullWidth
+            [formControl]="control(group, 'minItems')"
+        /></label>
+        <label
+          ><span>Maximum items</span
+          ><tng-input
+            tngAngularForms
+            type="number"
+            ariaLabel="Maximum items"
+            min="0"
+            step="1"
+            fullWidth
+            [formControl]="control(group, 'maxItems')"
+        /></label>
+      </div>
+      <div class="nested-editor">
+        <ng-container
+          *ngTemplateOutlet="
+            fieldEditor;
+            context: {
+              $implicit: item(group),
+              parent: null,
+              index: 0,
+              item: true,
+            }
+          "
+        />
+      </div>
+    }
+
+    @if (!item && !tableManaged) {
+      <div class="row-actions">
+        <tng-button
+          type="button"
+          appearance="outline"
+          [disabled]="index === 0"
+          (click)="moveField(parent, index, -1)"
+          >Move up</tng-button
+        >
+        <tng-button
+          type="button"
+          appearance="outline"
+          [disabled]="index === fieldCount(parent) - 1"
+          (click)="moveField(parent, index, 1)"
+          >Move down</tng-button
+        >
+        <tng-button
+          type="button"
+          appearance="outline"
+          tone="danger"
+          (click)="removeField(parent, index)"
+          >Remove entitlement</tng-button
+        >
+      </div>
+    }
+  </fieldset>
+</ng-template>
