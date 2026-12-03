@@ -14,7 +14,7 @@ import (
 	"github.com/tociva/billmesh/tests/testkit"
 )
 
-func TestHostedCheckoutDormantProfile(t *testing.T) {
+func TestTEST007HostedCheckoutDormantProfile(t *testing.T) {
 	h := testkit.NewHTTP(t)
 	token := h.IssueToken(t, testkit.Unique("dormant-checkout"), "daybook", []string{"billing:read", "billing:write"}, nil)
 
