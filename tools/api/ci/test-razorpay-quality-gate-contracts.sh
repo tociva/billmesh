@@ -56,9 +56,13 @@ require_text "$scanner" 'aquasecurity/trivy:0.76.2'
 require_text "$scanner" '--helm-values /work/deploy/environments/development/api.values.yaml'
 require_text "$scanner" '--helm-set-string image.repository=registry.invalid/billmesh/api'
 require_text "$scanner" 'docker build'
-require_text "$dockerfile" "'libcrypto3>=3.5.9-r2'"
-require_text "$dockerfile" "'libssl3>=3.5.9-r2'"
-require_text "$image_verifier" "info --installed 'libcrypto3>=3.5.9-r2' 'libssl3>=3.5.9-r2'"
+require_text "$dockerfile" "'libcrypto3>=3.5.10-r0'"
+require_text "$dockerfile" "'libssl3>=3.5.10-r0'"
+require_text "$dockerfile" "'busybox>=1.37.0-r21'"
+require_text "$dockerfile" "'busybox-binsh>=1.37.0-r21'"
+require_text "$dockerfile" "'ssl_client>=1.37.0-r21'"
+require_text "$image_verifier" "info --installed 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0'"
+require_text "$image_verifier" "info --installed 'busybox>=1.37.0-r21' 'busybox-binsh>=1.37.0-r21' 'ssl_client>=1.37.0-r21'"
 require_text "$gitleaks_config" 'useDefault = true'
 require_text "$gitleaks_config" 'deploy/test-certs/'
 require_text "$gitleaks_config" 'targetRules = ["generic-api-key"]'

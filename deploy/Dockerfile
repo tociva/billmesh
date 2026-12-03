@@ -24,9 +24,12 @@ LABEL org.opencontainers.image.title="Billmesh API" \
       org.opencontainers.image.created="${APP_CREATED}" \
       org.opencontainers.image.source="${APP_SOURCE}"
 RUN apk add --no-cache \
+      'busybox>=1.37.0-r21' \
+      'busybox-binsh>=1.37.0-r21' \
       ca-certificates \
-      'libcrypto3>=3.5.9-r2' \
-      'libssl3>=3.5.9-r2' \
+      'libcrypto3>=3.5.10-r0' \
+      'libssl3>=3.5.10-r0' \
+      'ssl_client>=1.37.0-r21' \
       'zlib>=1.4-r0' \
     && addgroup -S -g 10001 billmesh \
     && adduser -S -D -H -u 10001 -G billmesh billmesh

@@ -54,8 +54,14 @@ docker run --rm --platform "$platform" --entrypoint apk "$image_ref" \
   }
 
 docker run --rm --platform "$platform" --entrypoint apk "$image_ref" \
-  info --installed 'libcrypto3>=3.5.9-r2' 'libssl3>=3.5.9-r2' >/dev/null || {
-    echo 'Local image verification failed: OpenSSL 3.5.9-r2 or newer is required' >&2
+  info --installed 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' >/dev/null || {
+    echo 'Local image verification failed: OpenSSL 3.5.10-r0 or newer is required' >&2
+    exit 1
+  }
+
+docker run --rm --platform "$platform" --entrypoint apk "$image_ref" \
+  info --installed 'busybox>=1.37.0-r21' 'busybox-binsh>=1.37.0-r21' 'ssl_client>=1.37.0-r21' >/dev/null || {
+    echo 'Local image verification failed: BusyBox 1.37.0-r21 or newer is required' >&2
     exit 1
   }
 
