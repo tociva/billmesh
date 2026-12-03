@@ -649,9 +649,9 @@ from a browser redirect.
   reconciliation, refund, polling, or support processing for existing sessions.
 - [ ] Prove provider policy can route new sessions away from an unhealthy adapter
   while in-flight sessions remain pinned.
-- [ ] Prove the hosted web application can roll back independently from the API
+- [x] Prove the hosted web application can roll back independently from the API
   without breaking already issued URLs.
-- [ ] Document database, API, hosted-app, provider-policy, and consumer rollback
+- [x] Document database, API, hosted-app, provider-policy, and consumer rollback
   boundaries.
 
 ### Legacy removal
