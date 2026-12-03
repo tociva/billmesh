@@ -28,3 +28,13 @@ This gate validates the deployment environment contract, boots the migrated API
 and worker with `00-dormant.env` semantics, proves checkout creation fails
 closed, proves the browser API does not advertise CORS access, and confirms the
 checkout schema is present without an emitted session.
+
+Before promoting the internal synthetic profile, run:
+
+```sh
+make test-hosted-checkout-synthetic
+```
+
+This gate uses `10-internal-synthetic.env`, launches the selected adapter for a
+subscription transition and credit-pack purchase, and proves an ordinary
+application cannot enter the synthetic cohort.
