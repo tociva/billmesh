@@ -3575,6 +3575,8 @@ These cases are exercised by the current test suites and were omitted from the c
 | TEST-014 | E | Replace only the hosted checkout web release while preserving the API process, issued URL, checkout token, launch, and consumer polling. |
 | TEST-015 | U | Make the Stripe test adapter pass the provider-neutral identity, capability, readiness, idempotent creation, hosted launch, fetch, cancellation, and refund contract without changing the consumer checkout schema. |
 | TEST-016 | U | Verify signed Stripe PaymentIntent lifecycle events normalize to created, pending, authorized, captured, failed, and cancelled outcomes while invalid, changed, stale, or duplicate signature headers are rejected. |
+| TEST-017 | U | Make duplicate, delayed, reversed, missing-webhook, cancellation, expiry, late-capture, and refund Stripe evidence converge through the common reducer and bounded reconciliation inventory. |
+| TEST-018 | U | Switch a cohort between the real Razorpay and Stripe adapters using only Billmesh policy while existing sessions retain their persisted provider identity and the consumer checkout contract remains unchanged. |
 | WAL-019 | I | Reserve credits across multiple grants when one grant cannot cover the requested amount. |
 | WAL-020 | I | Refund consumed purchased credits without silently creating an invalid negative balance. |
 | WAL-021 | I | Recalculate wallet balances from grants, ledger entries, and reservations and detect inconsistencies. |

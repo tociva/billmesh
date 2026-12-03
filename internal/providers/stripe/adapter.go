@@ -362,15 +362,7 @@ func (a *Adapter) Refund(ctx context.Context, request checkout.RefundRequest) (c
 		value.Amount != request.Money.AmountMinor || strings.ToUpper(value.Currency) != request.Money.Currency || value.Created <= 0 {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("refund", checkout.ProviderFailureMalformedResponse, false, err)
 	}
-	outcome := checkout.OutcomeUnknown
-	switch value.Status {
-	case "pending", "requires_action":
-		outcome = checkout.OutcomePending
-	case "succeeded":
-		outcome = checkout.OutcomeRefunded
-	case "failed", "canceled":
-		outcome = checkout.OutcomeFailed
-	}
+	outcome := mapRefundStatus(value.Status)
 	if outcome == checkout.OutcomeUnknown {
 		return checkout.ProviderObservation{}, checkout.NewAdapterError("refund", checkout.ProviderFailureMalformedResponse, false, nil)
 	}

@@ -690,11 +690,11 @@ Stripe implementation is not required to launch the first hosted Razorpay flow,
 but the following checks prove the architecture can accept it without consumer
 changes.
 
-- [ ] Implement a Stripe test adapter only after the generic adapter and hosted
+- [x] Implement a Stripe test adapter only after the generic adapter and hosted
   Razorpay path pass their gates.
-- [ ] Pass the same adapter conformance suite without adding Stripe fields to the
+- [x] Pass the same adapter conformance suite without adding Stripe fields to the
   public checkout contract.
-- [ ] Map Stripe Checkout or PaymentIntent lifecycle events into the approved
+- [x] Map Stripe Checkout or PaymentIntent lifecycle events into the approved
   common state transition table.
 - [ ] Verify Stripe webhook signatures, duplicate events, delayed delivery,
   reversed ordering, fetch reconciliation, cancellation, expiry, and refund.

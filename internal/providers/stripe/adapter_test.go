@@ -194,6 +194,42 @@ func TestSignedPaymentIntentEventsMapToCommonOutcomes(t *testing.T) {
 	}
 }
 
+func TestSignedRefundEventsMapToCommonOutcomes(t *testing.T) {
+	adapter := testAdapter("https://provider.invalid", http.DefaultClient)
+	tests := []struct {
+		eventType string
+		status    string
+		outcome   checkout.PaymentOutcome
+	}{
+		{eventType: "refund.created", status: "pending", outcome: checkout.OutcomePending},
+		{eventType: "refund.updated", status: "succeeded", outcome: checkout.OutcomeRefunded},
+		{eventType: "refund.failed", status: "failed", outcome: checkout.OutcomeFailed},
+	}
+	for index, test := range tests {
+		t.Run(test.eventType, func(t *testing.T) {
+			value := refund{
+				ID: fmt.Sprintf("re_%d", index), Object: "refund", PaymentIntent: "pi_billmesh",
+				Amount: 500, Currency: "inr", Status: test.status, Created: contractTime.Unix(),
+			}
+			raw := eventBody(fmt.Sprintf("evt_refund_%d", index), test.eventType, value)
+			observation, err := adapter.ParseAndVerifyWebhook(context.Background(), checkout.WebhookRequest{
+				Headers: map[string][]string{"Stripe-Signature": {signatureHeader(raw, contractTime, "whsec_billmesh")}},
+				Body:    raw, ReceivedAt: contractTime,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !observation.Supported || observation.Outcome != test.outcome || observation.PaymentReference != "pi_billmesh" ||
+				observation.RefundReference != value.ID || observation.Verification != checkout.VerificationWebhookSignature {
+				t.Fatalf("observation = %+v", observation)
+			}
+			if err := observation.Validate(adapter.Identity(), checkout.Money{AmountMinor: 500, Currency: "INR"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestWebhookRejectsChangedStaleAndDuplicateSignatures(t *testing.T) {
 	adapter := testAdapter("https://provider.invalid", http.DefaultClient)
 	raw := eventBody("evt_valid", "payment_intent.succeeded", validIntent("succeeded", nil))

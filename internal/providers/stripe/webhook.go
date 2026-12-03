@@ -113,16 +113,8 @@ func stripeEventOutcome(eventType string, intent paymentIntent) (checkout.Paymen
 func stripeRefundEventOutcome(eventType, status string) (checkout.PaymentOutcome, bool) {
 	switch eventType {
 	case "refund.created", "refund.updated":
-		switch status {
-		case "pending", "requires_action":
-			return checkout.OutcomePending, true
-		case "succeeded":
-			return checkout.OutcomeRefunded, true
-		case "failed", "canceled":
-			return checkout.OutcomeFailed, true
-		default:
-			return checkout.OutcomeUnknown, false
-		}
+		outcome := mapRefundStatus(status)
+		return outcome, outcome != checkout.OutcomeUnknown
 	case "refund.failed":
 		return checkout.OutcomeFailed, status == "failed" || status == "canceled"
 	default:

@@ -54,13 +54,34 @@ purchase. The normalized observation still passes Billmesh's persisted adapter
 identity, expected-money, deduplication, transition-ordering, and reconciliation
 guards.
 
+## Convergence and reconciliation
+
+The adapter implements the same bounded reconciliation inventory interface as
+the Razorpay adapter. PaymentIntent and refund listings use Stripe cursor
+pagination, validate every object before normalization, and fail the scan rather
+than silently truncate it if the configured page bound is exhausted.
+
+Provider-neutral evidence reduction supplies the ordering rules. A retryable
+payment failure cannot defeat a later capture; processing evidence received
+after capture is stale; identical event IDs are duplicates; conflicting reuse
+of an event ID is rejected; and a provider fetch can recover a capture whose
+webhook was lost. A capture found after local cancellation or expiry remains a
+financial fact but cannot reopen or fulfil the payable resource. It enters the
+existing deterministic late-capture refund workflow instead.
+
+The real Razorpay and Stripe adapters are registered together in the policy
+contract test. Billmesh can select Stripe for a cohort while leaving the default
+on Razorpay, reject a client-requested provider override, and continue resolving
+an existing session by its exact persisted Razorpay identity after the default
+changes to Stripe. The serialized consumer checkout resource is identical for
+both selections.
+
 ## Readiness limitation
 
 The adapter is deliberately package-local to the readiness gate. Before a
-Stripe cohort can be enabled, the remaining gate must add reversed-order and
-duplicate-event convergence, fetch reconciliation, expiry and late-capture
-handling, full refund journeys, hosted browser launch support, both paid-purpose
-journeys, and policy-only cohort switching evidence.
+Stripe cohort can be enabled, the remaining gate must add hosted browser launch
+support, complete subscription and credit-pack journeys, and retain evidence
+that no consumer code or deployment changed for the provider selection.
 
 Stripe behavior implemented here follows the official
 [PaymentIntent status model](https://docs.stripe.com/api/payment_intents/object),
