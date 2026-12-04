@@ -324,12 +324,13 @@ from a browser redirect.
 
 ### Application foundation
 
-- [x] Add a dedicated checkout web application and deployment target for
-  `checkout.billme.sh` in the `web/` workspace.
+- [x] Add a dedicated Go-rendered checkout surface for `checkout.billme.sh`,
+  with its HTML, CSS, and minimal provider JavaScript embedded in the Billmesh
+  binary.
 - [x] Keep the hosted app independent from Console and Admin authentication and
   authorize it only through the opaque checkout token.
 - [x] Add local and test origins, TLS routing, runtime configuration, CSP, and
-  health checks for the checkout application.
+  health checks for the checkout surface served by the API process.
 - [x] Define the backend endpoints used by the hosted page to read the display
   model, start provider checkout, cancel safely, and refresh status.
 - [x] Prevent the hosted page from receiving provider secrets or unrelated
@@ -370,13 +371,15 @@ from a browser redirect.
 
 - [x] Add unit tests for display-model rendering, money formatting, state
   transitions, redirect choice, and provider launch orchestration.
-- [x] Add component tests for every visual state and error boundary.
+- [x] Add handler and embedded-asset contract tests for the checkout page,
+  visual states, and safe error boundary.
 - [x] Add accessibility tests for keyboard, focus, labels, live regions,
   contrast, zoom, and reduced motion.
 - [x] Add responsive browser tests for supported desktop and mobile layouts.
 - [x] Add browser tests for refresh, back navigation, duplicate tabs, expired
   URLs, offline recovery, delayed webhook, and provider outage.
-- [x] Add tests proving only the Billmesh-hosted app imports provider SDK code.
+- [x] Add tests proving only the Billmesh-hosted embedded JavaScript loads
+  provider SDK code.
 
 ### Milestone exit gate
 

@@ -54,8 +54,8 @@ currency/provider allowlist with deterministic basis-point cohorts. An omitted
 cohort value preserves compatibility for an already-enabled deployment; an
 explicit empty array permits no new hosted sessions.
 
-The hosted checkout web application is compiled into the Billmesh runtime
-image and served by the API process. API and checkout therefore deploy and roll
+The hosted checkout HTML, CSS, and minimal JavaScript are embedded in the
+Billmesh binary and served by the API process. API and checkout therefore deploy and roll
 back atomically to one immutable image digest. Console and Admin remain
 independent Cloudflare Pages deployments. No deployment or health check may
 receive an issued checkout token. See

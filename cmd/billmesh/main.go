@@ -93,7 +93,7 @@ func run() error {
 		if err := api.ConfigureHostedCheckout(cfg.HostedCheckout); err != nil {
 			return fmt.Errorf("configure hosted checkout: %w", err)
 		}
-		if staticDir := os.Getenv("CHECKOUT_STATIC_DIR"); cfg.HostedCheckout.Enabled && staticDir != "" {
+		if cfg.HostedCheckout.Enabled {
 			checkoutURL, err := url.Parse(cfg.HostedCheckout.BaseURL)
 			if err != nil {
 				return fmt.Errorf("configure checkout web: %w", err)
@@ -112,7 +112,7 @@ func run() error {
 			}
 			if err := api.ConfigureCheckoutWeb(app.CheckoutWebConfig{
 				APIHost: strings.TrimSpace(os.Getenv("BILLMESH_API_PUBLIC_HOST")), CheckoutHost: checkoutHost,
-				StaticDir: staticDir, AssetOrigin: assetOrigin, ReleaseID: releaseID, APIBaseURL: cfg.HostedCheckout.BaseURL,
+				AssetOrigin: assetOrigin, ReleaseID: releaseID,
 			}); err != nil {
 				return fmt.Errorf("configure checkout web: %w", err)
 			}

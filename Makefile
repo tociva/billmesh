@@ -1,4 +1,4 @@
-.PHONY: build build-checkout build-web run-api run-worker run-checkout migrate db-bootstrap openapi-check test test-unit test-web test-checkout test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause test-hosted-checkout-web-rollback hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts hosted-checkout-final-acceptance-contracts test-performance test-clean quality fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
+.PHONY: build build-web run-api run-worker migrate db-bootstrap openapi-check test test-unit test-web test-integration test-integration-clean test-e2e test-hosted-checkout-dormant test-hosted-checkout-synthetic test-hosted-checkout-daybook-subscriptions test-hosted-checkout-daybook-all-paid test-hosted-checkout-emission-pause test-hosted-checkout-web-rollback hosted-checkout-dormant-deployment-contracts hosted-checkout-rollout-profile-contracts hosted-checkout-final-acceptance-contracts test-performance test-clean quality fmt sqlc razorpay-quality razorpay-quality-contracts razorpay-production-contracts razorpay-completion-contracts razorpay-test-policy razorpay-security-scan
 
 INTEGRATION_DB_PORT ?= 5434
 export INTEGRATION_DB_PORT
@@ -19,17 +19,11 @@ PERFORMANCE_COMPOSE := docker compose -f deploy/compose.test.yml -p billmesh-per
 build:
 	go build -o billmesh ./cmd/billmesh
 
-build-checkout:
-	pnpm --dir web exec nx build checkout --configuration production
-
 build-web:
 	pnpm --dir web run build
 
 run-api:
 	go run ./cmd/billmesh api
-
-run-checkout:
-	pnpm --dir web run start:checkout
 
 run-worker:
 	go run ./cmd/billmesh worker
@@ -47,9 +41,6 @@ test: test-unit
 
 test-web:
 	pnpm --dir web run test
-
-test-checkout:
-	pnpm --dir web run test:checkout
 
 quality:
 	go vet ./...

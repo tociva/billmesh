@@ -6,27 +6,18 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func configuredCheckoutWebAPI(t *testing.T) (*API, http.Handler, *bytes.Buffer) {
 	t.Helper()
-	staticDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(staticDir, "index.html"), []byte("<!doctype html><title>checkout</title>"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(staticDir, "main.js"), []byte("console.log('checkout')"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	var logs bytes.Buffer
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(&logs, nil)))
 	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh", serveUI: true}
 	if err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
-		APIHost: "api.billme.sh", CheckoutHost: "checkout.billme.sh", StaticDir: staticDir,
-		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1", APIBaseURL: "https://checkout.billme.sh",
+		APIHost: "api.billme.sh", CheckoutHost: "checkout.billme.sh",
+		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +36,8 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	_, handler, _ := configuredCheckoutWebAPI(t)
 
 	page := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/session/v1.secret.handle")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "checkout") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Billmesh secure checkout") ||
+		!strings.Contains(page.Body.String(), "/assets/checkout.js") {
 		t.Fatalf("checkout page status=%d body=%s", page.Code, page.Body.String())
 	}
 	for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "X-Frame-Options", "Cross-Origin-Opener-Policy"} {
@@ -55,6 +47,10 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	}
 	if page.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("checkout cache policy=%q", page.Header().Get("Cache-Control"))
+	}
+	asset := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/assets/checkout.js")
+	if asset.Code != http.StatusOK || !strings.Contains(asset.Body.String(), "hosted-checkout/session/launch") {
+		t.Fatalf("embedded checkout asset status=%d body=%s", asset.Code, asset.Body.String())
 	}
 
 	configResponse := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/config/config.json")
@@ -101,15 +97,44 @@ func TestCheckoutWebRequestLogRedactsBearerPath(t *testing.T) {
 func TestCheckoutWebConfigurationRejectsSharedPublicHost(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
 	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh", serveUI: true}
-	staticDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(staticDir, "index.html"), []byte("index"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
-		APIHost: "checkout.billme.sh", CheckoutHost: "checkout.billme.sh", StaticDir: staticDir,
-		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1", APIBaseURL: "https://checkout.billme.sh",
+		APIHost: "checkout.billme.sh", CheckoutHost: "checkout.billme.sh",
+		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",
 	})
 	if err == nil || !strings.Contains(err.Error(), "must be different") {
 		t.Fatalf("shared public host should be rejected, got %v", err)
+	}
+}
+
+func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
+	javascript, err := checkoutWebAssets.ReadFile("checkoutui/static/checkout.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(javascript)
+	for _, required := range []string{
+		"requires_payment", "launching", "processing", "completed", "failed", "cancelled", "expired", "offline",
+		"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`",
+		"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "window.location.assign",
+	} {
+		if !strings.Contains(script, required) {
+			t.Fatalf("embedded checkout JavaScript omitted %q", required)
+		}
+	}
+	for _, prohibited := range []string{"localStorage", "sessionStorage", "indexedDB", "document.cookie", "innerHTML"} {
+		if strings.Contains(script, prohibited) {
+			t.Fatalf("embedded checkout JavaScript uses prohibited browser storage or HTML API %q", prohibited)
+		}
+	}
+
+	stylesheet, err := checkoutWebAssets.ReadFile("checkoutui/static/checkout.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(stylesheet)
+	for _, required := range []string{"@media (max-width: 30rem)", "prefers-reduced-motion", "forced-colors", ":focus-visible", "overflow-wrap: anywhere"} {
+		if !strings.Contains(css, required) {
+			t.Fatalf("embedded checkout CSS omitted %q", required)
+		}
 	}
 }

@@ -88,7 +88,7 @@ require_text "$runner" './tools/api/ci/test-razorpay-production-go-live-contract
 require_text "$runner" './tools/api/ci/test-razorpay-release-completion-contracts.sh'
 require_text "$runner" './tools/api/ci/test-hosted-checkout-final-acceptance-contracts.sh'
 if [ -f "$consumer_package" ] && [ -f "$consumer_subscription_journey" ] && [ -f "$consumer_credit_pack_journey" ]; then
-  require_text "$consumer_package" '"quality:checkout"'
+  require_text "$consumer_package" '"check"'
   require_text "$consumer_subscription_journey" "describe('Razorpay checkout journey'"
   require_text "$consumer_credit_pack_journey" "describe('Razorpay credit-pack checkout journey'"
 elif [ "${REQUIRE_BILLMESH_WEB:-false}" = true ]; then

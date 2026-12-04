@@ -20,7 +20,7 @@ GATE is one of:
   contracts    OpenAPI, deployment, Dashboard, and route/test contracts
   policy       skipped-test and PR scenario-evidence policy
   security     static, dependency, secret, filesystem, and image scans
-  consumer     console checkout unit, component, accessibility, journey, build
+  consumer     Console checkout navigation, journey, and build gates
   all          every gate above in release order
 EOF
   exit 2
@@ -73,7 +73,7 @@ case "$gate" in
     ;;
   consumer)
     [ -f "$consumer_root/package.json" ] || fail "consumer repository not found: $consumer_root"
-    (cd "$consumer_root" && pnpm run quality:checkout)
+    (cd "$consumer_root" && pnpm run check)
     ;;
   all)
     for required_gate in focused integration e2e race failure performance contracts policy security consumer; do

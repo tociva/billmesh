@@ -9,9 +9,9 @@ Billmesh is a modular Go billing service for Daybook and Taskmesh. PostgreSQL is
 - PostgreSQL schema for accounts, products/plans, subscriptions, isolated wallets, grants, reservations, ledger, usage, payments, provider deduplication, outbox events, and webhook delivery.
 - Row-locked credit reservations, idempotent grants/reservations/settlement, and append-only ledger writes.
 - Durable SSE history with `Last-Event-ID` replay and a retrying webhook worker.
-- The Nx workspace under `web/`, containing Checkout, Console, Admin, and shared
-  TypeScript libraries. Checkout is compiled into the Billmesh runtime image;
-  Console and Admin retain independent deployment workflows.
+- A minimal Go-rendered hosted checkout with embedded HTML, CSS, and JavaScript.
+  The Nx workspace under `web/` contains Console, Admin, and shared TypeScript
+  libraries; Console and Admin retain independent deployment workflows.
 - Unit tests, real-PostgreSQL integration tests, an E2E topology, fake IdNest/Razorpay/webhook services, Docker image, and CI.
 
 ## Repository layout
@@ -24,8 +24,6 @@ Common entry points are available from the root:
 
 ```sh
 make run-api
-make run-checkout
-make build-checkout
 make test-web
 make quality
 ```

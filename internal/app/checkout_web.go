@@ -6,8 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -16,21 +14,19 @@ import (
 
 var checkoutReleaseIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
-// CheckoutWebConfig defines the two public HTTP authorities and the immutable
-// checkout assets bundled into the Billmesh runtime image.
+// CheckoutWebConfig defines the isolated checkout authority and the public
+// asset origin accepted for future merchant branding. Checkout HTML, CSS, and
+// JavaScript are embedded in the Go binary.
 type CheckoutWebConfig struct {
 	APIHost      string
 	CheckoutHost string
-	StaticDir    string
 	AssetOrigin  string
 	ReleaseID    string
-	APIBaseURL   string
 }
 
 type checkoutWebRuntime struct {
-	apiHost, checkoutHost             string
-	staticDir, assetOrigin, releaseID string
-	apiBaseURL                        string
+	apiHost, checkoutHost  string
+	assetOrigin, releaseID string
 }
 
 func (a *API) ConfigureCheckoutWeb(config CheckoutWebConfig) error {
@@ -48,28 +44,15 @@ func (a *API) ConfigureCheckoutWeb(config CheckoutWebConfig) error {
 	if apiHost != "" && apiHost == checkoutHost {
 		return errors.New("API and checkout public hosts must be different")
 	}
-	staticDir := strings.TrimSpace(config.StaticDir)
-	if staticDir == "" {
-		return errors.New("CHECKOUT_STATIC_DIR is required")
-	}
-	index, err := os.Stat(filepath.Join(staticDir, "index.html"))
-	if err != nil || !index.Mode().IsRegular() {
-		return errors.New("checkout index.html is unavailable")
-	}
 	assetOrigin, err := normalizedHTTPSOrigin(config.AssetOrigin)
 	if err != nil {
 		return errors.New("CHECKOUT_ASSET_ORIGIN must be an HTTPS origin")
-	}
-	apiBaseURL, err := normalizedHTTPOrigin(config.APIBaseURL)
-	if err != nil {
-		return errors.New("checkout API base URL must be an HTTP(S) origin")
 	}
 	if !checkoutReleaseIDPattern.MatchString(config.ReleaseID) {
 		return errors.New("CHECKOUT_RELEASE_ID is invalid")
 	}
 	a.checkoutWeb = &checkoutWebRuntime{
-		apiHost: apiHost, checkoutHost: checkoutHost, staticDir: staticDir,
-		assetOrigin: assetOrigin, releaseID: config.ReleaseID, apiBaseURL: apiBaseURL,
+		apiHost: apiHost, checkoutHost: checkoutHost, assetOrigin: assetOrigin, releaseID: config.ReleaseID,
 	}
 	return nil
 }
@@ -149,7 +132,7 @@ func (a *API) routePublicHosts(api http.Handler) http.Handler {
 					return
 				}
 			}
-			a.serveCheckoutWeb(w, r, true)
+			a.serveCheckoutWeb(w, r)
 		default:
 			http.Error(w, "unrecognized public host", http.StatusMisdirectedRequest)
 		}
@@ -170,20 +153,15 @@ func (a *API) serveCheckoutWebIfMatched(w http.ResponseWriter, r *http.Request) 
 		return false
 	}
 	path := r.URL.Path
-	matched := path == "/" || path == "/health.json" || path == "/config/config.json" || path == "/return-unavailable" || strings.HasPrefix(path, "/session/")
-	if !matched && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		candidate := filepath.Join(a.checkoutWeb.staticDir, filepath.FromSlash(strings.TrimPrefix(path, "/")))
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			matched = true
-		}
-	}
+	matched := path == "/health.json" || path == "/config/config.json" || path == "/return-unavailable" ||
+		strings.HasPrefix(path, "/session/") || strings.HasPrefix(path, "/assets/")
 	if matched {
-		a.serveCheckoutWeb(w, r, false)
+		a.serveCheckoutWeb(w, r)
 	}
 	return matched
 }
 
-func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request, strict bool) {
+func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -208,22 +186,31 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request, strict bo
 	if r.URL.Path == "/config/config.json" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"apiBaseUrl": a.checkoutWeb.apiBaseURL, "assetOrigins": []string{a.checkoutWeb.assetOrigin},
+			"apiBaseUrl": a.hostedCheckout.baseURL, "assetOrigins": []string{a.checkoutWeb.assetOrigin},
 			"pollDelaysMs": []int{1000, 2000, 5000}, "releaseId": a.checkoutWeb.releaseID,
 		})
 		return
 	}
-	clean := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(r.URL.Path, "/")))
-	if clean != "." && !strings.HasPrefix(clean, "..") && !strings.Contains(clean, "\\") {
-		candidate := filepath.Join(a.checkoutWeb.staticDir, clean)
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			http.ServeFile(w, r, candidate)
-			return
-		}
-	}
-	if strict || r.URL.Path == "/" || r.URL.Path == "/return-unavailable" || strings.HasPrefix(r.URL.Path, "/session/") {
-		http.ServeFile(w, r, filepath.Join(a.checkoutWeb.staticDir, "index.html"))
+	if strings.HasPrefix(r.URL.Path, "/assets/") {
+		checkoutStaticHandler.ServeHTTP(w, r)
 		return
 	}
-	http.NotFound(w, r)
+	templateName := ""
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/session/"):
+		templateName = "checkout.html"
+	case r.URL.Path == "/return-unavailable":
+		templateName = "return-unavailable.html"
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err := checkoutWebTemplates.ExecuteTemplate(w, templateName, checkoutWebTemplateData{ReleaseID: a.checkoutWeb.releaseID}); err != nil {
+		a.log.Error("render checkout page", "error", err)
+	}
 }

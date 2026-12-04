@@ -1,6 +1,0 @@
-{
-  "apiBaseUrl": "$CHECKOUT_API_BASE_URL",
-  "assetOrigins": ["$CHECKOUT_ASSET_ORIGIN"],
-  "pollDelaysMs": [1000, 2000, 3000, 5000, 8000, 13000, 21000],
-  "releaseId": "$CHECKOUT_RELEASE_ID"
-}
