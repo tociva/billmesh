@@ -88,54 +88,16 @@ func (a *API) ConfigureRazorpay(provider config.RazorpayConfig) {
 }
 
 func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error {
-	if !hosted.Enabled {
-		a.hostedCheckout = nil
-		return nil
-	}
 	if a.provider == nil || !a.provider.Readiness(context.Background()).Healthy {
 		return errors.New("hosted checkout requires a healthy payment provider")
-	}
-	rollout := hosted.EffectiveRollout()
-	if err := rollout.Validate(); err != nil {
-		return err
-	}
-	providerIdentity := a.provider.Identity()
-	if rollout.GenericOrchestration && rollout.Provider != providerIdentity.Provider {
-		return fmt.Errorf("hosted checkout provider %q is not registered", rollout.Provider)
 	}
 	tokens, err := checkout.NewTokenManager(hosted.TokenKey)
 	if err != nil {
 		return err
 	}
-	fallbackURL := hosted.BaseURL + "/return-unavailable"
-	returnURLs := make(map[string]*checkout.ReturnURLPolicy, len(hosted.ReturnURLs))
-	for _, registered := range hosted.ReturnURLs {
-		if registered.Application != strings.TrimSpace(registered.Application) || registered.Environment != strings.TrimSpace(registered.Environment) {
-			return errors.New("hosted checkout return URL application and environment must be normalized")
-		}
-		key := returnURLPolicyKey(registered.Application, registered.Environment)
-		if _, exists := returnURLs[key]; exists {
-			return fmt.Errorf("duplicate hosted checkout return URL registration for application %q environment %q", registered.Application, registered.Environment)
-		}
-		templates := make([]checkout.ReturnURLRegistration, 0, len(registered.URLs))
-		for _, template := range registered.URLs {
-			templates = append(templates, checkout.ReturnURLRegistration{Template: template})
-		}
-		policy, err := checkout.NewReturnURLPolicy(registered.Application, registered.Environment, templates, fallbackURL)
-		if err != nil {
-			return fmt.Errorf("configure hosted checkout return URLs: %w", err)
-		}
-		returnURLs[key] = policy
-	}
-	if len(returnURLs) == 0 {
-		return errors.New("hosted checkout requires registered return URLs")
-	}
 	a.hostedCheckout = &hostedCheckoutRuntime{
 		baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider,
-		returnURLs: returnURLs, fallbackURL: fallbackURL,
-		emitResponses: rollout.EmitResponses, serveUI: rollout.ServeUI,
-		genericOrchestration: rollout.GenericOrchestration, selectedProvider: rollout.Provider,
-		cohorts: rollout.Cohorts,
+		fallbackURL: hosted.BaseURL + "/return-unavailable",
 	}
 	return nil
 }
@@ -143,7 +105,7 @@ func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error 
 func newRazorpayProvider(provider config.RazorpayConfig, client *http.Client) *razorpayprovider.Adapter {
 	return razorpayprovider.New(razorpayprovider.Config{
 		Enabled: provider.Enabled, Environment: provider.Environment, BaseURL: provider.BaseURL,
-		KeyID: provider.KeyID, KeySecret: provider.KeySecret, CheckoutURL: provider.CheckoutURL,
+		KeyID: provider.KeyID, KeySecret: provider.KeySecret,
 		WebhookSecret: provider.WebhookSecret, AccountID: provider.AccountID,
 		PreviousWebhookSecret:          provider.PreviousWebhookSecret,
 		PreviousWebhookSecretExpiresAt: provider.PreviousWebhookSecretExpiresAt,
@@ -195,6 +157,8 @@ func (a *API) Handler() http.Handler {
 	protected.HandleFunc("PATCH /v1/admin/products/{id}", a.requireCatalogueAdmin("product.update", "product", a.updateAdminProduct))
 	protected.HandleFunc("GET /v1/admin/products/{id}/delegated-access", a.requireCatalogueAdmin("delegation_profile.list", "delegation_profile", a.listProductDelegationConfigurations))
 	protected.HandleFunc("PUT /v1/admin/products/{id}/delegated-access/{environment}", a.requireCatalogueAdmin("delegation_profile.update", "delegation_profile", a.putProductDelegationConfiguration))
+	protected.HandleFunc("GET /v1/admin/products/{id}/checkout-configurations", a.requireCatalogueAdmin("product.read", "product_checkout_configuration", a.listProductCheckoutConfigurations))
+	protected.HandleFunc("PUT /v1/admin/products/{id}/checkout-configurations/{environment}", a.requireCatalogueAdmin("product.update", "product_checkout_configuration", a.putProductCheckoutConfiguration))
 	protected.HandleFunc("GET /v1/admin/products/{id}/plans", a.requireCatalogueAdmin("plan.list", "plan", a.listAdminPlans))
 	protected.HandleFunc("POST /v1/admin/products/{id}/plans", a.requireCatalogueAdmin("plan.create", "plan", a.createPlan))
 	protected.HandleFunc("GET /v1/admin/plans/{id}", a.requireCatalogueAdmin("plan.read", "plan", a.getAdminPlan))

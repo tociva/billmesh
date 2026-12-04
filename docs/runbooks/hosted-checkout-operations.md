@@ -110,11 +110,11 @@ time-bound break-glass access.
 The component-by-component actions and prohibited operations are defined in
 [`hosted-checkout-rollback-boundaries.md`](../hosted-checkout-rollback-boundaries.md).
 
-1. Stop cohort expansion and record the release, configuration revision, provider
-   selection policy, database migration state, and rollback owner.
-2. Prefer configuration rollback for new-session selection or frontend release
-   rollback. Existing sessions must continue on their persisted provider pin and
-   contract version.
+1. Stop making affected paid offers available and record the release, catalogue
+   revision, database migration state, and rollback owner.
+2. Disable checkout on affected plans and archive affected credit packs through
+   audited catalogue administration. Existing sessions must continue on their
+   persisted provider pin and contract version.
 3. Do not roll back a database migration when hosted sessions contain provider or
    financial evidence. Follow the migration preflight and retain evidence-bearing
    rows until an approved forward repair is available.
@@ -122,21 +122,11 @@ The component-by-component actions and prohibited operations are defined in
    lookup after rollback. Monitor processing, late captures, refunds, and
    fulfilment until the incident commander declares convergence.
 
-For the response-emission rollback, keep `HOSTED_CHECKOUT_ENABLED`,
-`HOSTED_CHECKOUT_UI_ENABLED`, and
-`HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED` enabled, preserve the cohort
-and provider selection, and set only
-`HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false`. This stops selection for new
-sessions without disabling token validation, provider launch, polling,
-webhooks, reconciliation, refunds, or support processing for sessions already
-issued. Exercise that boundary before promotion with:
-
-```sh
-make test-hosted-checkout-emission-pause
-```
-
-Use `make test-hosted-checkout-web-rollback` to verify that an atomically
-restored API/checkout image preserves issued URLs and authoritative state.
+Hosted checkout has no runtime off switch. This keeps token validation,
+provider launch, polling, webhooks, reconciliation, refunds, and support
+processing available for sessions already issued. If creation itself is unsafe,
+remove availability at the catalogue layer and roll the unified API/checkout
+image back to a compatible verified digest.
 
 ## Exercise evidence
 

@@ -113,7 +113,8 @@ are not inferred from passing tests alone.
   environment secret manager.
 - [x] Treat `RAZORPAY_KEY_ID` as a publishable checkout identifier while still
   controlling its environment and merchant-account scope.
-- [x] Make `RAZORPAY_CHECKOUT_URL` optional for modal checkout.
+- [x] Remove the unused provider checkout-URL override; modal checkout uses the
+  provider SDK contract.
 - [x] Fail fast on incomplete or environment-mismatched payment configuration.
 - [x] Document separate Test and Live credentials, webhooks, and reconciliation
   procedures.

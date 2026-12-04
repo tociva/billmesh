@@ -33,8 +33,9 @@ func validCatalogueTransferForTest(version int) catalogueTransfer {
 			Slug: "daybook", Name: "Daybook", Description: "Daybook billing catalogue",
 			EntitlementSchema: products.EntitlementSchema{Fields: []products.EntitlementField{}},
 			BillingPolicy:     products.DefaultBillingPolicy(), Active: &active,
-			CreditPacks:     []catalogueTransferCreditPack{},
-			DelegatedAccess: []catalogueTransferDelegationConfiguration{},
+			CreditPacks:            []catalogueTransferCreditPack{},
+			DelegatedAccess:        []catalogueTransferDelegationConfiguration{},
+			CheckoutConfigurations: []catalogueTransferCheckoutConfiguration{},
 			Plans: []catalogueTransferPlan{{
 				Slug: "daybook-free", PlanFamilyID: "free", Name: "Free", Description: "Free plan",
 				Currency: "INR", BillingInterval: "monthly", BillingModel: "free", Entitlements: map[string]any{},
@@ -45,12 +46,29 @@ func validCatalogueTransferForTest(version int) catalogueTransfer {
 }
 
 func TestCatalogueTransferAcceptsV1AndV2(t *testing.T) {
-	for _, version := range []int{1, 2, 3} {
+	for _, version := range []int{1, 2, 3, 4} {
 		result := validateCatalogueTransferDocument(validCatalogueTransferForTest(version), time.Now().UTC())
 		require.True(t, result.Valid, "version %d issues: %#v", version, result.Issues)
 		require.Equal(t, 1, result.Products)
 		require.Equal(t, 1, result.Plans)
 	}
+}
+
+func TestCatalogueTransferValidatesCheckoutConfigurations(t *testing.T) {
+	transfer := validCatalogueTransferForTest(4)
+	transfer.Products[0].CheckoutConfigurations = []catalogueTransferCheckoutConfiguration{{
+		Environment: "production",
+		ReturnURLs:  []string{"https://app.example/billing/success", "https://app.example/billing/cancel"},
+	}}
+
+	result := validateCatalogueTransferDocument(transfer, time.Now().UTC())
+	require.True(t, result.Valid, "issues: %#v", result.Issues)
+	require.Equal(t, 1, result.CheckoutConfigurations)
+
+	transfer.Products[0].CheckoutConfigurations[0].ReturnURLs[0] = "http://app.example/billing/success"
+	result = validateCatalogueTransferDocument(transfer, time.Now().UTC())
+	require.False(t, result.Valid)
+	require.Equal(t, "invalid_checkout_configuration", result.Issues[0].Code)
 }
 
 func TestCatalogueTransferRejectsMissingStateAndOverlappingFamilies(t *testing.T) {

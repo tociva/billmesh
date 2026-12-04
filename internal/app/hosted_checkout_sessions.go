@@ -2,8 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -13,21 +12,16 @@ import (
 
 	"github.com/tociva/billmesh/internal/auth"
 	"github.com/tociva/billmesh/internal/checkout"
-	"github.com/tociva/billmesh/internal/config"
 )
 
 type hostedCheckoutRuntime struct {
-	baseURL              string
-	tokens               *checkout.TokenManager
-	provider             checkout.ProviderAdapter
-	returnURLs           map[string]*checkout.ReturnURLPolicy
-	fallbackURL          string
-	emitResponses        bool
-	serveUI              bool
-	genericOrchestration bool
-	selectedProvider     string
-	cohorts              []config.HostedCheckoutCohortConfig
+	baseURL     string
+	tokens      *checkout.TokenManager
+	provider    checkout.ProviderAdapter
+	fallbackURL string
 }
+
+var errHostedReturnURLNotAllowed = errors.New("hosted checkout return URL is not allowed")
 
 type issuedHostedSession struct {
 	id        uuid.UUID
@@ -65,56 +59,15 @@ func (spec hostedSessionPersistence) validate() error {
 	return nil
 }
 
-func (a *API) hostedCheckoutEnabled() bool {
-	return a.hostedCheckoutConfigured() && a.hostedCheckout.emitResponses &&
-		a.hostedCheckout.serveUI && a.hostedCheckout.genericOrchestration
-}
-
 func (a *API) hostedCheckoutConfigured() bool {
 	return a.hostedCheckout != nil && a.hostedCheckout.tokens != nil && a.hostedCheckout.provider != nil
 }
 
-func (a *API) hostedCheckoutUIEnabled() bool {
-	return a.hostedCheckoutConfigured() && a.hostedCheckout.serveUI
-}
-
-func (a *API) hostedCheckoutEnabledFor(claims *auth.Claims, accountID uuid.UUID, purpose checkout.Purpose, currency string) bool {
-	if !a.hostedCheckoutEnabled() || claims == nil || accountID == uuid.Nil || !purpose.Valid() {
-		return false
-	}
-	if a.hostedCheckout.cohorts == nil {
-		return true
-	}
-	bucketKey := claims.App + "\x00" + claims.Environment + "\x00" + accountID.String()
-	digest := sha256.Sum256([]byte(bucketKey))
-	bucket := int(binary.BigEndian.Uint64(digest[:8]) % 10_000)
-	for _, cohort := range a.hostedCheckout.cohorts {
-		if cohort.Application != claims.App || cohort.Environment != claims.Environment ||
-			cohort.Provider != a.hostedCheckout.selectedProvider || bucket >= cohort.CohortBasisPoints ||
-			!containsHostedRolloutValue(cohort.Purposes, string(purpose)) {
-			continue
-		}
-		if len(cohort.Currencies) == 0 || containsHostedRolloutValue(cohort.Currencies, currency) {
-			return true
-		}
-	}
-	return false
-}
-
-func containsHostedRolloutValue(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
-}
-
-func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expiresAt time.Time, successURL, cancelURL string) (issuedHostedSession, error) {
-	if !a.hostedCheckoutEnabled() || claims == nil {
+func (a *API) issueHostedSession(ctx context.Context, claims *auth.Claims, accountID uuid.UUID, expiresAt time.Time, successURL, cancelURL string) (issuedHostedSession, error) {
+	if !a.hostedCheckoutConfigured() || claims == nil {
 		return issuedHostedSession{}, errors.New("hosted checkout is not configured")
 	}
-	if err := a.validateHostedReturnURLs(claims.App, claims.Environment, successURL, cancelURL); err != nil {
+	if err := a.validateHostedReturnURLs(ctx, claims.App, claims.Environment, successURL, cancelURL); err != nil {
 		return issuedHostedSession{}, err
 	}
 	sessionID := uuid.New()
@@ -132,23 +85,45 @@ func (a *API) issueHostedSession(claims *auth.Claims, accountID uuid.UUID, expir
 	return issuedHostedSession{id: sessionID, token: issued.Value, tokenHash: issued.Record.Hash, checkout: public}, nil
 }
 
-func returnURLPolicyKey(application, environment string) string {
-	return application + "\x00" + environment
-}
-
-func (a *API) hostedReturnURLPolicy(application, environment string) *checkout.ReturnURLPolicy {
+func (a *API) hostedReturnURLPolicy(ctx context.Context, application, environment string) (*checkout.ReturnURLPolicy, error) {
 	if a.hostedCheckout == nil {
-		return nil
+		return nil, errors.New("hosted checkout is not configured")
 	}
-	return a.hostedCheckout.returnURLs[returnURLPolicyKey(application, environment)]
+	var raw []byte
+	err := a.pool.QueryRow(ctx, `SELECT configuration.return_urls
+		FROM product_checkout_configurations configuration
+		JOIN products product ON product.id=configuration.product_id
+		WHERE product.slug=$1 AND product.active AND configuration.environment=$2`, application, environment).Scan(&raw)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("%w: no return URLs registered for product %q environment %q", errHostedReturnURLNotAllowed, application, environment)
+		}
+		return nil, err
+	}
+	var urls []string
+	if err := json.Unmarshal(raw, &urls); err != nil {
+		return nil, fmt.Errorf("decode hosted checkout return URLs: %w", err)
+	}
+	registrations := make([]checkout.ReturnURLRegistration, 0, len(urls))
+	for _, template := range urls {
+		registrations = append(registrations, checkout.ReturnURLRegistration{Template: template})
+	}
+	policy, err := checkout.NewReturnURLPolicy(application, environment, registrations, a.hostedCheckout.fallbackURL)
+	if err != nil {
+		return nil, fmt.Errorf("compile hosted checkout return URLs: %w", err)
+	}
+	return policy, nil
 }
 
-func (a *API) validateHostedReturnURLs(application, environment, successURL, cancelURL string) error {
-	policy := a.hostedReturnURLPolicy(application, environment)
-	if policy == nil {
-		return fmt.Errorf("no hosted checkout return URLs registered for application %q environment %q", application, environment)
+func (a *API) validateHostedReturnURLs(ctx context.Context, application, environment, successURL, cancelURL string) error {
+	policy, err := a.hostedReturnURLPolicy(ctx, application, environment)
+	if err != nil {
+		return err
 	}
-	return policy.ValidateCreation(successURL, cancelURL)
+	if err := policy.ValidateCreation(successURL, cancelURL); err != nil {
+		return fmt.Errorf("%w: %v", errHostedReturnURLNotAllowed, err)
+	}
+	return nil
 }
 
 func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, claims *auth.Claims, session issuedHostedSession,
@@ -350,7 +325,7 @@ func (a *API) ensureCreditPackPurchasePaymentObject(ctx context.Context, purchas
 }
 
 func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uuid.UUID, claims *auth.Claims) (string, error) {
-	if !a.hostedCheckoutUIEnabled() || claims == nil {
+	if !a.hostedCheckoutConfigured() || claims == nil {
 		return "", nil
 	}
 	var token string
@@ -392,7 +367,7 @@ func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uui
 }
 
 func (a *API) reissueHostedCreditPackToken(ctx context.Context, purchaseID uuid.UUID, claims *auth.Claims) (string, error) {
-	if !a.hostedCheckoutUIEnabled() || claims == nil {
+	if !a.hostedCheckoutConfigured() || claims == nil {
 		return "", nil
 	}
 	var token string

@@ -10,6 +10,7 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	t.Setenv("HTTP_ADDR", "")
 	t.Setenv("METRICS_ADDR", "")
@@ -30,6 +31,7 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidRazorpayRawPayloadRetention(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	t.Setenv("RAZORPAY_RAW_PAYLOAD_RETENTION", "0s")
 	_, err := Load()
@@ -37,6 +39,7 @@ func TestLoadRejectsInvalidRazorpayRawPayloadRetention(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidRequestLimits(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	for _, key := range []string{"AUTH_FAILURES_PER_MINUTE", "MUTATION_RATE_PER_SECOND", "MUTATION_BURST"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://example")
@@ -48,6 +51,7 @@ func TestLoadRejectsInvalidRequestLimits(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidDelegationProfileCacheDurations(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 
 	t.Setenv("DELEGATION_PROFILE_REFRESH_INTERVAL", "0s")
@@ -61,6 +65,7 @@ func TestLoadRejectsInvalidDelegationProfileCacheDurations(t *testing.T) {
 }
 
 func TestLoadRequiresDatabase(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "")
 	clearDatabaseComponents(t)
 	_, err := Load()
@@ -68,6 +73,7 @@ func TestLoadRequiresDatabase(t *testing.T) {
 }
 
 func TestLoadBuildsDatabaseURLFromComponents(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DB_HOST", "localhost")
 	t.Setenv("DB_PORT", "5433")
@@ -91,6 +97,7 @@ func TestLoadBuildsDatabaseURLFromComponents(t *testing.T) {
 }
 
 func TestLoadDatabaseURLTakesPrecedenceOverComponents(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://override.example/billmesh")
 	t.Setenv("DB_HOST", "component.example")
 
@@ -100,6 +107,7 @@ func TestLoadDatabaseURLTakesPrecedenceOverComponents(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidDatabaseComponents(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DB_HOST", "localhost")
 	t.Setenv("DB_NAME", "billmesh")
@@ -116,6 +124,7 @@ func TestLoadRejectsInvalidDatabaseComponents(t *testing.T) {
 }
 
 func TestLoadBFFConfiguration(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	setBFFRealmEnvironment(t, "CONSOLE", "https://console.billmesh.example")
 	setBFFRealmEnvironment(t, "ADMIN", "https://admin.billmesh.example")
@@ -133,6 +142,7 @@ func TestLoadBFFConfiguration(t *testing.T) {
 }
 
 func TestLoadBFFAllowsNonAPIProcessesWithoutCredentials(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -140,6 +150,7 @@ func TestLoadBFFAllowsNonAPIProcessesWithoutCredentials(t *testing.T) {
 }
 
 func TestLoadBFFRejectsInvalidLifetimes(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	t.Setenv("BFF_SESSION_IDLE_TTL", "2h")
 	t.Setenv("BFF_SESSION_ABSOLUTE_TTL", "1h")

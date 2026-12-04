@@ -16,7 +16,7 @@ import (
 	"github.com/tociva/billmesh/internal/database"
 )
 
-func TestHostedCheckoutMigrationFromFreshDatabase(t *testing.T) {
+func TestHostedCheckoutMigrationsFromFreshDatabase(t *testing.T) {
 	ctx := context.Background()
 	databaseURL := requireDatabaseURL(t)
 	databaseName := "billmesh_migration_" + strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -46,8 +46,8 @@ func TestHostedCheckoutMigrationFromFreshDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
-	requireMigrationVersion(t, ctx, pool, 30)
-	for _, table := range []string{"checkout_sessions", "credit_pack_purchases"} {
+	requireMigrationVersion(t, ctx, pool, 31)
+	for _, table := range []string{"checkout_sessions", "credit_pack_purchases", "product_checkout_configurations"} {
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx,
 			`SELECT to_regclass('billmesh.'||$1) IS NOT NULL`, table).Scan(&exists))

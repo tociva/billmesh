@@ -37,7 +37,6 @@ type Config struct {
 	BaseURL                        string
 	KeyID                          string
 	KeySecret                      string
-	CheckoutURL                    string
 	WebhookSecret                  string
 	AccountID                      string
 	PreviousWebhookSecret          string
@@ -85,7 +84,6 @@ func New(config Config, client *http.Client) *Adapter {
 
 func (a *Adapter) Environment() string { return a.config.Environment }
 func (a *Adapter) PublicKey() string   { return a.config.KeyID }
-func (a *Adapter) CheckoutURL() string { return a.config.CheckoutURL }
 func (a *Adapter) AccountID() string   { return a.config.AccountID }
 
 func (a *Adapter) WebhookConfigured() bool {

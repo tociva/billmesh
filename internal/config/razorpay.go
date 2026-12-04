@@ -18,7 +18,6 @@ type RazorpayConfig struct {
 	BaseURL                        string
 	KeyID                          string
 	KeySecret                      string
-	CheckoutURL                    string
 	WebhookSecret                  string
 	AccountID                      string
 	PreviousWebhookSecret          string
@@ -58,7 +57,6 @@ func loadRazorpay() (RazorpayConfig, error) {
 		"RAZORPAY_KEY_SECRET":     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
 		"RAZORPAY_WEBHOOK_SECRET": strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
 	}
-	checkoutURL := strings.TrimSpace(os.Getenv("RAZORPAY_CHECKOUT_URL"))
 	accountID := strings.TrimSpace(os.Getenv("RAZORPAY_ACCOUNT_ID"))
 	previousWebhookSecret := strings.TrimSpace(os.Getenv("RAZORPAY_PREVIOUS_WEBHOOK_SECRET"))
 	previousWebhookSecretExpiresAtRaw := strings.TrimSpace(os.Getenv("RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT"))
@@ -72,10 +70,10 @@ func loadRazorpay() (RazorpayConfig, error) {
 		}
 	}
 	if present == 0 {
-		if checkoutURL != "" || accountID != "" || previousWebhookSecret != "" || previousWebhookSecretExpiresAtRaw != "" {
+		if accountID != "" || previousWebhookSecret != "" || previousWebhookSecretExpiresAtRaw != "" {
 			return RazorpayConfig{}, fmt.Errorf("optional Razorpay settings require the complete Razorpay configuration")
 		}
-		return RazorpayConfig{Environment: environment}, nil
+		return RazorpayConfig{}, fmt.Errorf("Razorpay configuration is required")
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)
@@ -86,11 +84,6 @@ func loadRazorpay() (RazorpayConfig, error) {
 	}
 	if values["RAZORPAY_KEY_SECRET"] == values["RAZORPAY_WEBHOOK_SECRET"] {
 		return RazorpayConfig{}, fmt.Errorf("RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET must be distinct")
-	}
-	if checkoutURL != "" {
-		if err := requireHTTPSURL(checkoutURL, "RAZORPAY_CHECKOUT_URL"); err != nil {
-			return RazorpayConfig{}, err
-		}
 	}
 	if (previousWebhookSecret == "") != (previousWebhookSecretExpiresAtRaw == "") {
 		return RazorpayConfig{}, fmt.Errorf("RAZORPAY_PREVIOUS_WEBHOOK_SECRET and RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT must be configured together")
@@ -125,8 +118,8 @@ func loadRazorpay() (RazorpayConfig, error) {
 	return RazorpayConfig{
 		Enabled: true, Environment: environment, BaseURL: baseURL,
 		KeyID: values["RAZORPAY_KEY_ID"], KeySecret: values["RAZORPAY_KEY_SECRET"],
-		CheckoutURL: strings.TrimRight(checkoutURL, "/"), WebhookSecret: values["RAZORPAY_WEBHOOK_SECRET"],
-		AccountID: accountID, PreviousWebhookSecret: previousWebhookSecret,
+		WebhookSecret: values["RAZORPAY_WEBHOOK_SECRET"],
+		AccountID:     accountID, PreviousWebhookSecret: previousWebhookSecret,
 		PreviousWebhookSecretExpiresAt: previousWebhookSecretExpiresAt,
 	}, nil
 }

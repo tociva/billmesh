@@ -1,3 +1,0 @@
-services:
-  e2e:
-    command: ["./scripts/test-output.sh", "go", "test", "-v", "-count=1", "-tags=emission_pause_drain", "./tests/e2e/payments"]

@@ -41,6 +41,42 @@ type delegationConfigurationResponse struct {
 	} `json:"actors"`
 }
 
+type checkoutConfigurationResponse struct {
+	ProductID   string   `json:"product_id"`
+	Environment string   `json:"environment"`
+	ReturnURLs  []string `json:"return_urls"`
+	Version     int64    `json:"version"`
+}
+
+func TestProductCheckoutConfiguration(t *testing.T) {
+	h := testkit.NewHTTP(t)
+	admin := h.IssueToken(t, testkit.Unique("checkout-admin"), "daybook", testkit.AllPermissions(), nil)
+	product := createAdminProduct(t, h, admin, "checkout-product")
+	returnURLs := []string{
+		"https://app.daybook.test/billing/success",
+		"https://app.daybook.test/billing/cancel",
+	}
+
+	configured := testkit.Decode[checkoutConfigurationResponse](t, h.RequireStatus(t, http.StatusOK, http.MethodPut,
+		"/v1/admin/products/"+product.ID+"/checkout-configurations/development", map[string]any{
+			"environment": "development",
+			"return_urls": returnURLs,
+		}, admin))
+	if configured.ProductID != product.ID || configured.Environment != "development" ||
+		configured.Version != 1 || len(configured.ReturnURLs) != len(returnURLs) ||
+		configured.ReturnURLs[0] != returnURLs[0] || configured.ReturnURLs[1] != returnURLs[1] {
+		t.Fatalf("unexpected checkout configuration: %+v", configured)
+	}
+
+	configurations := testkit.Decode[[]checkoutConfigurationResponse](t, h.RequireStatus(t, http.StatusOK,
+		http.MethodGet, "/v1/admin/products/"+product.ID+"/checkout-configurations", nil, admin))
+	if len(configurations) != 1 || configurations[0].ProductID != product.ID ||
+		configurations[0].Environment != "development" || configurations[0].Version != 1 ||
+		len(configurations[0].ReturnURLs) != len(returnURLs) {
+		t.Fatalf("checkout configuration was not listed: %+v", configurations)
+	}
+}
+
 func TestProductDelegatedAccessConfiguration(t *testing.T) {
 	h := testkit.NewHTTP(t)
 	admin := h.IssueToken(t, testkit.Unique("delegation-admin"), "daybook", testkit.AllPermissions(), nil)

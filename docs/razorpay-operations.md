@@ -1,9 +1,8 @@
 # Razorpay environment and operations contract
 
 Billmesh uses Razorpay Standard Checkout with server-created Orders. The API
-and worker load the same validated provider configuration. Checkout is disabled
-when all four core values are omitted and application startup fails when only a
-subset is supplied.
+and worker load the same validated provider configuration. Razorpay is required;
+application startup fails when any core value is missing or invalid.
 
 The operator procedure for merchant-account verification, Test Mode keys,
 capture settings, webhook creation, route verification, and the secured
@@ -25,7 +24,6 @@ RAZORPAY_PREVIOUS_WEBHOOK_SECRET=previous-independent-webhook-secret
 RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT=2026-12-01T00:00:00Z
 ```
 
-`RAZORPAY_CHECKOUT_URL` is optional and is not used for modal Standard Checkout.
 The key ID may be returned to an approved checkout client. The API key secret and
 webhook secret must remain only in the deployment secret manager.
 

@@ -11,21 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLoadRazorpayDisabledWhenAllValuesAreOmitted(t *testing.T) {
+func TestLoadRazorpayRequiresConfiguration(t *testing.T) {
 	clearRazorpayEnvironment(t)
 	t.Setenv("BILLMESH_ENVIRONMENT", "development")
 
-	config, err := loadRazorpay()
-	require.NoError(t, err)
-	require.False(t, config.Enabled)
-	require.Equal(t, "development", config.Environment)
-	require.Empty(t, config.BaseURL)
-	require.Empty(t, config.KeyID)
-	require.Empty(t, config.KeySecret)
-	require.Empty(t, config.WebhookSecret)
-	require.Empty(t, config.AccountID)
-	require.Empty(t, config.PreviousWebhookSecret)
-	require.Nil(t, config.PreviousWebhookSecretExpiresAt)
+	_, err := loadRazorpay()
+	require.ErrorContains(t, err, "required")
 }
 
 func TestLoadRazorpayRejectsPartialConfiguration(t *testing.T) {
@@ -52,22 +43,10 @@ func TestLoadRazorpayRejectsPartialConfiguration(t *testing.T) {
 	}
 }
 
-func TestLoadRazorpayAcceptsModalConfigurationWithoutCheckoutURL(t *testing.T) {
-	setRazorpayEnvironment(t, "development", "rzp_test_billmesh")
-	t.Setenv("RAZORPAY_CHECKOUT_URL", "")
-
-	config, err := loadRazorpay()
-	require.NoError(t, err)
-	require.True(t, config.Enabled)
-	require.Empty(t, config.CheckoutURL)
-	require.Equal(t, "https://api.razorpay.com", config.BaseURL)
-}
-
 func TestLoadRazorpayRejectsInvalidURLs(t *testing.T) {
 	setRazorpayEnvironment(t, "production", "rzp_live_billmesh")
 	for key, value := range map[string]string{
-		"RAZORPAY_BASE_URL":     "http://api.razorpay.com",
-		"RAZORPAY_CHECKOUT_URL": "http://checkout.razorpay.com",
+		"RAZORPAY_BASE_URL": "http://api.razorpay.com",
 	} {
 		t.Run(key, func(t *testing.T) {
 			setRazorpayEnvironment(t, "production", "rzp_live_billmesh")
@@ -244,6 +223,7 @@ func TestRazorpayConfigStructuredLogValueRedactsSecrets(t *testing.T) {
 }
 
 func TestLoadIncludesRazorpayConfiguration(t *testing.T) {
+	setRequiredHostedCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	setRazorpayEnvironment(t, "development", "rzp_test_billmesh")
 	config, err := Load()
@@ -269,7 +249,7 @@ func clearRazorpayEnvironment(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"RAZORPAY_BASE_URL", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET",
-		"RAZORPAY_CHECKOUT_URL", "RAZORPAY_WEBHOOK_SECRET",
+		"RAZORPAY_WEBHOOK_SECRET",
 		"RAZORPAY_ACCOUNT_ID", "RAZORPAY_PREVIOUS_WEBHOOK_SECRET", "RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT",
 	} {
 		t.Setenv(key, "")

@@ -104,35 +104,34 @@ and discard it when that context changes.
 
 ## Return URL registration
 
-Every exact URL must be registered for its Billmesh application and environment
-before rollout. Wildcard origins and arbitrary client-supplied URLs are not
-accepted.
+Every exact URL must be registered for its Billmesh product and environment
+before a paid offer is made available. Wildcard origins and arbitrary
+client-supplied URLs are not accepted.
 
-The reviewed runtime registries are maintained in
-`deploy/hosted-checkout/return-urls.development.json` and
-`deploy/hosted-checkout/return-urls.production.json`. Deploy the applicable
-document as the single-line `HOSTED_CHECKOUT_RETURN_URLS` value. Billmesh fails
-startup when hosted checkout is enabled without a non-empty registry, rejects
-unregistered URLs at resource creation, and revalidates snapshotted URLs before
-returning them to the hosted browser.
+An Admin client manages the record with:
 
-Registry keys use the authenticated Billmesh application and environment—not
-the browser application's name. Consequently, Daybook and Billmesh Console
-return URLs used to manage the Daybook product are registered together under
-the `daybook` application key.
+```http
+PUT /v1/admin/products/{product_id}/checkout-configurations/{environment}
+Content-Type: application/json
 
-| Application | Environment | Success URL | Cancellation URL | Owner | Verified |
-|---|---|---|---|---|---|
-| Billmesh Console subscriptions | local | `http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=success` | `http://localhost:4200/app?checkout_return=subscription_transition&checkout_result=cancel` | Console | [ ] |
-| Billmesh Console credit packs | local | `http://localhost:4200/app?checkout_return=credit_pack_purchase&checkout_result=success` | `http://localhost:4200/app?checkout_return=credit_pack_purchase&checkout_result=cancel` | Console | [ ] |
-| Billmesh Console subscriptions | production | `https://console.billme.sh/app?checkout_return=subscription_transition&checkout_result=success` | `https://console.billme.sh/app?checkout_return=subscription_transition&checkout_result=cancel` | Console | [ ] |
-| Billmesh Console credit packs | production | `https://console.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=success` | `https://console.billme.sh/app?checkout_return=credit_pack_purchase&checkout_result=cancel` | Console | [ ] |
-| Daybook | local | `https://app-local.daybook.cloud/app/management/subscription/payment-success` | `https://app-local.daybook.cloud/app/management/subscription/payment-success` | Daybook | [ ] |
-| Daybook | production | `https://app.daybook.cloud/app/management/subscription/payment-success` | `https://app.daybook.cloud/app/management/subscription/payment-success` | Daybook | [ ] |
+{
+  "environment": "production",
+  "return_urls": [
+    "https://app.example/billing/success",
+    "https://app.example/billing/cancel"
+  ]
+}
+```
 
-Replace or extend this table with the deployed URLs for staging and every other
-consumer. Registration is complete only after creation succeeds with the exact
-URL and a changed path, host, scheme, port, query, or fragment is rejected.
+Use `expected_version` when updating an existing record. The product slug must
+match the authenticated application claim used for checkout. Billmesh rejects
+unregistered URLs at resource creation and revalidates snapshotted URLs before
+returning them to the hosted browser. Catalogue schema v4 includes
+`checkout_configurations`, so these records move with catalogue export/import
+instead of runtime environment variables.
+
+Registration is complete only after creation succeeds with the exact URL and a
+changed path, host, scheme, port, query, or fragment is rejected.
 
 ## Migration removal checklist
 

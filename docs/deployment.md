@@ -34,25 +34,18 @@ checkout view. Keep the deeper Razorpay assets alongside them while Razorpay is
 active. Replace runbook URLs with the deployment's documentation URL and bind
 every alert owner to a monitored rotation before enabling traffic.
 
-Hosted checkout has a master configuration switch plus four rollout controls in
-the runtime Secret. Deploy migrations and application code with
-`HOSTED_CHECKOUT_ENABLED=true` but the three `*_ENABLED` rollout flags set to
-`false`; this loads and validates credentials, return URLs, and provider policy
-without creating sessions or emitting hosted URLs. Enable
-`HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED`, select the adapter with
-`HOSTED_CHECKOUT_PROVIDER`, and enable `HOSTED_CHECKOUT_UI_ENABLED` before
-setting `HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true`. Disabling response
-emission pauses new hosted sessions while the UI and generic orchestration stay
-available for sessions already issued. Never disable the UI or orchestration
-flags while non-final hosted sessions exist.
+Hosted checkout is an always-on Billmesh capability. Every API and worker
+deployment must provide `HOSTED_CHECKOUT_BASE_URL`,
+`HOSTED_CHECKOUT_TOKEN_KEY`, and the complete Razorpay configuration; startup
+fails when any required value is missing or invalid. There are no runtime
+feature, UI, response-emission, provider-selection, or consumer rollout flags.
 
-Use the ordered, non-secret profiles in
-`deploy/hosted-checkout/rollout/` for dormant deployment, internal synthetic
-traffic, Daybook development subscriptions, and Daybook development credit
-packs. `HOSTED_CHECKOUT_ROLLOUT_COHORTS` is an application/environment/purpose/
-currency/provider allowlist with deterministic basis-point cohorts. An omitted
-cohort value preserves compatibility for an already-enabled deployment; an
-explicit empty array permits no new hosted sessions.
+Exact success and cancellation URLs are catalogue data. Configure them for each
+product and environment through
+`PUT /v1/admin/products/{id}/checkout-configurations/{environment}` before
+making paid offers available. Catalogue schema v4 exports and imports these
+records with the product, so deployment secrets never contain application names
+or application-specific return URLs.
 
 The hosted checkout HTML, CSS, and minimal JavaScript are embedded in the
 Billmesh binary and served by the API process. API and checkout therefore deploy and roll
@@ -334,21 +327,10 @@ KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
   ./tools/api/ci/bootstrap-development-config.sh
 ```
 
-Install the fail-closed hosted-checkout profile without replacing any existing
-credentials or unrelated settings:
-
-```sh
-./tools/api/ci/install-hosted-checkout-rollout-profile.sh \
-  00-dormant tmp/development.env
-./tools/api/ci/install-hosted-checkout-rollout-profile.sh \
-  --check 00-dormant tmp/development.env
-```
-
-Missing provider and hosted-checkout prerequisites are appended as explicit
-placeholders. Replace those placeholders with development Razorpay test-mode
-credentials, a generated hosted-checkout token key, and the registered return
-URL JSON before validation. The installer never prints or replaces existing
-credential values.
+Populate the required hosted-checkout base URL and token key plus Razorpay
+test-mode credentials in `tmp/development.env`. Configure product return URLs
+through the Admin API or a catalogue schema v4 import after deployment; they do
+not belong in the runtime environment.
 
 The script fills AWS outputs, fixed Billmesh development values, and
 `KUBECONFIG_BASE64` without printing secret values. Manually replace the
@@ -437,9 +419,6 @@ Run **Deploy API image (development)** from `main` with:
 - `version`: the version without the `api-v` prefix.
 - `confirm`: exactly `DEPLOY`.
 - `reason`: a short change or incident reference.
-- `hosted_checkout_rollout`: choose `dormant` for the first schema/code
-  deployment, or `configured` only after a later rollout profile has been
-  approved and installed.
 
 The workflow verifies that the tag belongs to `main`, that both ECR tags resolve
 to the same digest, and that the digest still passes the vulnerability gate. It
@@ -451,12 +430,11 @@ The migration Job completes before either Deployment is changed. A failed
 migration or rollout causes Helm to restore the previous Kubernetes revision.
 Database migrations are intentionally not reversed.
 
-The `dormant` choice fails before any Kubernetes mutation unless the runtime
-configuration has hosted checkout enabled with response emission, UI, and
-generic orchestration disabled and an explicit empty cohort array. After the
-blocking migration and atomic Helm rollout, it verifies public readiness shows
-the expected healthy adapter. Retain the workflow summary as the deployment
-evidence before checking off the dormant rollout task.
+Before any Kubernetes mutation, environment validation requires the hosted
+checkout infrastructure and complete Razorpay configuration. After the
+blocking migration and atomic Helm rollout, the workflow verifies both the API
+and checkout hosts are ready. Retain the workflow summary as deployment
+evidence.
 
 ## Roll back
 

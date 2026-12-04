@@ -93,29 +93,27 @@ func run() error {
 		if err := api.ConfigureHostedCheckout(cfg.HostedCheckout); err != nil {
 			return fmt.Errorf("configure hosted checkout: %w", err)
 		}
-		if cfg.HostedCheckout.Enabled {
-			checkoutURL, err := url.Parse(cfg.HostedCheckout.BaseURL)
-			if err != nil {
-				return fmt.Errorf("configure checkout web: %w", err)
-			}
-			checkoutHost := strings.TrimSpace(os.Getenv("BILLMESH_CHECKOUT_PUBLIC_HOST"))
-			if checkoutHost == "" {
-				checkoutHost = checkoutURL.Hostname()
-			}
-			assetOrigin := strings.TrimSpace(os.Getenv("CHECKOUT_ASSET_ORIGIN"))
-			if assetOrigin == "" {
-				assetOrigin = "https://assets.billme.sh"
-			}
-			releaseID := strings.TrimSpace(os.Getenv("CHECKOUT_RELEASE_ID"))
-			if releaseID == "" {
-				releaseID = "unknown"
-			}
-			if err := api.ConfigureCheckoutWeb(app.CheckoutWebConfig{
-				APIHost: strings.TrimSpace(os.Getenv("BILLMESH_API_PUBLIC_HOST")), CheckoutHost: checkoutHost,
-				AssetOrigin: assetOrigin, ReleaseID: releaseID,
-			}); err != nil {
-				return fmt.Errorf("configure checkout web: %w", err)
-			}
+		checkoutURL, err := url.Parse(cfg.HostedCheckout.BaseURL)
+		if err != nil {
+			return fmt.Errorf("configure checkout web: %w", err)
+		}
+		checkoutHost := strings.TrimSpace(os.Getenv("BILLMESH_CHECKOUT_PUBLIC_HOST"))
+		if checkoutHost == "" {
+			checkoutHost = checkoutURL.Hostname()
+		}
+		assetOrigin := strings.TrimSpace(os.Getenv("CHECKOUT_ASSET_ORIGIN"))
+		if assetOrigin == "" {
+			assetOrigin = "https://assets.billme.sh"
+		}
+		releaseID := strings.TrimSpace(os.Getenv("CHECKOUT_RELEASE_ID"))
+		if releaseID == "" {
+			releaseID = "unknown"
+		}
+		if err := api.ConfigureCheckoutWeb(app.CheckoutWebConfig{
+			APIHost: strings.TrimSpace(os.Getenv("BILLMESH_API_PUBLIC_HOST")), CheckoutHost: checkoutHost,
+			AssetOrigin: assetOrigin, ReleaseID: releaseID,
+		}); err != nil {
+			return fmt.Errorf("configure checkout web: %w", err)
 		}
 		managers := make([]*bff.Manager, 0, len(cfg.BFF.Realms))
 		for _, realm := range cfg.BFF.Realms {

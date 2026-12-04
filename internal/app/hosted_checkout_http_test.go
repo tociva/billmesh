@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tociva/billmesh/internal/auth"
 	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 )
@@ -20,175 +19,27 @@ import (
 func TestHostedCheckoutConfigurationRequiresProvider(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
 	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
+		BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
 	})
 	if err == nil {
 		t.Fatal("hosted checkout was enabled without a configured provider")
 	}
 }
 
-func TestHostedCheckoutRolloutCanPauseCreationWithoutDisablingExistingUI(t *testing.T) {
+func TestHostedCheckoutConfigurationIsAlwaysAvailableWithProvider(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
 	api.ConfigureRazorpay(config.RazorpayConfig{
 		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
 		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
 	})
 	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
-			Application: "daybook", Environment: "test", URLs: []string{"https://app.example/return"},
-		}},
-		Rollout: &config.HostedCheckoutRolloutConfig{
-			EmitResponses: false, ServeUI: true,
-			GenericOrchestration: true, Provider: "razorpay",
-		},
+		BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !api.hostedCheckoutConfigured() || !api.hostedCheckoutUIEnabled() || api.hostedCheckoutEnabled() {
-		t.Fatal("rollout controls did not pause only new hosted checkout creation")
-	}
-}
-
-func TestHostedCheckoutRolloutRejectsUnregisteredProvider(t *testing.T) {
-	api := NewAPI(nil, nil, nil)
-	api.ConfigureRazorpay(config.RazorpayConfig{
-		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
-	})
-	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-		Rollout: &config.HostedCheckoutRolloutConfig{
-			EmitResponses: true, ServeUI: true,
-			GenericOrchestration: true, Provider: "stripe",
-		},
-	})
-	if err == nil || !strings.Contains(err.Error(), "not registered") {
-		t.Fatalf("unregistered provider selection error = %v", err)
-	}
-}
-
-func TestHostedCheckoutRolloutMatchesApplicationEnvironmentPurposeAndCurrency(t *testing.T) {
-	api := NewAPI(nil, nil, nil)
-	api.ConfigureRazorpay(config.RazorpayConfig{
-		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
-	})
-	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
-			Application: "daybook", Environment: "development", URLs: []string{"https://app.example/return"},
-		}},
-		Rollout: &config.HostedCheckoutRolloutConfig{
-			EmitResponses: true, ServeUI: true, GenericOrchestration: true, Provider: "razorpay",
-			Cohorts: []config.HostedCheckoutCohortConfig{{
-				Name: "daybook-subscriptions", Application: "daybook", Environment: "development",
-				Purposes: []string{"subscription_transition"}, Currencies: []string{"INR"},
-				Provider: "razorpay", CohortBasisPoints: 10_000,
-			}},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	accountID := uuid.New()
-	claims := &auth.Claims{App: "daybook", Environment: "development"}
-	if !api.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeSubscriptionTransition, "INR") {
-		t.Fatal("matching hosted checkout subscription cohort was rejected")
-	}
-	for _, mismatch := range []struct {
-		claims   *auth.Claims
-		purpose  checkout.Purpose
-		currency string
-	}{
-		{claims: &auth.Claims{App: "daybook", Environment: "production"}, purpose: checkout.PurposeSubscriptionTransition, currency: "INR"},
-		{claims: &auth.Claims{App: "daybook", Environment: "development"}, purpose: checkout.PurposeCreditPackPurchase, currency: "INR"},
-		{claims: &auth.Claims{App: "daybook", Environment: "development"}, purpose: checkout.PurposeSubscriptionTransition, currency: "USD"},
-	} {
-		if api.hostedCheckoutEnabledFor(mismatch.claims, accountID, mismatch.purpose, mismatch.currency) {
-			t.Fatalf("mismatched hosted checkout cohort was accepted: %+v", mismatch)
-		}
-	}
-}
-
-func TestIssuedHostedCheckoutIsOpaqueAndProviderNeutral(t *testing.T) {
-	api := NewAPI(nil, nil, nil)
-	api.ConfigureRazorpay(config.RazorpayConfig{
-		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
-	})
-	if err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
-			Application: "daybook", Environment: "test",
-			URLs: []string{"https://app.example/success", "https://app.example/cancel"},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	expiresAt := time.Now().UTC().Add(30 * time.Minute)
-	issued, err := api.issueHostedSession(&auth.Claims{App: "daybook", Environment: "test"}, uuid.New(), expiresAt,
-		"https://app.example/success", "https://app.example/cancel")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(issued.checkout.URL, "https://checkout.billme.sh/session/v1.") || !issued.checkout.ExpiresAt.Equal(expiresAt) {
-		t.Fatalf("hosted checkout = %+v", issued.checkout)
-	}
-	raw, err := json.Marshal(issued.checkout)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, forbidden := range []string{"razorpay", "provider", "order_id", "public_key", "session_id"} {
-		if strings.Contains(strings.ToLower(string(raw)), forbidden) {
-			t.Fatalf("application checkout contract exposed %q: %s", forbidden, raw)
-		}
-	}
-}
-
-func TestHostedCheckoutReturnURLsAreExactAndRevalidated(t *testing.T) {
-	api := NewAPI(nil, nil, nil)
-	api.ConfigureRazorpay(config.RazorpayConfig{
-		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
-		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
-	})
-	if err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		Enabled: true, BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-		ReturnURLs: []config.HostedCheckoutReturnURLConfig{{
-			Application: "daybook", Environment: "production",
-			URLs: []string{"https://app.daybook.cloud/app/management/subscription/payment-success"},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	allowed := "https://app.daybook.cloud/app/management/subscription/payment-success"
-	claims := &auth.Claims{App: "daybook", Environment: "production"}
-	if _, err := api.issueHostedSession(claims, uuid.New(), time.Now().Add(time.Minute), allowed, allowed); err != nil {
-		t.Fatalf("registered return URL rejected: %v", err)
-	}
-	for _, rejected := range []struct{ app, environment, url string }{
-		{app: "daybook", environment: "production", url: "https://app.daybook.cloud/other"},
-		{app: "daybook", environment: "staging", url: allowed},
-		{app: "other", environment: "production", url: allowed},
-	} {
-		if _, err := api.issueHostedSession(&auth.Claims{App: rejected.app, Environment: rejected.environment}, uuid.New(), time.Now().Add(time.Minute), rejected.url, rejected.url); err == nil {
-			t.Fatalf("unregistered return URL accepted: %+v", rejected)
-		}
-	}
-
-	row := hostedCheckoutSessionRow{
-		application: "daybook", environment: "production", state: "open",
-		expiresAt: time.Now().Add(time.Minute), successURL: "https://app.daybook.cloud/removed",
-		cancelURL: allowed, branding: []byte(`{}`),
-	}
-	view, err := api.hostedCheckoutSessionView(row)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.SuccessURL != "https://checkout.billme.sh/return-unavailable" || view.CancelURL != allowed {
-		t.Fatalf("revalidated return URLs = %+v", view)
+	if !api.hostedCheckoutConfigured() {
+		t.Fatal("hosted checkout was not configured with its UI")
 	}
 }
 

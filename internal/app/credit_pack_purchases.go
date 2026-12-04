@@ -30,7 +30,7 @@ type creditPackCheckoutSpec struct {
 }
 
 func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
-	if !a.hostedCheckoutUIEnabled() {
+	if !a.hostedCheckoutConfigured() {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "hosted checkout is not configured")
 		return
 	}
@@ -88,8 +88,12 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not allowed by the product billing policy")
 		return
 	}
-	if err := a.validateHostedReturnURLs(claims.App, claims.Environment, in.SuccessURL, in.CancelURL); err != nil {
-		writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not registered for the application and environment")
+	if err := a.validateHostedReturnURLs(r.Context(), claims.App, claims.Environment, in.SuccessURL, in.CancelURL); err != nil {
+		if errors.Is(err, errHostedReturnURLNotAllowed) {
+			writeCodedError(w, http.StatusBadRequest, "checkout_redirect_not_allowed", "checkout redirect URL is not registered for the product and environment")
+		} else {
+			writeDBError(w, err)
+		}
 		return
 	}
 	digest := sha256.Sum256([]byte(in.CreditPackID.String() + "\n" + in.SuccessURL + "\n" + in.CancelURL))
@@ -125,13 +129,13 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
-	if !a.hostedCheckoutEnabledFor(claims, accountID, checkout.PurposeCreditPackPurchase, pack.Currency) {
-		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "hosted checkout is not enabled for this application cohort")
+	if !a.hostedCheckoutConfigured() || !a.paymentProviderConfigured() {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_not_configured", "hosted checkout is not configured")
 		return
 	}
 
 	expiresAt := time.Now().UTC().Add(30 * time.Minute)
-	session, err := a.issueHostedSession(claims, accountID, expiresAt, in.SuccessURL, in.CancelURL)
+	session, err := a.issueHostedSession(r.Context(), claims, accountID, expiresAt, in.SuccessURL, in.CancelURL)
 	if err != nil {
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "hosted checkout is unavailable")
 		return

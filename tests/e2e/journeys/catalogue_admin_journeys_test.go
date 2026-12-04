@@ -40,6 +40,10 @@ func TestJOURNEYPRD001Through004CatalogueLifecycleAndSubscriptionSnapshots(t *te
 			map[string]any{"key": "members", "label": "Maximum members", "type": "integer", "required": true, "minimum": 0},
 		}},
 	}, admin))
+	h.RequireStatus(t, http.StatusOK, http.MethodPut, "/v1/admin/products/"+product.ID+"/checkout-configurations/production", map[string]any{
+		"environment": "production",
+		"return_urls": []string{"https://app.daybook.test/billing/success", "https://app.daybook.test/billing/cancel"},
+	}, admin)
 	plan := testkit.Decode[cataloguePlan](t, h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/admin/products/"+product.ID+"/plans", map[string]any{
 		"slug": testkit.Unique("journey-plan"), "name": "Journey Plan", "currency": "INR", "billing_interval": "monthly",
 		"price_minor": 0, "included_credits": 100, "entitlements": map[string]any{"reports": true, "members": 5},

@@ -96,15 +96,8 @@ services:
       RAZORPAY_ACCOUNT_ID: acc_billmesh_test
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET: test-previous-webhook-secret
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT: "2099-01-01T00:00:00Z"
-      HOSTED_CHECKOUT_ENABLED: "true"
-      HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED: "true"
-      HOSTED_CHECKOUT_UI_ENABLED: "true"
-      HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED: "true"
-      HOSTED_CHECKOUT_PROVIDER: razorpay
-      HOSTED_CHECKOUT_ROLLOUT_COHORTS: '[{"name":"daybook-test-staging-all-paid","application":"daybook","environment":"staging","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"daybook-test-all-paid","application":"daybook","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"taskmesh-test-all-paid","application":"taskmesh","environment":"production","purposes":["subscription_transition","credit_pack_purchase"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000},{"name":"journey-product-test-all-paid","application":"journey-product","environment":"production","purposes":["subscription_transition"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]'
       HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
       HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      HOSTED_CHECKOUT_RETURN_URLS: '[{"application":"daybook","environment":"staging","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"daybook","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"taskmesh","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]},{"application":"journey-product","environment":"production","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]'
       CHECKOUT_RELEASE_ID: test-runtime
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       AUTH_FAILURES_PER_MINUTE: "1000"
@@ -134,6 +127,8 @@ services:
       RAZORPAY_KEY_SECRET: test-provider-secret
       RAZORPAY_WEBHOOK_SECRET: test-webhook-secret
       RAZORPAY_ACCOUNT_ID: acc_billmesh_test
+      HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
+      HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       SSL_CERT_FILE: /certs/ca.crt
     volumes:

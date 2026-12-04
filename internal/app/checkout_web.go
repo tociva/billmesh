@@ -179,7 +179,7 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "releaseId": a.checkoutWeb.releaseID})
 		return
 	}
-	if a.hostedCheckout == nil || !a.hostedCheckout.serveUI {
+	if a.hostedCheckout == nil {
 		http.NotFound(w, r)
 		return
 	}

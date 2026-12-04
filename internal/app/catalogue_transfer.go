@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,7 +17,7 @@ import (
 	"github.com/tociva/billmesh/internal/products"
 )
 
-const catalogueTransferSchemaVersion = 3
+const catalogueTransferSchemaVersion = 4
 
 type catalogueTransfer struct {
 	SchemaVersion int                        `json:"schema_version"`
@@ -25,15 +26,21 @@ type catalogueTransfer struct {
 }
 
 type catalogueTransferProduct struct {
-	Slug              string                                     `json:"slug"`
-	Name              string                                     `json:"name"`
-	Description       string                                     `json:"description"`
-	EntitlementSchema products.EntitlementSchema                 `json:"entitlement_schema"`
-	BillingPolicy     products.BillingPolicy                     `json:"billing_policy"`
-	Active            *bool                                      `json:"active"`
-	Plans             []catalogueTransferPlan                    `json:"plans"`
-	CreditPacks       []catalogueTransferCreditPack              `json:"credit_packs"`
-	DelegatedAccess   []catalogueTransferDelegationConfiguration `json:"delegated_access"`
+	Slug                   string                                     `json:"slug"`
+	Name                   string                                     `json:"name"`
+	Description            string                                     `json:"description"`
+	EntitlementSchema      products.EntitlementSchema                 `json:"entitlement_schema"`
+	BillingPolicy          products.BillingPolicy                     `json:"billing_policy"`
+	Active                 *bool                                      `json:"active"`
+	Plans                  []catalogueTransferPlan                    `json:"plans"`
+	CreditPacks            []catalogueTransferCreditPack              `json:"credit_packs"`
+	DelegatedAccess        []catalogueTransferDelegationConfiguration `json:"delegated_access"`
+	CheckoutConfigurations []catalogueTransferCheckoutConfiguration   `json:"checkout_configurations"`
+}
+
+type catalogueTransferCheckoutConfiguration struct {
+	Environment string   `json:"environment"`
+	ReturnURLs  []string `json:"return_urls"`
 }
 
 type catalogueTransferDelegationConfiguration struct {
@@ -79,21 +86,23 @@ type catalogueTransferIssue struct {
 }
 
 type catalogueTransferValidation struct {
-	Valid           bool                     `json:"valid"`
-	SchemaVersion   int                      `json:"schema_version"`
-	Products        int                      `json:"products"`
-	Plans           int                      `json:"plans"`
-	CreditPacks     int                      `json:"credit_packs"`
-	DelegatedAccess int                      `json:"delegated_access"`
-	Issues          []catalogueTransferIssue `json:"issues"`
+	Valid                  bool                     `json:"valid"`
+	SchemaVersion          int                      `json:"schema_version"`
+	Products               int                      `json:"products"`
+	Plans                  int                      `json:"plans"`
+	CreditPacks            int                      `json:"credit_packs"`
+	DelegatedAccess        int                      `json:"delegated_access"`
+	CheckoutConfigurations int                      `json:"checkout_configurations"`
+	Issues                 []catalogueTransferIssue `json:"issues"`
 }
 
 type catalogueTransferImportResult struct {
-	SchemaVersion   int `json:"schema_version"`
-	Products        int `json:"products"`
-	Plans           int `json:"plans"`
-	CreditPacks     int `json:"credit_packs"`
-	DelegatedAccess int `json:"delegated_access"`
+	SchemaVersion          int `json:"schema_version"`
+	Products               int `json:"products"`
+	Plans                  int `json:"plans"`
+	CreditPacks            int `json:"credit_packs"`
+	DelegatedAccess        int `json:"delegated_access"`
+	CheckoutConfigurations int `json:"checkout_configurations"`
 }
 
 func boolValue(value bool) *bool { return &value }
@@ -129,6 +138,7 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 		item.value.Plans = []catalogueTransferPlan{}
 		item.value.CreditPacks = []catalogueTransferCreditPack{}
 		item.value.DelegatedAccess = []catalogueTransferDelegationConfiguration{}
+		item.value.CheckoutConfigurations = []catalogueTransferCheckoutConfiguration{}
 		productsToExport = append(productsToExport, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -201,6 +211,32 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 				Actors:             configuration.Actors,
 			})
 		}
+		checkoutRows, err := tx.Query(r.Context(), `SELECT environment,return_urls FROM product_checkout_configurations WHERE product_id=$1 ORDER BY environment`, item.id)
+		if err != nil {
+			writeDBError(w, err)
+			return
+		}
+		for checkoutRows.Next() {
+			var configuration catalogueTransferCheckoutConfiguration
+			var raw []byte
+			if err := checkoutRows.Scan(&configuration.Environment, &raw); err != nil {
+				checkoutRows.Close()
+				writeDBError(w, err)
+				return
+			}
+			if err := json.Unmarshal(raw, &configuration.ReturnURLs); err != nil {
+				checkoutRows.Close()
+				writeDBError(w, err)
+				return
+			}
+			item.value.CheckoutConfigurations = append(item.value.CheckoutConfigurations, configuration)
+		}
+		if err := checkoutRows.Err(); err != nil {
+			checkoutRows.Close()
+			writeDBError(w, err)
+			return
+		}
+		checkoutRows.Close()
 		transfer.Products = append(transfer.Products, item.value)
 	}
 	if err := tx.Commit(r.Context()); err != nil {
@@ -285,6 +321,20 @@ func (a *API) importCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 				result.DelegatedAccess++
+			}
+			for _, configuration := range product.CheckoutConfigurations {
+				normalized := normalizeCheckoutConfiguration(productCheckoutConfigurationInput{
+					Environment: configuration.Environment, ReturnURLs: configuration.ReturnURLs,
+				})
+				raw, err := json.Marshal(normalized.ReturnURLs)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(r.Context(), `INSERT INTO product_checkout_configurations(product_id,environment,return_urls) VALUES($1,$2,$3::jsonb)`,
+					productID, normalized.Environment, raw); err != nil {
+					return err
+				}
+				result.CheckoutConfigurations++
 			}
 			for _, plan := range product.Plans {
 				effectiveFrom := startedAt
@@ -419,8 +469,8 @@ func catalogueTransferConflictsWithQuery(ctx context.Context, q catalogueTransfe
 
 func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffectiveFrom time.Time) catalogueTransferValidation {
 	result := catalogueTransferValidation{SchemaVersion: transfer.SchemaVersion, Products: len(transfer.Products), Issues: []catalogueTransferIssue{}}
-	if transfer.SchemaVersion != 1 && transfer.SchemaVersion != 2 && transfer.SchemaVersion != catalogueTransferSchemaVersion {
-		result.Issues = append(result.Issues, transferIssue("/schema_version", "unsupported_schema_version", "Catalogue schema_version must be 1, 2, or 3."))
+	if transfer.SchemaVersion != 1 && transfer.SchemaVersion != 2 && transfer.SchemaVersion != 3 && transfer.SchemaVersion != catalogueTransferSchemaVersion {
+		result.Issues = append(result.Issues, transferIssue("/schema_version", "unsupported_schema_version", "Catalogue schema_version must be 1, 2, 3, or 4."))
 	}
 	if len(transfer.Products) == 0 {
 		result.Issues = append(result.Issues, transferIssue("/products", "empty_catalogue", "products must contain at least one product."))
@@ -438,6 +488,9 @@ func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffect
 			}
 			if product.DelegatedAccess == nil {
 				result.Issues = append(result.Issues, transferIssue(path+"/delegated_access", "required_array", "delegated_access must be an array."))
+			}
+			if product.CheckoutConfigurations == nil {
+				result.Issues = append(result.Issues, transferIssue(path+"/checkout_configurations", "required_array", "checkout_configurations must be an array."))
 			}
 		}
 		slug := strings.TrimSpace(product.Slug)
@@ -480,6 +533,22 @@ func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffect
 						seenDelegationClients[key] = clientPath
 					}
 				}
+			}
+		}
+
+		seenCheckoutEnvironments := map[string]bool{}
+		for configurationIndex, configuration := range product.CheckoutConfigurations {
+			result.CheckoutConfigurations++
+			configurationPath := fmt.Sprintf("%s/checkout_configurations/%d", path, configurationIndex)
+			normalized := normalizeCheckoutConfiguration(productCheckoutConfigurationInput{
+				Environment: configuration.Environment, ReturnURLs: configuration.ReturnURLs,
+			})
+			if seenCheckoutEnvironments[normalized.Environment] {
+				result.Issues = append(result.Issues, transferIssue(configurationPath+"/environment", "duplicate_checkout_environment", "Checkout configuration environments must be unique."))
+			}
+			seenCheckoutEnvironments[normalized.Environment] = true
+			if err := validateCheckoutConfiguration(slug, "https://checkout.billme.sh/return-unavailable", normalized); err != nil {
+				result.Issues = append(result.Issues, transferIssue(configurationPath, "invalid_checkout_configuration", err.Error()))
 			}
 		}
 

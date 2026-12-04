@@ -14,7 +14,7 @@ func configuredCheckoutWebAPI(t *testing.T) (*API, http.Handler, *bytes.Buffer) 
 	t.Helper()
 	var logs bytes.Buffer
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(&logs, nil)))
-	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh", serveUI: true}
+	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh"}
 	if err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
 		APIHost: "api.billme.sh", CheckoutHost: "checkout.billme.sh",
 		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",
@@ -96,7 +96,7 @@ func TestCheckoutWebRequestLogRedactsBearerPath(t *testing.T) {
 
 func TestCheckoutWebConfigurationRejectsSharedPublicHost(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
-	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh", serveUI: true}
+	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh"}
 	err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
 		APIHost: "checkout.billme.sh", CheckoutHost: "checkout.billme.sh",
 		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",

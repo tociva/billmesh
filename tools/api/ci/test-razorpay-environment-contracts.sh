@@ -34,6 +34,8 @@ BFF_ADMIN_REDIRECT_URI=https://api.example/api/v1/auth/admin/callback
 BFF_ADMIN_POST_LOGOUT_REDIRECT_URI=https://api.example/api/v1/auth/admin/logout/callback
 BFF_ADMIN_STANDALONE_LOGOUT_URI=https://auth.example/logout
 BFF_SESSION_ENCRYPTION_KEYS=v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+HOSTED_CHECKOUT_BASE_URL=https://checkout.billme.sh
+HOSTED_CHECKOUT_TOKEN_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 EOF
 }
 
@@ -46,16 +48,6 @@ RAZORPAY_BASE_URL=$base_url
 RAZORPAY_KEY_ID=$key_id
 RAZORPAY_KEY_SECRET=provider-secret
 RAZORPAY_WEBHOOK_SECRET=webhook-secret
-EOF
-}
-
-append_hosted_checkout() {
-  output=$1
-  cat >>"$output" <<EOF
-HOSTED_CHECKOUT_ENABLED=true
-HOSTED_CHECKOUT_BASE_URL=https://checkout.billme.sh
-HOSTED_CHECKOUT_TOKEN_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-HOSTED_CHECKOUT_RETURN_URLS=[{"application":"daybook","environment":"development","urls":["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]}]
 EOF
 }
 
@@ -80,14 +72,14 @@ expect_invalid() {
   echo "PASS: $name"
 }
 
-disabled="$temporary_dir/disabled.env"
-write_base_environment "$disabled" development
-expect_valid "all Razorpay values omitted" "$disabled"
+missing_provider="$temporary_dir/missing-provider.env"
+write_base_environment "$missing_provider" development
+expect_invalid "Razorpay configuration omitted" "$missing_provider"
 
-modal="$temporary_dir/modal.env"
-write_base_environment "$modal" development
-append_razorpay "$modal" https://api.razorpay.com rzp_test_billmesh
-expect_valid "modal checkout without checkout URL" "$modal"
+complete="$temporary_dir/complete.env"
+write_base_environment "$complete" development
+append_razorpay "$complete" https://api.razorpay.com rzp_test_billmesh
+expect_valid "complete required checkout configuration" "$complete"
 
 rotation="$temporary_dir/rotation.env"
 write_base_environment "$rotation" development
@@ -171,45 +163,14 @@ RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT=2099-01-02T03:04:05Z
 EOF
 expect_invalid "shared current and previous webhook secret" "$shared_previous_secret"
 
-checkout_only="$temporary_dir/checkout-only.env"
-write_base_environment "$checkout_only" development
-echo 'RAZORPAY_CHECKOUT_URL=https://checkout.razorpay.com' >>"$checkout_only"
-expect_invalid "checkout URL without core configuration" "$checkout_only"
+legacy_flag="$temporary_dir/legacy-flag.env"
+write_base_environment "$legacy_flag" development
+append_razorpay "$legacy_flag" https://api.razorpay.com rzp_test_billmesh
+echo 'HOSTED_CHECKOUT_ENABLED=true' >>"$legacy_flag"
+expect_invalid "removed hosted checkout flag" "$legacy_flag"
 
-dormant_checkout="$temporary_dir/dormant-checkout.env"
-write_base_environment "$dormant_checkout" development
-append_razorpay "$dormant_checkout" https://api.razorpay.com rzp_test_billmesh
-append_hosted_checkout "$dormant_checkout"
-cat >>"$dormant_checkout" <<EOF
-HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false
-HOSTED_CHECKOUT_UI_ENABLED=false
-HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED=false
-HOSTED_CHECKOUT_PROVIDER=razorpay
-HOSTED_CHECKOUT_ROLLOUT_COHORTS=[]
-EOF
-expect_valid "hosted checkout dormant rollout" "$dormant_checkout"
-
-active_checkout="$temporary_dir/active-checkout.env"
-write_base_environment "$active_checkout" development
-append_razorpay "$active_checkout" https://api.razorpay.com rzp_test_billmesh
-append_hosted_checkout "$active_checkout"
-cat >>"$active_checkout" <<EOF
-HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true
-HOSTED_CHECKOUT_UI_ENABLED=true
-HOSTED_CHECKOUT_GENERIC_ORCHESTRATION_ENABLED=true
-HOSTED_CHECKOUT_PROVIDER=razorpay
-HOSTED_CHECKOUT_ROLLOUT_COHORTS=[{"name":"daybook-development-subscriptions","application":"daybook","environment":"development","purposes":["subscription_transition"],"currencies":["INR"],"provider":"razorpay","cohort_basis_points":10000}]
-EOF
-expect_valid "hosted checkout active rollout cohort" "$active_checkout"
-
-unsafe_emission="$temporary_dir/unsafe-emission.env"
-cp "$dormant_checkout" "$unsafe_emission"
-sed -i.bak 's/HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=false/HOSTED_CHECKOUT_RESPONSE_EMISSION_ENABLED=true/' "$unsafe_emission"
-rm -f "$unsafe_emission.bak"
-expect_invalid "hosted checkout emission without UI and orchestration" "$unsafe_emission"
-
-invalid_cohort="$temporary_dir/invalid-cohort.env"
-cp "$active_checkout" "$invalid_cohort"
-sed -i.bak 's/"currencies":\["INR"\]/"currencies":["inr"]/' "$invalid_cohort"
-rm -f "$invalid_cohort.bak"
-expect_invalid "hosted checkout malformed rollout cohort" "$invalid_cohort"
+legacy_return_urls="$temporary_dir/legacy-return-urls.env"
+write_base_environment "$legacy_return_urls" development
+append_razorpay "$legacy_return_urls" https://api.razorpay.com rzp_test_billmesh
+echo 'HOSTED_CHECKOUT_RETURN_URLS=[]' >>"$legacy_return_urls"
+expect_invalid "removed return URL environment configuration" "$legacy_return_urls"

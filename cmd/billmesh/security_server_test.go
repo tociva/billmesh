@@ -18,6 +18,7 @@ import (
 func TestSecurityAPIRejectsMissingDelegationConfigurationBeforeOpeningDatabase(t *testing.T) {
 	for _, missing := range []string{"DELEGATION_ISSUER", "DELEGATION_AUDIENCE", "DELEGATION_DISCOVERY_URL"} {
 		t.Run(missing, func(t *testing.T) {
+			setRequiredCheckoutEnvironment(t)
 			t.Setenv("DATABASE_URL", "postgres://unreachable.invalid:5432/billmesh")
 			t.Setenv("DELEGATION_ISSUER", "https://issuer.example/delegation")
 			t.Setenv("DELEGATION_AUDIENCE", "https://api.billmesh.example")
@@ -70,6 +71,7 @@ func TestSecurityAPIRequiresBothBFFRealms(t *testing.T) {
 }
 
 func TestSecurityAPIRequiresBFFCredentials(t *testing.T) {
+	setRequiredCheckoutEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	t.Setenv("DELEGATION_ISSUER", "https://issuer.example/delegation")
 	t.Setenv("DELEGATION_AUDIENCE", "https://api.billmesh.example")
@@ -81,6 +83,17 @@ func TestSecurityAPIRequiresBFFCredentials(t *testing.T) {
 	if err = validateAPIAuthConfig(cfg); err == nil || !strings.Contains(err.Error(), "is required") {
 		t.Fatalf("missing BFF credentials should fail before database access, got %v", err)
 	}
+}
+
+func setRequiredCheckoutEnvironment(t *testing.T) {
+	t.Helper()
+	t.Setenv("BILLMESH_ENVIRONMENT", "development")
+	t.Setenv("HOSTED_CHECKOUT_BASE_URL", "https://checkout.billme.sh")
+	t.Setenv("HOSTED_CHECKOUT_TOKEN_KEY", base64.RawURLEncoding.EncodeToString(make([]byte, 32)))
+	t.Setenv("RAZORPAY_BASE_URL", "https://api.razorpay.com")
+	t.Setenv("RAZORPAY_KEY_ID", "rzp_test_billmesh")
+	t.Setenv("RAZORPAY_KEY_SECRET", "provider-secret")
+	t.Setenv("RAZORPAY_WEBHOOK_SECRET", "webhook-secret")
 }
 
 func TestSecurityAPIExcludesTestOnlyRoutes(t *testing.T) {

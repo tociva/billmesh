@@ -605,6 +605,48 @@ paths:
               schema: { $ref: "#/components/schemas/ProductDelegationConfiguration" }
         "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /v1/admin/products/{id}/checkout-configurations:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+    get:
+      operationId: listAdminProductCheckoutConfigurations
+      tags: [Administration, Catalogue]
+      summary: List exact hosted-checkout return URLs by environment
+      x-required-client-profile: admin
+      responses:
+        "200":
+          description: Product checkout configurations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProductCheckoutConfiguration" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/admin/products/{id}/checkout-configurations/{environment}:
+    parameters:
+      - { $ref: "#/components/parameters/ID" }
+      - name: environment
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[a-z][a-z0-9-]{0,62}$" }
+    put:
+      operationId: putAdminProductCheckoutConfiguration
+      tags: [Administration, Catalogue]
+      summary: Create or replace exact return URLs for one product environment
+      x-required-client-profile: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductCheckoutConfigurationInput" }
+      responses:
+        "200":
+          description: Saved checkout configuration.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductCheckoutConfiguration" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
   /v1/admin/products/{id}/plans:
     parameters:
       - { $ref: "#/components/parameters/ID" }
@@ -2245,6 +2287,33 @@ components:
         version: { type: integer, format: int64, minimum: 1 }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ProductCheckoutConfigurationInput:
+      type: object
+      additionalProperties: false
+      required: [return_urls]
+      properties:
+        environment: { type: string, pattern: "^[a-z][a-z0-9-]{0,62}$" }
+        return_urls:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uri, pattern: "^https://" }
+        expected_version: { type: integer, format: int64, minimum: 0, default: 0 }
+    ProductCheckoutConfiguration:
+      type: object
+      additionalProperties: false
+      required: [product_id, environment, return_urls, version, created_at, updated_at]
+      properties:
+        product_id: { $ref: "#/components/schemas/UUID" }
+        environment: { type: string }
+        return_urls:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uri }
+        version: { type: integer, format: int64, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     Plan:
       type: object
       required: [id, product_id, slug, plan_family_id, name, description, price_minor, currency, included_credits, entitlements, billing_interval, billing_model, product, selectable, default_for_product, checkout_enabled, effective_from, active, version, created_at, updated_at]
@@ -2334,6 +2403,21 @@ components:
           type: array
           description: Create-only IdNest client mappings, required by schema version 3. Client secrets are never included; omitted legacy values are treated as an empty array.
           items: { $ref: "#/components/schemas/CatalogueTransferDelegationConfiguration" }
+        checkout_configurations:
+          type: array
+          description: Exact return URLs by product environment; required by schema version 4 and treated as an empty array for legacy documents.
+          items: { $ref: "#/components/schemas/CatalogueTransferCheckoutConfiguration" }
+    CatalogueTransferCheckoutConfiguration:
+      type: object
+      additionalProperties: false
+      required: [environment, return_urls]
+      properties:
+        environment: { type: string, pattern: "^[a-z][a-z0-9-]{0,62}$" }
+        return_urls:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, format: uri, pattern: "^https://" }
     CatalogueTransferDelegationConfiguration:
       type: object
       additionalProperties: false
@@ -2350,7 +2434,7 @@ components:
       additionalProperties: false
       required: [schema_version, products]
       properties:
-        schema_version: { type: integer, enum: [1, 2, 3] }
+        schema_version: { type: integer, enum: [1, 2, 3, 4] }
         exported_at: { type: string, format: date-time }
         products:
           type: array
@@ -2366,7 +2450,7 @@ components:
     CatalogueTransferValidation:
       type: object
       additionalProperties: false
-      required: [valid, schema_version, products, plans, credit_packs, delegated_access, issues]
+      required: [valid, schema_version, products, plans, credit_packs, delegated_access, checkout_configurations, issues]
       properties:
         valid: { type: boolean }
         schema_version: { type: integer }
@@ -2374,19 +2458,21 @@ components:
         plans: { type: integer, minimum: 0 }
         credit_packs: { type: integer, minimum: 0 }
         delegated_access: { type: integer, minimum: 0 }
+        checkout_configurations: { type: integer, minimum: 0 }
         issues:
           type: array
           items: { $ref: "#/components/schemas/CatalogueTransferIssue" }
     CatalogueTransferImportResult:
       type: object
       additionalProperties: false
-      required: [schema_version, products, plans, credit_packs, delegated_access]
+      required: [schema_version, products, plans, credit_packs, delegated_access, checkout_configurations]
       properties:
-        schema_version: { type: integer, const: 3 }
+        schema_version: { type: integer, const: 4 }
         products: { type: integer, minimum: 0 }
         plans: { type: integer, minimum: 0 }
         credit_packs: { type: integer, minimum: 0 }
         delegated_access: { type: integer, minimum: 0 }
+        checkout_configurations: { type: integer, minimum: 0 }
     CataloguePlan:
       type: object
       required: [id, plan_family_id, name, description, price_minor, currency, included_credits, entitlements, billing_interval, billing_model, selectable, default_for_product, checkout_enabled, effective_from, version]

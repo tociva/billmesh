@@ -633,8 +633,8 @@ from a browser redirect.
 
 ### Staged rollout
 
-- [x] Add feature flags for hosted response emission, hosted UI availability,
-  generic orchestration, and per-provider selection.
+- [x] Remove temporary hosted-checkout rollout flags after the fresh-project
+  rollout; checkout infrastructure is now required and always active.
 - [ ] Deploy schema and dormant code before enabling hosted checkout traffic.
 - [ ] Enable internal test applications and synthetic traffic first.
 - [ ] Enable one non-production application for subscription checkout.
