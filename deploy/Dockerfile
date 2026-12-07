@@ -35,8 +35,7 @@ RUN apk add --no-cache \
     && adduser -S -D -H -u 10001 -G billmesh billmesh
 WORKDIR /app
 COPY --from=builder /out/billmesh /app/billmesh
-ENV CHECKOUT_ASSET_ORIGIN=https://assets.billme.sh \
-    CHECKOUT_RELEASE_ID=${APP_REVISION}
+ENV CHECKOUT_RELEASE_ID=${APP_REVISION}
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["/app/billmesh"]

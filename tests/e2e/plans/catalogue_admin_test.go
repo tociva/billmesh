@@ -44,6 +44,7 @@ type delegationConfigurationResponse struct {
 type checkoutConfigurationResponse struct {
 	ProductID   string   `json:"product_id"`
 	Environment string   `json:"environment"`
+	BaseURL     string   `json:"base_url"`
 	ReturnURLs  []string `json:"return_urls"`
 	Version     int64    `json:"version"`
 }
@@ -60,9 +61,10 @@ func TestProductCheckoutConfiguration(t *testing.T) {
 	configured := testkit.Decode[checkoutConfigurationResponse](t, h.RequireStatus(t, http.StatusOK, http.MethodPut,
 		"/v1/admin/products/"+product.ID+"/checkout-configurations/development", map[string]any{
 			"environment": "development",
+			"base_url":    "https://checkout.catalogue.test",
 			"return_urls": returnURLs,
 		}, admin))
-	if configured.ProductID != product.ID || configured.Environment != "development" ||
+	if configured.ProductID != product.ID || configured.Environment != "development" || configured.BaseURL != "https://checkout.catalogue.test" ||
 		configured.Version != 1 || len(configured.ReturnURLs) != len(returnURLs) ||
 		configured.ReturnURLs[0] != returnURLs[0] || configured.ReturnURLs[1] != returnURLs[1] {
 		t.Fatalf("unexpected checkout configuration: %+v", configured)
@@ -71,7 +73,7 @@ func TestProductCheckoutConfiguration(t *testing.T) {
 	configurations := testkit.Decode[[]checkoutConfigurationResponse](t, h.RequireStatus(t, http.StatusOK,
 		http.MethodGet, "/v1/admin/products/"+product.ID+"/checkout-configurations", nil, admin))
 	if len(configurations) != 1 || configurations[0].ProductID != product.ID ||
-		configurations[0].Environment != "development" || configurations[0].Version != 1 ||
+		configurations[0].Environment != "development" || configurations[0].BaseURL != "https://checkout.catalogue.test" || configurations[0].Version != 1 ||
 		len(configurations[0].ReturnURLs) != len(returnURLs) {
 		t.Fatalf("checkout configuration was not listed: %+v", configurations)
 	}

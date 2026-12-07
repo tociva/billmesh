@@ -8,16 +8,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/tociva/billmesh/internal/checkout"
 )
 
 func configuredCheckoutWebAPI(t *testing.T) (*API, http.Handler, *bytes.Buffer) {
 	t.Helper()
 	var logs bytes.Buffer
 	api := NewAPI(nil, nil, slog.New(slog.NewTextHandler(&logs, nil)))
-	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh"}
+	api.hostedCheckout = &hostedCheckoutRuntime{tokens: checkout.NewTokenManager()}
 	if err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
-		APIHost: "api.billme.sh", CheckoutHost: "checkout.billme.sh",
-		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",
+		APIHost: "api.billme.sh", ReleaseID: "revision-1",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -35,9 +36,9 @@ func checkoutRequest(handler http.Handler, method, host, path string) *httptest.
 func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	_, handler, _ := configuredCheckoutWebAPI(t)
 
-	page := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/session/v1.secret.handle")
+	page := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/return-unavailable")
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Billmesh secure checkout") ||
-		!strings.Contains(page.Body.String(), "/assets/checkout.js") {
+		!strings.Contains(page.Body.String(), "/assets/checkout.css") {
 		t.Fatalf("checkout page status=%d body=%s", page.Code, page.Body.String())
 	}
 	for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "X-Frame-Options", "Cross-Origin-Opener-Policy"} {
@@ -58,7 +59,7 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	if err := json.Unmarshal(configResponse.Body.Bytes(), &config); err != nil {
 		t.Fatal(err)
 	}
-	if config["apiBaseUrl"] != "https://checkout.billme.sh" || config["releaseId"] != "revision-1" {
+	if config["apiBaseUrl"] != nil || config["releaseId"] != "revision-1" {
 		t.Fatalf("unexpected checkout config: %#v", config)
 	}
 
@@ -84,9 +85,9 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 
 func TestCheckoutWebRequestLogRedactsBearerPath(t *testing.T) {
 	_, handler, logs := configuredCheckoutWebAPI(t)
-	raw := "v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+	raw := "v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	response := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/session/"+raw)
-	if response.Code != http.StatusOK {
+	if response.Code != http.StatusNotFound {
 		t.Fatalf("checkout page status=%d", response.Code)
 	}
 	if strings.Contains(logs.String(), raw) || !strings.Contains(logs.String(), "/session/[redacted]") {
@@ -94,15 +95,14 @@ func TestCheckoutWebRequestLogRedactsBearerPath(t *testing.T) {
 	}
 }
 
-func TestCheckoutWebConfigurationRejectsSharedPublicHost(t *testing.T) {
+func TestCheckoutWebConfigurationDoesNotRequireOneGlobalCheckoutHost(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
-	api.hostedCheckout = &hostedCheckoutRuntime{baseURL: "https://checkout.billme.sh"}
+	api.hostedCheckout = &hostedCheckoutRuntime{tokens: checkout.NewTokenManager()}
 	err := api.ConfigureCheckoutWeb(CheckoutWebConfig{
-		APIHost: "checkout.billme.sh", CheckoutHost: "checkout.billme.sh",
-		AssetOrigin: "https://assets.billme.sh", ReleaseID: "revision-1",
+		APIHost: "api.billme.sh", ReleaseID: "revision-1",
 	})
-	if err == nil || !strings.Contains(err.Error(), "must be different") {
-		t.Fatalf("shared public host should be rejected, got %v", err)
+	if err != nil {
+		t.Fatalf("catalogue-specific checkout hosts should not require global configuration: %v", err)
 	}
 }
 

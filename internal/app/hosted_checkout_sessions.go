@@ -15,10 +15,8 @@ import (
 )
 
 type hostedCheckoutRuntime struct {
-	baseURL     string
-	tokens      *checkout.TokenManager
-	provider    checkout.ProviderAdapter
-	fallbackURL string
+	tokens   *checkout.TokenManager
+	provider checkout.ProviderAdapter
 }
 
 var errHostedReturnURLNotAllowed = errors.New("hosted checkout return URL is not allowed")
@@ -27,7 +25,13 @@ type issuedHostedSession struct {
 	id        uuid.UUID
 	token     string
 	tokenHash [32]byte
+	baseURL   string
 	checkout  checkout.HostedCheckout
+}
+
+type catalogueCheckoutConfiguration struct {
+	baseURL    string
+	returnURLs []string
 }
 
 // hostedSessionPersistence is the provider-neutral persistence contract used by
@@ -67,8 +71,16 @@ func (a *API) issueHostedSession(ctx context.Context, claims *auth.Claims, accou
 	if !a.hostedCheckoutConfigured() || claims == nil {
 		return issuedHostedSession{}, errors.New("hosted checkout is not configured")
 	}
-	if err := a.validateHostedReturnURLs(ctx, claims.App, claims.Environment, successURL, cancelURL); err != nil {
+	configuration, err := a.loadCatalogueCheckoutConfiguration(ctx, claims.App, claims.Environment)
+	if err != nil {
 		return issuedHostedSession{}, err
+	}
+	policy, err := configuration.returnURLPolicy(claims.App, claims.Environment)
+	if err != nil {
+		return issuedHostedSession{}, err
+	}
+	if err := policy.ValidateCreation(successURL, cancelURL); err != nil {
+		return issuedHostedSession{}, fmt.Errorf("%w: %v", errHostedReturnURLNotAllowed, err)
 	}
 	sessionID := uuid.New()
 	issued, err := a.hostedCheckout.tokens.Issue(checkout.TokenBinding{
@@ -78,41 +90,50 @@ func (a *API) issueHostedSession(ctx context.Context, claims *auth.Claims, accou
 	if err != nil {
 		return issuedHostedSession{}, err
 	}
-	public := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+issued.Value, expiresAt.UTC(), successURL, cancelURL)
+	public := checkout.NewHostedCheckout(configuration.baseURL+"/session/"+issued.Value, expiresAt.UTC(), successURL, cancelURL)
 	if err := public.Validate(); err != nil {
 		return issuedHostedSession{}, err
 	}
-	return issuedHostedSession{id: sessionID, token: issued.Value, tokenHash: issued.Record.Hash, checkout: public}, nil
+	return issuedHostedSession{id: sessionID, token: issued.Value, tokenHash: issued.Record.Hash, baseURL: configuration.baseURL, checkout: public}, nil
 }
 
-func (a *API) hostedReturnURLPolicy(ctx context.Context, application, environment string) (*checkout.ReturnURLPolicy, error) {
-	if a.hostedCheckout == nil {
-		return nil, errors.New("hosted checkout is not configured")
-	}
+func (a *API) loadCatalogueCheckoutConfiguration(ctx context.Context, application, environment string) (catalogueCheckoutConfiguration, error) {
+	var configuration catalogueCheckoutConfiguration
 	var raw []byte
-	err := a.pool.QueryRow(ctx, `SELECT configuration.return_urls
+	err := a.pool.QueryRow(ctx, `SELECT configuration.base_url,configuration.return_urls
 		FROM product_checkout_configurations configuration
 		JOIN products product ON product.id=configuration.product_id
-		WHERE product.slug=$1 AND product.active AND configuration.environment=$2`, application, environment).Scan(&raw)
+		WHERE product.slug=$1 AND product.active AND configuration.environment=$2`, application, environment).Scan(&configuration.baseURL, &raw)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("%w: no return URLs registered for product %q environment %q", errHostedReturnURLNotAllowed, application, environment)
+			return configuration, fmt.Errorf("%w: no checkout configuration registered for product %q environment %q", errHostedReturnURLNotAllowed, application, environment)
 		}
-		return nil, err
+		return configuration, err
 	}
-	var urls []string
-	if err := json.Unmarshal(raw, &urls); err != nil {
-		return nil, fmt.Errorf("decode hosted checkout return URLs: %w", err)
+	if err := json.Unmarshal(raw, &configuration.returnURLs); err != nil {
+		return configuration, fmt.Errorf("decode hosted checkout return URLs: %w", err)
 	}
-	registrations := make([]checkout.ReturnURLRegistration, 0, len(urls))
-	for _, template := range urls {
+	return configuration, nil
+}
+
+func (configuration catalogueCheckoutConfiguration) returnURLPolicy(application, environment string) (*checkout.ReturnURLPolicy, error) {
+	registrations := make([]checkout.ReturnURLRegistration, 0, len(configuration.returnURLs))
+	for _, template := range configuration.returnURLs {
 		registrations = append(registrations, checkout.ReturnURLRegistration{Template: template})
 	}
-	policy, err := checkout.NewReturnURLPolicy(application, environment, registrations, a.hostedCheckout.fallbackURL)
+	policy, err := checkout.NewReturnURLPolicy(application, environment, registrations, configuration.baseURL+"/return-unavailable")
 	if err != nil {
 		return nil, fmt.Errorf("compile hosted checkout return URLs: %w", err)
 	}
 	return policy, nil
+}
+
+func (a *API) hostedReturnURLPolicy(ctx context.Context, application, environment string) (*checkout.ReturnURLPolicy, error) {
+	configuration, err := a.loadCatalogueCheckoutConfiguration(ctx, application, environment)
+	if err != nil {
+		return nil, err
+	}
+	return configuration.returnURLPolicy(application, environment)
 }
 
 func (a *API) validateHostedReturnURLs(ctx context.Context, application, environment, successURL, cancelURL string) error {
@@ -191,14 +212,14 @@ func (a *API) insertHostedCheckoutSession(ctx context.Context, tx pgx.Tx, claims
 	processingDeadline := session.checkout.ExpiresAt.Add(24 * time.Hour)
 	_, err := tx.Exec(ctx, `INSERT INTO checkout_sessions(
 		id,purpose,subscription_transition_id,credit_pack_purchase_id,account_id,product_id,application,environment,payment_id,
-		amount_minor,currency,state,token_hash,token_version,success_url,cancel_url,branding_snapshot,
+		amount_minor,currency,state,token_hash,token_version,checkout_base_url,success_url,cancel_url,branding_snapshot,
 		provider,provider_environment,provider_merchant_account,adapter_contract_version,operation,
 		idempotency_key,request_hash,expires_at,processing_deadline_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'open',$12,$13,$14,$15,$16,
-		$17,$18,$19,$20,'create',$21,$22,$23,$24)`,
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'open',$12,$13,$14,$15,$16,$17,
+		$18,$19,$20,$21,'create',$22,$23,$24,$25)`,
 		session.id, spec.purpose, spec.transitionID, spec.purchaseID, spec.accountID, spec.productID,
 		claims.App, claims.Environment, spec.paymentID, spec.amountMinor, spec.currency,
-		session.tokenHash[:], checkout.CheckoutTokenVersion, session.checkout.SuccessURL, session.checkout.CancelURL,
+		session.tokenHash[:], checkout.CheckoutTokenVersion, session.baseURL, session.checkout.SuccessURL, session.checkout.CancelURL,
 		spec.branding, identity.Provider, identity.Environment, identity.MerchantAccount, identity.ContractVersion,
 		spec.idempotencyKey, spec.requestHash, session.checkout.ExpiresAt, processingDeadline)
 	return err

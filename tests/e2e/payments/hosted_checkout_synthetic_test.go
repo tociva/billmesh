@@ -63,6 +63,10 @@ func TestInternalSyntheticHostedCheckoutRollout(t *testing.T) {
 	}, token)
 	successURL := "https://synthetic.billme.sh/checkout/success"
 	cancelURL := "https://synthetic.billme.sh/checkout/cancel"
+	h.RequireStatus(t, http.StatusOK, http.MethodPut, "/v1/admin/products/"+product.ID+"/checkout-configurations/development", map[string]any{
+		"environment": "development", "base_url": "https://checkout.billme.sh",
+		"return_urls": []string{successURL, cancelURL},
+	}, admin)
 
 	transitionRaw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/subscription-transitions", map[string]any{
 		"plan_id": planID, "success_url": successURL, "cancel_url": cancelURL,
@@ -95,7 +99,7 @@ func assertSyntheticCheckout(t *testing.T, h *testkit.HTTP, purpose string, resp
 	if checkoutToken == "" || checkoutToken == parsed.Path {
 		t.Fatalf("%s checkout URL has no opaque token", purpose)
 	}
-	headers := http.Header{"Authorization": []string{"Checkout " + checkoutToken}}
+	headers := testkit.HostedCheckoutHeaders(t, response.Checkout.URL)
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", headers)
 	launchRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "", headers)
 	var launch struct {

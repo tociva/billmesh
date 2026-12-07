@@ -2,7 +2,7 @@
 
 Billmesh catalogue transfers are portable administrative documents. They contain
 product policy, entitlement schemas, plans, credit packs, delegated-access
-client mappings, and hosted-checkout return URLs, but never contain database
+client mappings, and hosted-checkout origins and return URLs, but never contain database
 IDs, row versions, audit timestamps, OAuth client secrets, payment-provider
 credentials, or other secrets.
 
@@ -38,9 +38,10 @@ contain `operation` or `expected_version` fields. Products already in Billmesh
 must be changed through the normal product edit API.
 
 Schema-version 4 products also include `checkout_configurations`. Each entry
-contains an environment and the exact HTTPS return URLs accepted for that
-product. These records are application data and move with the catalogue; they
-are not deployment environment variables.
+contains an environment, the HTTPS base URL that serves checkout for that
+product, and the exact HTTPS return URLs accepted for that product. These
+records are application data and move with the catalogue; they are not
+deployment environment variables.
 
 For example, a product that needs only catalogue reads and runtime reporting
 can use this fragment; it does not need billing actors:
@@ -95,5 +96,5 @@ polling and provider webhooks.
    portable configuration record.
 
 Legacy schema-version 3 catalogue documents remain importable. Export a product
-after configuring its return URLs to obtain the canonical schema-version 4
-document.
+after configuring its checkout origin and return URLs to obtain the canonical
+schema-version 4 document.

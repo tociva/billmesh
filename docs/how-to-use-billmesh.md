@@ -9,6 +9,11 @@ system-responsibility and integration contract. If an application needs billing
 behavior that is not described in either document, it must agree that behavior
 with the Billmesh team before implementing it locally.
 
+For the environment-by-environment setup and ownership handoff, follow
+[Application configuration for Billmesh](application-configuration.md). It
+includes the IdNest mapping, catalogue policy, hosted-checkout return URL
+registration, validation steps, and a Daybook example.
+
 ## Current publication status
 
 The v1 consumer contract is implemented as a release candidate. It has one

@@ -54,7 +54,7 @@ func TestSeedIssuedURLBeforeHostedWebRollback(t *testing.T) {
 	checkoutOrigin := parsed.Scheme + "://" + parsed.Host
 	assertWebRollbackRelease(t, checkoutWeb, "candidate", parsed.EscapedPath(), checkoutOrigin)
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "",
-		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+		testkit.HostedCheckoutHeaders(t, created.Checkout.URL))
 	writeWebRollbackEvidence(t, webRollbackEvidence{
 		Organization: organization, PurchaseID: created.ID, CheckoutOrigin: checkoutOrigin,
 		CheckoutPath: parsed.EscapedPath(), CheckoutToken: checkoutToken,

@@ -45,12 +45,9 @@ func NewReturnURLPolicy(application, environment string, registrations []ReturnU
 	if len(registrations) == 0 {
 		return nil, errors.New("return URL policy requires at least one registered URL")
 	}
-	fallbackURL, err := parseStrictReturnURL(fallback, false)
+	_, err := parseStrictReturnURL(fallback, false)
 	if err != nil {
 		return nil, fmt.Errorf("invalid Billmesh fallback URL: %w", err)
-	}
-	if fallbackURL.Hostname() != "checkout.billme.sh" && fallbackURL.Hostname() != "localhost" {
-		return nil, errors.New("return URL fallback must be hosted by Billmesh checkout")
 	}
 	policy := &ReturnURLPolicy{Application: application, Environment: environment, fallback: fallback, rules: make([]compiledReturnURL, 0, len(registrations))}
 	seen := make(map[string]struct{}, len(registrations))

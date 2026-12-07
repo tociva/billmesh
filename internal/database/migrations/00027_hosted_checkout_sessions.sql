@@ -118,6 +118,9 @@ CREATE TABLE checkout_sessions (
   )),
   token_hash bytea NOT NULL CHECK (octet_length(token_hash) = 32),
   token_version smallint NOT NULL DEFAULT 1 CHECK (token_version > 0),
+  checkout_base_url text NOT NULL CHECK (
+    checkout_base_url = btrim(checkout_base_url) AND length(checkout_base_url) BETWEEN 1 AND 2048
+  ),
   success_url text NOT NULL CHECK (length(success_url) BETWEEN 1 AND 2048),
   cancel_url text NOT NULL CHECK (length(cancel_url) BETWEEN 1 AND 2048),
   branding_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb

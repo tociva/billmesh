@@ -69,7 +69,7 @@ func launchAllPaidCheckout(t *testing.T, h *testkit.HTTP, purpose string, respon
 	if token == "" || token == parsed.Path {
 		t.Fatalf("%s checkout URL has no opaque token", purpose)
 	}
-	headers := http.Header{"Authorization": []string{"Checkout " + token}}
+	headers := testkit.HostedCheckoutHeaders(t, response.Checkout.URL)
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", headers)
 	launchRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "", headers)
 	var launch struct {

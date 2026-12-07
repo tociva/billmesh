@@ -342,10 +342,10 @@ func insertHostedTransitionSession(ctx context.Context, executor sqlExecutor, fi
 	}
 	_, err := executor.Exec(ctx, `INSERT INTO checkout_sessions(
 		id,purpose,subscription_transition_id,account_id,product_id,application,environment,
-		payment_id,amount_minor,currency,state,failure_code,token_hash,success_url,cancel_url,
+		payment_id,amount_minor,currency,state,failure_code,token_hash,checkout_base_url,success_url,cancel_url,
 		branding_snapshot,provider,provider_environment,provider_merchant_account,
 		operation,idempotency_key,request_hash,expires_at,processing_deadline_at
-	) VALUES($1,'subscription_transition',$2,$3,$4,'daybook','test',$5,500,'INR',$6,$7,$8,
+	) VALUES($1,'subscription_transition',$2,$3,$4,'daybook','test',$5,500,'INR',$6,$7,$8,'https://checkout.billme.sh',
 		'https://daybook.example/success','https://daybook.example/cancel','{}'::jsonb,
 		'razorpay','test','merchant-test',$9,$10,$11,$12::timestamptz,$12::timestamptz+interval '24 hours')`,
 		sessionID, fixture.transitionID, fixture.accountID, fixture.productID, paymentID,
@@ -421,10 +421,10 @@ func insertHostedSessionForPurpose(ctx context.Context, executor sqlExecutor, fi
 	}
 	_, err := executor.Exec(ctx, `INSERT INTO checkout_sessions(
 		id,purpose,credit_pack_purchase_id,account_id,product_id,application,environment,
-		payment_id,amount_minor,currency,state,failure_code,token_hash,success_url,cancel_url,
+		payment_id,amount_minor,currency,state,failure_code,token_hash,checkout_base_url,success_url,cancel_url,
 		branding_snapshot,provider,provider_environment,provider_merchant_account,
 		operation,idempotency_key,request_hash,expires_at,processing_deadline_at
-	) VALUES($1,$2,$3,$4,$5,'daybook','test',$6,$7,$8,$9,$10,$11,
+	) VALUES($1,$2,$3,$4,$5,'daybook','test',$6,$7,$8,$9,$10,$11,'https://checkout.billme.sh',
 		'https://daybook.example/success','https://daybook.example/cancel','{}'::jsonb,
 		'razorpay','test','merchant-test',$12,$13,$14,$15::timestamptz,$15::timestamptz+interval '24 hours')`,
 		sessionID, purpose, fixture.purchaseID, fixture.accountID, fixture.productID, fixture.paymentID,

@@ -18,9 +18,7 @@ import (
 
 func TestHostedCheckoutConfigurationRequiresProvider(t *testing.T) {
 	api := NewAPI(nil, nil, nil)
-	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-	})
+	err := api.ConfigureHostedCheckout()
 	if err == nil {
 		t.Fatal("hosted checkout was enabled without a configured provider")
 	}
@@ -32,9 +30,7 @@ func TestHostedCheckoutConfigurationIsAlwaysAvailableWithProvider(t *testing.T) 
 		Enabled: true, Environment: "development", BaseURL: "https://api.razorpay.com",
 		KeyID: "rzp_test_billmesh", KeySecret: "provider-secret", WebhookSecret: "webhook-secret", AccountID: "acc_billmesh",
 	})
-	err := api.ConfigureHostedCheckout(config.HostedCheckoutConfig{
-		BaseURL: "https://checkout.billme.sh", TokenKey: make([]byte, 32),
-	})
+	err := api.ConfigureHostedCheckout()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,5 +227,23 @@ func TestCheckoutAuthorizationParserIsStrict(t *testing.T) {
 				t.Fatalf("checkoutBearer() ok = %t, want %t", ok, candidate.ok)
 			}
 		})
+	}
+}
+
+func TestCheckoutRequestMustUseSnapshottedCatalogueOrigin(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "https://checkout.example/v1/hosted-checkout/session", nil)
+	request.Host = "checkout.example"
+	request.Header.Set("Origin", "https://checkout.example")
+	if !checkoutRequestMatchesBaseURL(request, "https://checkout.example") {
+		t.Fatal("matching checkout host and origin were rejected")
+	}
+	request.Host = "other.example"
+	if checkoutRequestMatchesBaseURL(request, "https://checkout.example") {
+		t.Fatal("a checkout token crossed catalogue hosts")
+	}
+	request.Host = "checkout.example"
+	request.Header.Set("Origin", "https://other.example")
+	if checkoutRequestMatchesBaseURL(request, "https://checkout.example") {
+		t.Fatal("a checkout token crossed browser origins")
 	}
 }

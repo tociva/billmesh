@@ -25,16 +25,15 @@ func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath
 	t.Helper()
 	configRaw, configHeaders := readWebRollbackResource(t, checkoutWeb+"/config/config.json")
 	var config struct {
-		APIBaseURL string `json:"apiBaseUrl"`
-		ReleaseID  string `json:"releaseId"`
+		ReleaseID string `json:"releaseId"`
 	}
 	if err := json.Unmarshal(configRaw, &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.APIBaseURL != publicOrigin || config.ReleaseID != releaseID || configHeaders.Get("Cache-Control") != "no-store" {
-		t.Fatalf("checkout release config api=%q release=%q cache=%q", config.APIBaseURL, config.ReleaseID, configHeaders.Get("Cache-Control"))
+	if strings.Contains(string(configRaw), "apiBaseUrl") || config.ReleaseID != releaseID || configHeaders.Get("Cache-Control") != "no-store" {
+		t.Fatalf("checkout release config release=%q cache=%q body=%s", config.ReleaseID, configHeaders.Get("Cache-Control"), configRaw)
 	}
-	page, headers := readWebRollbackResource(t, checkoutWeb+checkoutPath)
+	page, headers := readWebRollbackResourceWithHost(t, checkoutWeb+checkoutPath, strings.TrimPrefix(publicOrigin, "https://"))
 	if !strings.Contains(string(page), "Billmesh secure checkout") || !strings.Contains(string(page), "/assets/checkout.js") ||
 		strings.Contains(string(page), "billmesh-checkout-root") {
 		t.Fatalf("issued checkout path did not serve the embedded Go checkout page: %s", page)
@@ -46,9 +45,20 @@ func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath
 }
 
 func readWebRollbackResource(t *testing.T, target string) ([]byte, http.Header) {
+	return readWebRollbackResourceWithHost(t, target, "")
+}
+
+func readWebRollbackResourceWithHost(t *testing.T, target, host string) ([]byte, http.Header) {
 	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
-	response, err := client.Get(target)
+	request, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "" {
+		request.Host = host
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatalf("GET %s: %v", target, err)
 	}

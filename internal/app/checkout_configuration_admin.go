@@ -16,6 +16,7 @@ import (
 
 type productCheckoutConfigurationInput struct {
 	Environment     string   `json:"environment"`
+	BaseURL         string   `json:"base_url"`
 	ReturnURLs      []string `json:"return_urls"`
 	ExpectedVersion int64    `json:"expected_version"`
 }
@@ -23,6 +24,7 @@ type productCheckoutConfigurationInput struct {
 type productCheckoutConfigurationRecord struct {
 	ProductID   uuid.UUID `json:"product_id"`
 	Environment string    `json:"environment"`
+	BaseURL     string    `json:"base_url"`
 	ReturnURLs  []string  `json:"return_urls"`
 	Version     int64     `json:"version"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -31,6 +33,7 @@ type productCheckoutConfigurationRecord struct {
 
 func normalizeCheckoutConfiguration(input productCheckoutConfigurationInput) productCheckoutConfigurationInput {
 	input.Environment = strings.TrimSpace(input.Environment)
+	input.BaseURL = strings.TrimRight(strings.TrimSpace(input.BaseURL), "/")
 	if input.ReturnURLs == nil {
 		input.ReturnURLs = []string{}
 	}
@@ -40,12 +43,19 @@ func normalizeCheckoutConfiguration(input productCheckoutConfigurationInput) pro
 	return input
 }
 
-func validateCheckoutConfiguration(product, fallback string, input productCheckoutConfigurationInput) error {
+func validateCheckoutConfiguration(product string, input productCheckoutConfigurationInput) error {
 	if !delegationEnvironmentPattern.MatchString(input.Environment) {
 		return errors.New("environment must be a lowercase, hyphenated identifier")
 	}
 	if input.ExpectedVersion < 0 {
 		return errors.New("expected_version cannot be negative")
+	}
+	baseURL, err := normalizedCheckoutOrigin(input.BaseURL)
+	if err != nil {
+		return errors.New("base_url must be an HTTPS origin except on localhost")
+	}
+	if baseURL != input.BaseURL {
+		return errors.New("base_url must be normalized")
 	}
 	if len(input.ReturnURLs) == 0 {
 		return errors.New("return_urls must contain at least one URL")
@@ -62,14 +72,14 @@ func validateCheckoutConfiguration(product, fallback string, input productChecko
 		seen[value] = struct{}{}
 		registrations = append(registrations, checkout.ReturnURLRegistration{Template: value})
 	}
-	_, err := checkout.NewReturnURLPolicy(product, input.Environment, registrations, fallback)
+	_, err = checkout.NewReturnURLPolicy(product, input.Environment, registrations, input.BaseURL+"/return-unavailable")
 	return err
 }
 
 func scanProductCheckoutConfiguration(row pgx.Row) (productCheckoutConfigurationRecord, error) {
 	var record productCheckoutConfigurationRecord
 	var raw []byte
-	err := row.Scan(&record.ProductID, &record.Environment, &raw, &record.Version, &record.CreatedAt, &record.UpdatedAt)
+	err := row.Scan(&record.ProductID, &record.Environment, &record.BaseURL, &raw, &record.Version, &record.CreatedAt, &record.UpdatedAt)
 	if err != nil {
 		return record, err
 	}
@@ -85,7 +95,7 @@ func (a *API) listProductCheckoutConfigurations(w http.ResponseWriter, r *http.R
 		writeError(w, http.StatusBadRequest, "invalid product id")
 		return
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT product_id,environment,return_urls,version,created_at,updated_at
+	rows, err := a.pool.Query(r.Context(), `SELECT product_id,environment,base_url,return_urls,version,created_at,updated_at
 		FROM product_checkout_configurations WHERE product_id=$1 ORDER BY environment`, productID)
 	if err != nil {
 		writeDBError(w, err)
@@ -132,7 +142,7 @@ func (a *API) putProductCheckoutConfiguration(w http.ResponseWriter, r *http.Req
 		if err := tx.QueryRow(r.Context(), `SELECT slug FROM products WHERE id=$1 FOR UPDATE`, productID).Scan(&product); err != nil {
 			return err
 		}
-		if err := validateCheckoutConfiguration(product, a.hostedCheckout.fallbackURL, input); err != nil {
+		if err := validateCheckoutConfiguration(product, input); err != nil {
 			return catalogueValidationError{err.Error()}
 		}
 		raw, err := json.Marshal(input.ReturnURLs)
@@ -141,26 +151,26 @@ func (a *API) putProductCheckoutConfiguration(w http.ResponseWriter, r *http.Req
 		}
 		var before map[string]any
 		if input.ExpectedVersion == 0 {
-			saved, err = scanProductCheckoutConfiguration(tx.QueryRow(r.Context(), `INSERT INTO product_checkout_configurations(product_id,environment,return_urls)
-				VALUES($1,$2,$3::jsonb) RETURNING product_id,environment,return_urls,version,created_at,updated_at`, productID, input.Environment, raw))
+			saved, err = scanProductCheckoutConfiguration(tx.QueryRow(r.Context(), `INSERT INTO product_checkout_configurations(product_id,environment,base_url,return_urls)
+				VALUES($1,$2,$3,$4::jsonb) RETURNING product_id,environment,base_url,return_urls,version,created_at,updated_at`, productID, input.Environment, input.BaseURL, raw))
 		} else {
 			var previous productCheckoutConfigurationRecord
-			previous, err = scanProductCheckoutConfiguration(tx.QueryRow(r.Context(), `SELECT product_id,environment,return_urls,version,created_at,updated_at
+			previous, err = scanProductCheckoutConfiguration(tx.QueryRow(r.Context(), `SELECT product_id,environment,base_url,return_urls,version,created_at,updated_at
 				FROM product_checkout_configurations WHERE product_id=$1 AND environment=$2 FOR UPDATE`, productID, input.Environment))
 			if err == nil {
 				if previous.Version != input.ExpectedVersion {
 					return errCatalogueVersionConflict
 				}
-				before = map[string]any{"environment": previous.Environment, "return_urls": previous.ReturnURLs, "version": previous.Version}
+				before = map[string]any{"environment": previous.Environment, "base_url": previous.BaseURL, "return_urls": previous.ReturnURLs, "version": previous.Version}
 				saved, err = scanProductCheckoutConfiguration(tx.QueryRow(r.Context(), `UPDATE product_checkout_configurations
-					SET return_urls=$3::jsonb,version=version+1,updated_at=now() WHERE product_id=$1 AND environment=$2
-					RETURNING product_id,environment,return_urls,version,created_at,updated_at`, productID, input.Environment, raw))
+					SET base_url=$3,return_urls=$4::jsonb,version=version+1,updated_at=now() WHERE product_id=$1 AND environment=$2
+					RETURNING product_id,environment,base_url,return_urls,version,created_at,updated_at`, productID, input.Environment, input.BaseURL, raw))
 			}
 		}
 		if err != nil {
 			return err
 		}
-		after := map[string]any{"environment": saved.Environment, "return_urls": saved.ReturnURLs, "version": saved.Version}
+		after := map[string]any{"environment": saved.Environment, "base_url": saved.BaseURL, "return_urls": saved.ReturnURLs, "version": saved.Version}
 		return a.writeCatalogueAudit(r.Context(), tx, "checkout_configuration.update", "product_checkout_configuration", productID, before, after)
 	})
 	if err != nil {

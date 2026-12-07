@@ -681,19 +681,24 @@ func (a *API) writeTransitionWithToken(w http.ResponseWriter, r *http.Request, i
 	var transitionID, productID, planID uuid.UUID
 	var subscriptionID, paymentID *uuid.UUID
 	var operation, effective, status, planFamilyID, planName, productSlug string
-	var failureCode, successURL, cancelURL *string
+	var failureCode, checkoutBaseURL, successURL, cancelURL *string
 	var revision, policyVersion int64
 	var checkoutExpiryPtr, effectiveAtPtr *time.Time
 	err = a.pool.QueryRow(r.Context(), `SELECT t.id,t.product_id,t.subscription_id,t.target_plan_id,t.target_plan_family_id,t.operation,t.effective,t.status,t.target_plan_name,
 		t.checkout_expires_at,t.effective_at,t.failure_code,p.id,
-		COALESCE(br.revision,1),pr.slug,t.billing_policy_version,t.success_url,t.cancel_url
+		COALESCE(br.revision,1),pr.slug,t.billing_policy_version,t.success_url,t.cancel_url,cs.checkout_base_url
 		FROM subscription_transitions t
 		JOIN products pr ON pr.id=t.product_id
 		LEFT JOIN payments p ON p.transition_id=t.id
+		LEFT JOIN LATERAL (
+			SELECT checkout_base_url FROM checkout_sessions
+			WHERE subscription_transition_id=t.id
+			ORDER BY created_at DESC LIMIT 1
+		) cs ON true
 		LEFT JOIN billing_state_revisions br ON br.account_id=t.account_id AND br.product_id=t.product_id
 		WHERE t.id=$1 AND t.account_id=$2`, id, accountID).Scan(&transitionID, &productID, &subscriptionID, &planID, &planFamilyID, &operation, &effective,
 		&status, &planName, &checkoutExpiryPtr, &effectiveAtPtr, &failureCode, &paymentID, &revision, &productSlug,
-		&policyVersion, &successURL, &cancelURL)
+		&policyVersion, &successURL, &cancelURL, &checkoutBaseURL)
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -707,8 +712,8 @@ func (a *API) writeTransitionWithToken(w http.ResponseWriter, r *http.Request, i
 	}
 	if paymentID != nil {
 		if checkoutToken != "" && status == string(checkout.StatusRequiresPayment) && checkoutExpiryPtr != nil &&
-			successURL != nil && cancelURL != nil && time.Now().UTC().Before(*checkoutExpiryPtr) {
-			hosted := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+checkoutToken, *checkoutExpiryPtr, *successURL, *cancelURL)
+			checkoutBaseURL != nil && successURL != nil && cancelURL != nil && time.Now().UTC().Before(*checkoutExpiryPtr) {
+			hosted := checkout.NewHostedCheckout(*checkoutBaseURL+"/session/"+checkoutToken, *checkoutExpiryPtr, *successURL, *cancelURL)
 			result.Checkout = &hosted
 		}
 	}

@@ -72,7 +72,7 @@ func launchDaybookSubscriptionCheckout(t *testing.T, h *testkit.HTTP, checkoutUR
 	if checkoutToken == "" || checkoutToken == parsed.Path {
 		t.Fatal("Daybook subscription checkout URL has no opaque token")
 	}
-	headers := http.Header{"Authorization": []string{"Checkout " + checkoutToken}}
+	headers := testkit.HostedCheckoutHeaders(t, checkoutURL)
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", headers)
 	launchRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "", headers)
 	var launch struct {

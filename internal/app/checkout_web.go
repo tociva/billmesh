@@ -14,19 +14,15 @@ import (
 
 var checkoutReleaseIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
-// CheckoutWebConfig defines the isolated checkout authority and the public
-// asset origin accepted for future merchant branding. Checkout HTML, CSS, and
-// JavaScript are embedded in the Go binary.
+// CheckoutWebConfig defines the API authority and build identifier. Checkout
+// origins come from catalogue configuration, and browser assets are embedded.
 type CheckoutWebConfig struct {
-	APIHost      string
-	CheckoutHost string
-	AssetOrigin  string
-	ReleaseID    string
+	APIHost   string
+	ReleaseID string
 }
 
 type checkoutWebRuntime struct {
-	apiHost, checkoutHost  string
-	assetOrigin, releaseID string
+	apiHost, releaseID string
 }
 
 func (a *API) ConfigureCheckoutWeb(config CheckoutWebConfig) error {
@@ -37,23 +33,10 @@ func (a *API) ConfigureCheckoutWeb(config CheckoutWebConfig) error {
 	if err != nil {
 		return errors.New("BILLMESH_API_PUBLIC_HOST must be a normalized hostname")
 	}
-	checkoutHost, err := normalizeConfiguredHost(config.CheckoutHost)
-	if err != nil || checkoutHost == "" {
-		return errors.New("BILLMESH_CHECKOUT_PUBLIC_HOST must be a normalized hostname")
-	}
-	if apiHost != "" && apiHost == checkoutHost {
-		return errors.New("API and checkout public hosts must be different")
-	}
-	assetOrigin, err := normalizedHTTPSOrigin(config.AssetOrigin)
-	if err != nil {
-		return errors.New("CHECKOUT_ASSET_ORIGIN must be an HTTPS origin")
-	}
 	if !checkoutReleaseIDPattern.MatchString(config.ReleaseID) {
 		return errors.New("CHECKOUT_RELEASE_ID is invalid")
 	}
-	a.checkoutWeb = &checkoutWebRuntime{
-		apiHost: apiHost, checkoutHost: checkoutHost, assetOrigin: assetOrigin, releaseID: config.ReleaseID,
-	}
+	a.checkoutWeb = &checkoutWebRuntime{apiHost: apiHost, releaseID: config.ReleaseID}
 	return nil
 }
 
@@ -72,22 +55,39 @@ func normalizeConfiguredHost(raw string) (string, error) {
 	return raw, nil
 }
 
-func normalizedHTTPSOrigin(raw string) (string, error) {
+func normalizedCheckoutOrigin(raw string) (string, error) {
 	origin, err := normalizedHTTPOrigin(raw)
-	if err != nil || !strings.HasPrefix(origin, "https://") {
-		return "", errors.New("origin must use HTTPS")
+	if err != nil {
+		return "", err
 	}
-	return origin, nil
+	parsed, _ := url.Parse(origin)
+	localIP := net.ParseIP(parsed.Hostname())
+	if parsed.Scheme == "https" || (parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || (localIP != nil && localIP.IsLoopback()))) {
+		return origin, nil
+	}
+	return "", errors.New("origin must use HTTPS except on localhost")
 }
 
 func normalizedHTTPOrigin(raw string) (string, error) {
-	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" || raw != strings.TrimRight(strings.TrimSpace(raw), "/") {
+		return "", errors.New("origin is not normalized")
+	}
 	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.Opaque != "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", errors.New("origin is invalid")
 	}
-	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "api")) {
-		return "", errors.New("origin scheme is invalid")
+	if parsed.Scheme != strings.ToLower(parsed.Scheme) || parsed.Host != strings.ToLower(parsed.Host) || strings.HasSuffix(parsed.Hostname(), ".") {
+		return "", errors.New("origin scheme and host must be normalized lowercase")
+	}
+	for _, char := range parsed.Hostname() {
+		if char > 127 {
+			return "", errors.New("origin host must use normalized ASCII")
+		}
+	}
+	for _, label := range strings.Split(parsed.Hostname(), ".") {
+		if label == "" || strings.HasPrefix(label, "xn--") {
+			return "", errors.New("origin host is ambiguous")
+		}
 	}
 	return raw, nil
 }
@@ -118,24 +118,24 @@ func (a *API) routePublicHosts(api http.Handler) http.Handler {
 			api.ServeHTTP(w, r)
 			return
 		}
-		switch host {
-		case a.checkoutWeb.apiHost:
+		if host == a.checkoutWeb.apiHost {
 			api.ServeHTTP(w, r)
-		case a.checkoutWeb.checkoutHost:
-			if isHostedCheckoutAPIRequest(r) {
-				api.ServeHTTP(w, r)
+			return
+		}
+		if isHostedCheckoutAPIRequest(r) {
+			api.ServeHTTP(w, r)
+			return
+		}
+		for _, prefix := range []string{"/v1/", "/api/", "/docs", "/openapi.yaml"} {
+			if strings.HasPrefix(r.URL.Path, prefix) {
+				http.NotFound(w, r)
 				return
 			}
-			for _, prefix := range []string{"/v1/", "/api/", "/docs", "/openapi.yaml"} {
-				if strings.HasPrefix(r.URL.Path, prefix) {
-					http.NotFound(w, r)
-					return
-				}
-			}
-			a.serveCheckoutWeb(w, r)
-		default:
-			http.Error(w, "unrecognized public host", http.StatusMisdirectedRequest)
 		}
+		if a.serveCheckoutWebIfMatched(w, r) {
+			return
+		}
+		http.Error(w, "unrecognized public host", http.StatusMisdirectedRequest)
 	})
 }
 
@@ -169,7 +169,7 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 	if err := checkout.ApplyHostedSecurityHeaders(w.Header(), checkout.AdapterBrowserPolicy{
 		ScriptOrigins:  []string{"https://checkout.razorpay.com"},
 		FrameOrigins:   []string{"https://api.razorpay.com", "https://checkout.razorpay.com"},
-		ImageOrigins:   []string{a.checkoutWeb.assetOrigin, "https://cdn.razorpay.com"},
+		ImageOrigins:   []string{"https://cdn.razorpay.com"},
 		ConnectOrigins: []string{"https://api.razorpay.com"},
 	}); err != nil {
 		http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
@@ -186,7 +186,6 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/config/config.json" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"apiBaseUrl": a.hostedCheckout.baseURL, "assetOrigins": []string{a.checkoutWeb.assetOrigin},
 			"pollDelaysMs": []int{1000, 2000, 5000}, "releaseId": a.checkoutWeb.releaseID,
 		})
 		return
@@ -198,6 +197,11 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 	templateName := ""
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/session/"):
+		token := strings.TrimPrefix(r.URL.Path, "/session/")
+		if _, err := a.loadHostedCheckoutSession(r, token); err != nil {
+			http.NotFound(w, r)
+			return
+		}
 		templateName = "checkout.html"
 	case r.URL.Path == "/return-unavailable":
 		templateName = "return-unavailable.html"

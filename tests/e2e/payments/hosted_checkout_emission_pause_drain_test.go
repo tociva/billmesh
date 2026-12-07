@@ -25,7 +25,10 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 	applicationToken := h.IssueToken(t, evidence.Organization, "daybook", []string{"billing:read", "billing:write"}, map[string]any{
 		"environment": "development", "client_id": "billmesh-global-admin-test",
 	})
-	checkoutHeaders := http.Header{"Authorization": []string{"Checkout " + evidence.CheckoutToken}}
+	checkoutHeaders := http.Header{
+		"Authorization": []string{"Checkout " + evidence.CheckoutToken},
+		"Host":          []string{evidence.CheckoutHost},
+	}
 	h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", checkoutHeaders)
 	launchRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "", checkoutHeaders)
 	var launch struct {
@@ -129,7 +132,7 @@ func readEmissionPauseEvidence(t *testing.T) emissionPauseEvidence {
 	if err := json.Unmarshal(raw, &evidence); err != nil {
 		t.Fatal(err)
 	}
-	if evidence.Organization == "" || evidence.CreditPackID == "" || evidence.PurchaseID == "" || evidence.CheckoutToken == "" {
+	if evidence.Organization == "" || evidence.CreditPackID == "" || evidence.PurchaseID == "" || evidence.CheckoutToken == "" || evidence.CheckoutHost == "" {
 		t.Fatal("emission-pause evidence is incomplete")
 	}
 	return evidence

@@ -223,7 +223,7 @@ func TestRazorpayConfigStructuredLogValueRedactsSecrets(t *testing.T) {
 }
 
 func TestLoadIncludesRazorpayConfiguration(t *testing.T) {
-	setRequiredHostedCheckoutEnvironment(t)
+	setRequiredProviderEnvironment(t)
 	t.Setenv("DATABASE_URL", "postgres://example")
 	setRazorpayEnvironment(t, "development", "rzp_test_billmesh")
 	config, err := Load()

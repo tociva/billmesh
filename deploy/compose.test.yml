@@ -96,8 +96,6 @@ services:
       RAZORPAY_ACCOUNT_ID: acc_billmesh_test
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET: test-previous-webhook-secret
       RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT: "2099-01-01T00:00:00Z"
-      HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
-      HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       CHECKOUT_RELEASE_ID: test-runtime
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       AUTH_FAILURES_PER_MINUTE: "1000"
@@ -127,8 +125,6 @@ services:
       RAZORPAY_KEY_SECRET: test-provider-secret
       RAZORPAY_WEBHOOK_SECRET: test-webhook-secret
       RAZORPAY_ACCOUNT_ID: acc_billmesh_test
-      HOSTED_CHECKOUT_BASE_URL: https://checkout.billme.sh
-      HOSTED_CHECKOUT_TOKEN_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       WEBHOOK_ALLOWED_PRIVATE_HOSTS: mock-external
       SSL_CERT_FILE: /certs/ca.crt
     volumes:

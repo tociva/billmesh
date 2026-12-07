@@ -3,6 +3,7 @@ package checkout
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -141,12 +142,24 @@ func TestCheckoutTokenRejectsExpiredRevokedReplayedEnumeratedAndCrossTenantUse(t
 	})
 }
 
+func TestCheckoutTokenFormatIsStrictAndFixedLength(t *testing.T) {
+	valid := "v1." + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, checkoutTokenRandomBytes))
+	if err := ValidateTokenFormat(valid, CheckoutTokenVersion); err != nil {
+		t.Fatalf("valid opaque token was rejected: %v", err)
+	}
+	for _, candidate := range []string{
+		"", "v1", "v2." + strings.TrimPrefix(valid, "v1."), "v1.short",
+		valid + "A", valid + ".extra", "v1." + strings.Repeat("!", 43),
+	} {
+		if !errors.Is(ValidateTokenFormat(candidate, CheckoutTokenVersion), ErrCheckoutTokenInvalid) {
+			t.Fatalf("malformed checkout token was accepted: %q", candidate)
+		}
+	}
+}
+
 func testTokenManager(t *testing.T, now time.Time, random []byte) *TokenManager {
 	t.Helper()
-	manager, err := NewTokenManager(bytes.Repeat([]byte("k"), sha256.Size))
-	if err != nil {
-		t.Fatal(err)
-	}
+	manager := NewTokenManager()
 	manager.random = bytes.NewReader(random)
 	manager.now = func() time.Time { return now }
 	return manager

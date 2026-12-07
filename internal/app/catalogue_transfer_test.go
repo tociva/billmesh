@@ -58,6 +58,7 @@ func TestCatalogueTransferValidatesCheckoutConfigurations(t *testing.T) {
 	transfer := validCatalogueTransferForTest(4)
 	transfer.Products[0].CheckoutConfigurations = []catalogueTransferCheckoutConfiguration{{
 		Environment: "production",
+		BaseURL:     "https://checkout.example",
 		ReturnURLs:  []string{"https://app.example/billing/success", "https://app.example/billing/cancel"},
 	}}
 

@@ -27,7 +27,6 @@ type Config struct {
 	MutationBurst                    int
 	RazorpayRawPayloadRetention      time.Duration
 	Razorpay                         RazorpayConfig
-	HostedCheckout                   HostedCheckoutConfig
 	BFF                              BrowserAuthConfig
 }
 
@@ -101,9 +100,6 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if c.Razorpay, err = loadRazorpay(); err != nil {
-		return Config{}, err
-	}
-	if c.HostedCheckout, err = loadHostedCheckout(); err != nil {
 		return Config{}, err
 	}
 	if c.BFF, err = loadBrowserAuth(); err != nil {

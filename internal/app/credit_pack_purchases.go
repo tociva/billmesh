@@ -252,19 +252,19 @@ func (a *API) writeCreditPackPurchaseWithToken(w http.ResponseWriter, r *http.Re
 	}
 	var result creditPackPurchaseResponse
 	var expiresAt time.Time
-	var successURL, cancelURL string
+	var checkoutBaseURL, successURL, cancelURL string
 	err = a.pool.QueryRow(r.Context(), `SELECT cp.id,cp.credit_pack_id,cp.credits,cp.status,cp.failure_code,cp.revision,
-		cs.expires_at,cs.success_url,cs.cancel_url
+		cs.expires_at,cs.checkout_base_url,cs.success_url,cs.cancel_url
 		FROM credit_pack_purchases cp JOIN checkout_sessions cs ON cs.credit_pack_purchase_id=cp.id
 		WHERE cp.id=$1 AND cp.account_id=$2`, id, accountID).Scan(&result.ID, &result.CreditPackID, &result.Credits,
-		&result.Status, &result.FailureCode, &result.Revision, &expiresAt, &successURL, &cancelURL)
+		&result.Status, &result.FailureCode, &result.Revision, &expiresAt, &checkoutBaseURL, &successURL, &cancelURL)
 	if err != nil {
 		a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "read_purchase", err)
 		writeDBError(w, err)
 		return
 	}
 	if token != "" && result.Status == string(checkout.StatusRequiresPayment) && time.Now().UTC().Before(expiresAt) {
-		hosted := checkout.NewHostedCheckout(a.hostedCheckout.baseURL+"/session/"+token, expiresAt, successURL, cancelURL)
+		hosted := checkout.NewHostedCheckout(checkoutBaseURL+"/session/"+token, expiresAt, successURL, cancelURL)
 		result.Checkout = &hosted
 	}
 	if etag, err := checkout.ResourceETag("credit-pack-purchase", result.ID, result.Revision); err == nil {

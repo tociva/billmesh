@@ -70,7 +70,8 @@ func TestSeedHostedCheckoutBeforeEmissionPause(t *testing.T) {
 	}
 
 	writeEmissionPauseEvidence(t, emissionPauseEvidence{
-		Organization: organization, CreditPackID: packID, PurchaseID: created.ID, CheckoutToken: checkoutToken,
+		Organization: organization, CreditPackID: packID, PurchaseID: created.ID,
+		CheckoutToken: checkoutToken, CheckoutHost: parsed.Host,
 	})
 }
 

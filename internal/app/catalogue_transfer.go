@@ -40,6 +40,7 @@ type catalogueTransferProduct struct {
 
 type catalogueTransferCheckoutConfiguration struct {
 	Environment string   `json:"environment"`
+	BaseURL     string   `json:"base_url"`
 	ReturnURLs  []string `json:"return_urls"`
 }
 
@@ -211,7 +212,7 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 				Actors:             configuration.Actors,
 			})
 		}
-		checkoutRows, err := tx.Query(r.Context(), `SELECT environment,return_urls FROM product_checkout_configurations WHERE product_id=$1 ORDER BY environment`, item.id)
+		checkoutRows, err := tx.Query(r.Context(), `SELECT environment,base_url,return_urls FROM product_checkout_configurations WHERE product_id=$1 ORDER BY environment`, item.id)
 		if err != nil {
 			writeDBError(w, err)
 			return
@@ -219,7 +220,7 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 		for checkoutRows.Next() {
 			var configuration catalogueTransferCheckoutConfiguration
 			var raw []byte
-			if err := checkoutRows.Scan(&configuration.Environment, &raw); err != nil {
+			if err := checkoutRows.Scan(&configuration.Environment, &configuration.BaseURL, &raw); err != nil {
 				checkoutRows.Close()
 				writeDBError(w, err)
 				return
@@ -324,14 +325,14 @@ func (a *API) importCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, configuration := range product.CheckoutConfigurations {
 				normalized := normalizeCheckoutConfiguration(productCheckoutConfigurationInput{
-					Environment: configuration.Environment, ReturnURLs: configuration.ReturnURLs,
+					Environment: configuration.Environment, BaseURL: configuration.BaseURL, ReturnURLs: configuration.ReturnURLs,
 				})
 				raw, err := json.Marshal(normalized.ReturnURLs)
 				if err != nil {
 					return err
 				}
-				if _, err := tx.Exec(r.Context(), `INSERT INTO product_checkout_configurations(product_id,environment,return_urls) VALUES($1,$2,$3::jsonb)`,
-					productID, normalized.Environment, raw); err != nil {
+				if _, err := tx.Exec(r.Context(), `INSERT INTO product_checkout_configurations(product_id,environment,base_url,return_urls) VALUES($1,$2,$3,$4::jsonb)`,
+					productID, normalized.Environment, normalized.BaseURL, raw); err != nil {
 					return err
 				}
 				result.CheckoutConfigurations++
@@ -541,13 +542,13 @@ func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffect
 			result.CheckoutConfigurations++
 			configurationPath := fmt.Sprintf("%s/checkout_configurations/%d", path, configurationIndex)
 			normalized := normalizeCheckoutConfiguration(productCheckoutConfigurationInput{
-				Environment: configuration.Environment, ReturnURLs: configuration.ReturnURLs,
+				Environment: configuration.Environment, BaseURL: configuration.BaseURL, ReturnURLs: configuration.ReturnURLs,
 			})
 			if seenCheckoutEnvironments[normalized.Environment] {
 				result.Issues = append(result.Issues, transferIssue(configurationPath+"/environment", "duplicate_checkout_environment", "Checkout configuration environments must be unique."))
 			}
 			seenCheckoutEnvironments[normalized.Environment] = true
-			if err := validateCheckoutConfiguration(slug, "https://checkout.billme.sh/return-unavailable", normalized); err != nil {
+			if err := validateCheckoutConfiguration(slug, normalized); err != nil {
 				result.Issues = append(result.Issues, transferIssue(configurationPath, "invalid_checkout_configuration", err.Error()))
 			}
 		}

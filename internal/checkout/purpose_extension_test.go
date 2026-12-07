@@ -88,10 +88,7 @@ func TestPaidPurposeParitySuite(t *testing.T) {
 			}
 
 			now := time.Now().UTC()
-			manager, err := NewTokenManager([]byte("0123456789abcdef0123456789abcdef"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			manager := NewTokenManager()
 			binding := TokenBinding{
 				Application: "test-app", Environment: "test", AccountID: request.AccountID,
 				SessionID: request.SessionID, ExpiresAt: now.Add(time.Minute), Version: CheckoutTokenVersion,

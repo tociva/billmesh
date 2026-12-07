@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -288,14 +289,10 @@ func benchmarkHostedCheckoutReadsLaunchAndPolling(b *testing.B, f *fixture) {
 	benchmarkRequests(b, true, func() error {
 		index := int(next.Add(1) - 1)
 		purchase := purchases[index]
-		token, err := hostedToken(purchase.Checkout.URL)
-		if err != nil {
-			return err
-		}
-		if status, raw, err := f.requestHosted(token, http.MethodGet, "/v1/hosted-checkout/session", nil); err != nil || status != http.StatusOK {
+		if status, raw, err := f.requestHosted(purchase.Checkout.URL, http.MethodGet, "/v1/hosted-checkout/session", nil); err != nil || status != http.StatusOK {
 			return fmt.Errorf("hosted session read: status=%d err=%v body=%s", status, err, raw)
 		}
-		if status, raw, err := f.requestHosted(token, http.MethodPost, "/v1/hosted-checkout/session/launch", nil); err != nil || status != http.StatusOK {
+		if status, raw, err := f.requestHosted(purchase.Checkout.URL, http.MethodPost, "/v1/hosted-checkout/session/launch", nil); err != nil || status != http.StatusOK {
 			return fmt.Errorf("hosted launch: status=%d err=%v body=%s", status, err, raw)
 		}
 		return f.expect(http.StatusOK, http.MethodGet, "/v1/credit-pack-purchases/"+purchase.ID, nil)
@@ -671,7 +668,7 @@ func hostedToken(raw string) (string, error) {
 	return strings.TrimPrefix(parsed.Path, prefix), nil
 }
 
-func (f *fixture) requestHosted(token, method, path string, body any) (int, []byte, error) {
+func (f *fixture) requestHosted(checkoutURL, method, path string, body any) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -684,6 +681,15 @@ func (f *fixture) requestHosted(token, method, path string, body any) (int, []by
 	if err != nil {
 		return 0, nil, err
 	}
+	parsedCheckout, err := url.Parse(checkoutURL)
+	if err != nil || parsedCheckout.Host == "" {
+		return 0, nil, errors.New("hosted checkout URL has no host")
+	}
+	token, err := hostedToken(checkoutURL)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Host = parsedCheckout.Host
 	req.Header.Set("Authorization", "Checkout "+token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

@@ -35,13 +35,14 @@ active. Replace runbook URLs with the deployment's documentation URL and bind
 every alert owner to a monitored rotation before enabling traffic.
 
 Hosted checkout is an always-on Billmesh capability. Every API and worker
-deployment must provide `HOSTED_CHECKOUT_BASE_URL`,
-`HOSTED_CHECKOUT_TOKEN_KEY`, and the complete Razorpay configuration; startup
-fails when any required value is missing or invalid. There are no runtime
-feature, UI, response-emission, provider-selection, or consumer rollout flags.
+deployment must provide the complete Razorpay configuration; startup fails
+when any required provider value is missing or invalid. Checkout bearer tokens
+are opaque random handles whose SHA-256 hashes are stored in PostgreSQL, so no
+checkout signing or master key is configured. There are no runtime feature, UI,
+response-emission, provider-selection, or consumer rollout flags.
 
-Exact success and cancellation URLs are catalogue data. Configure them for each
-product and environment through
+The checkout base URL and exact success and cancellation URLs are catalogue
+data. Configure them for each product and environment through
 `PUT /v1/admin/products/{id}/checkout-configurations/{environment}` before
 making paid offers available. Catalogue schema v4 exports and imports these
 records with the product, so deployment secrets never contain application names
@@ -327,10 +328,10 @@ KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
   ./tools/api/ci/bootstrap-development-config.sh
 ```
 
-Populate the required hosted-checkout base URL and token key plus Razorpay
-test-mode credentials in `tmp/development.env`. Configure product return URLs
-through the Admin API or a catalogue schema v4 import after deployment; they do
-not belong in the runtime environment.
+Populate the Razorpay test-mode credentials in `tmp/development.env`. Configure
+each product's checkout base URL and return URLs through the Admin API or a
+catalogue schema v4 import after deployment; they do not belong in the runtime
+environment.
 
 The script fills AWS outputs, fixed Billmesh development values, and
 `KUBECONFIG_BASE64` without printing secret values. Manually replace the

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ type hostedCheckoutSessionRow struct {
 	state, purpose           string
 	failureCode              *string
 	expiresAt                time.Time
+	checkoutBaseURL          string
 	successURL, cancelURL    string
 	branding                 []byte
 	providerObject           *string
@@ -50,15 +52,6 @@ func (a *API) hostedCheckoutHTTP(next http.Handler) http.Handler {
 			http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		if a.hostedCheckoutConfigured() {
-			origin := r.Header.Get("Origin")
-			if origin == a.hostedCheckout.baseURL {
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
-			}
-		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -84,18 +77,21 @@ func checkoutBearer(r *http.Request) (string, bool) {
 	return value, value != "" && !strings.ContainsAny(value, " \t\r\n")
 }
 
-func (a *API) loadHostedCheckoutSession(ctx context.Context, token string) (hostedCheckoutSessionRow, error) {
+func (a *API) loadHostedCheckoutSession(r *http.Request, token string) (hostedCheckoutSessionRow, error) {
 	if !a.hostedCheckoutConfigured() {
+		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
+	}
+	if err := checkout.ValidateTokenFormat(token, checkout.CheckoutTokenVersion); err != nil {
 		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
 	}
 	hash := sha256.Sum256([]byte(token))
 	var row hostedCheckoutSessionRow
-	err := a.pool.QueryRow(ctx, `SELECT cs.id,cs.account_id,cs.payment_id,cs.subscription_transition_id,cs.credit_pack_purchase_id,
+	err := a.pool.QueryRow(r.Context(), `SELECT cs.id,cs.account_id,cs.payment_id,cs.subscription_transition_id,cs.credit_pack_purchase_id,
 		cs.application,cs.environment,cs.state,cs.purpose,cs.failure_code,
-		cs.expires_at,cs.success_url,cs.cancel_url,cs.branding_snapshot,p.provider_object_id,cs.created_at,cs.token_version
+		cs.expires_at,cs.checkout_base_url,cs.success_url,cs.cancel_url,cs.branding_snapshot,p.provider_object_id,cs.created_at,cs.token_version
 		FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id WHERE cs.token_hash=$1`, hash[:]).Scan(
 		&row.id, &row.accountID, &row.paymentID, &row.transitionID, &row.purchaseID, &row.application, &row.environment, &row.state, &row.purpose,
-		&row.failureCode, &row.expiresAt, &row.successURL, &row.cancelURL, &row.branding, &row.providerObject,
+		&row.failureCode, &row.expiresAt, &row.checkoutBaseURL, &row.successURL, &row.cancelURL, &row.branding, &row.providerObject,
 		&row.createdAt, &row.tokenVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
@@ -111,7 +107,24 @@ func (a *API) loadHostedCheckoutSession(ctx context.Context, token string) (host
 	if err := a.hostedCheckout.tokens.Validate(token, record, binding, time.Now().UTC()); err != nil {
 		return hostedCheckoutSessionRow{}, err
 	}
+	if !checkoutRequestMatchesBaseURL(r, row.checkoutBaseURL) {
+		return hostedCheckoutSessionRow{}, checkout.ErrCheckoutTokenInvalid
+	}
 	return row, nil
+}
+
+func checkoutRequestMatchesBaseURL(r *http.Request, baseURL string) bool {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Host == "" || !strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(r.Host), "."), parsed.Host) {
+		return false
+	}
+	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+		normalized, err := normalizedCheckoutOrigin(origin)
+		if err != nil || normalized != baseURL {
+			return false
+		}
+	}
+	return true
 }
 
 func (row hostedCheckoutSessionRow) view() (hostedCheckoutSessionView, error) {
@@ -137,7 +150,8 @@ func (a *API) hostedCheckoutSessionView(ctx context.Context, row hostedCheckoutS
 	}
 	policy, err := a.hostedReturnURLPolicy(ctx, row.application, row.environment)
 	if err != nil {
-		view.SuccessURL, view.CancelURL = a.hostedCheckout.fallbackURL, a.hostedCheckout.fallbackURL
+		fallback := row.checkoutBaseURL + "/return-unavailable"
+		view.SuccessURL, view.CancelURL = fallback, fallback
 		return view, nil
 	}
 	view.SuccessURL = policy.ResolveBeforeRedirect(row.successURL).URL
@@ -152,7 +166,7 @@ func (a *API) getHostedCheckoutSession(w http.ResponseWriter, r *http.Request) {
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
-	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	row, err := a.loadHostedCheckoutSession(r, token)
 	if err != nil {
 		status := http.StatusUnauthorized
 		reason := "invalid"
@@ -182,7 +196,7 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
-	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	row, err := a.loadHostedCheckoutSession(r, token)
 	if err != nil {
 		a.metrics.checkoutTokenRejected(checkoutTokenFailureReason(err))
 		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")
@@ -226,7 +240,7 @@ func (a *API) cancelHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeCodedError(w, http.StatusUnauthorized, "checkout_token_invalid", "checkout token is invalid")
 		return
 	}
-	row, err := a.loadHostedCheckoutSession(r.Context(), token)
+	row, err := a.loadHostedCheckoutSession(r, token)
 	if err != nil {
 		a.metrics.checkoutTokenRejected(checkoutTokenFailureReason(err))
 		writeCodedError(w, http.StatusGone, "checkout_token_invalid", "checkout token is invalid or expired")

@@ -87,17 +87,12 @@ func (a *API) ConfigureRazorpay(provider config.RazorpayConfig) {
 	a.providerEnvironment = provider.Environment
 }
 
-func (a *API) ConfigureHostedCheckout(hosted config.HostedCheckoutConfig) error {
+func (a *API) ConfigureHostedCheckout() error {
 	if a.provider == nil || !a.provider.Readiness(context.Background()).Healthy {
 		return errors.New("hosted checkout requires a healthy payment provider")
 	}
-	tokens, err := checkout.NewTokenManager(hosted.TokenKey)
-	if err != nil {
-		return err
-	}
 	a.hostedCheckout = &hostedCheckoutRuntime{
-		baseURL: hosted.BaseURL, tokens: tokens, provider: a.provider,
-		fallbackURL: hosted.BaseURL + "/return-unavailable",
+		tokens: checkout.NewTokenManager(), provider: a.provider,
 	}
 	return nil
 }

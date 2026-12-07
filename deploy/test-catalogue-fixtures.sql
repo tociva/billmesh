@@ -41,15 +41,15 @@ SET billing_policy = jsonb_set(
 )
 WHERE slug IN ('daybook', 'taskmesh');
 
-INSERT INTO product_checkout_configurations(product_id, environment, return_urls)
-SELECT id, environment, '["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]'::jsonb
+INSERT INTO product_checkout_configurations(product_id, environment, base_url, return_urls)
+SELECT id, environment, 'https://checkout.billme.sh', '["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]'::jsonb
 FROM products
 CROSS JOIN (VALUES ('production'), ('staging')) AS fixture(environment)
 WHERE slug = 'daybook'
 ON CONFLICT(product_id, environment) DO NOTHING;
 
-INSERT INTO product_checkout_configurations(product_id, environment, return_urls)
-SELECT id, 'production', '["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]'::jsonb
+INSERT INTO product_checkout_configurations(product_id, environment, base_url, return_urls)
+SELECT id, 'production', 'https://checkout.billme.sh', '["https://app.daybook.test/billing/success","https://app.daybook.test/billing/cancel"]'::jsonb
 FROM products
 WHERE slug = 'taskmesh'
 ON CONFLICT(product_id, environment) DO NOTHING;

@@ -42,6 +42,7 @@ func TestJOURNEYPRD001Through004CatalogueLifecycleAndSubscriptionSnapshots(t *te
 	}, admin))
 	h.RequireStatus(t, http.StatusOK, http.MethodPut, "/v1/admin/products/"+product.ID+"/checkout-configurations/production", map[string]any{
 		"environment": "production",
+		"base_url":    "https://checkout.billme.sh",
 		"return_urls": []string{"https://app.daybook.test/billing/success", "https://app.daybook.test/billing/cancel"},
 	}, admin)
 	plan := testkit.Decode[cataloguePlan](t, h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/admin/products/"+product.ID+"/plans", map[string]any{

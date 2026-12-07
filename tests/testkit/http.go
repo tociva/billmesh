@@ -85,6 +85,12 @@ func (h *HTTP) JSONWithHeaders(t *testing.T, method, path string, body any, toke
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	for name, values := range headers {
+		if strings.EqualFold(name, "Host") {
+			if len(values) == 1 {
+				req.Host = values[0]
+			}
+			continue
+		}
 		for _, value := range values {
 			req.Header.Add(name, value)
 		}
@@ -590,9 +596,9 @@ func launchHostedPayable(t *testing.T, h *HTTP, checkoutView *struct {
 // response. Amount and currency deliberately do not belong to provider config.
 func LaunchHostedCheckoutFixture(t *testing.T, h *HTTP, checkoutURL string) ProviderObjectFixture {
 	t.Helper()
-	checkoutToken := hostedCheckoutToken(t, checkoutURL)
+	checkoutHeaders := HostedCheckoutHeaders(t, checkoutURL)
 	sessionStatus, sessionRaw, _ := h.JSONWithHeaders(t, http.MethodGet, "/v1/hosted-checkout/session", nil, "",
-		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+		checkoutHeaders)
 	if sessionStatus != http.StatusOK {
 		t.Fatalf("read hosted checkout: want status %d, got %d: %s", http.StatusOK, sessionStatus, sessionRaw)
 	}
@@ -625,10 +631,21 @@ func LaunchHostedCheckoutFixture(t *testing.T, h *HTTP, checkoutURL string) Prov
 
 func LaunchHostedCheckout(t *testing.T, h *HTTP, checkoutURL string) (int, []byte) {
 	t.Helper()
-	checkoutToken := hostedCheckoutToken(t, checkoutURL)
 	status, raw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/hosted-checkout/session/launch", map[string]any{}, "",
-		http.Header{"Authorization": []string{"Checkout " + checkoutToken}})
+		HostedCheckoutHeaders(t, checkoutURL))
 	return status, raw
+}
+
+func HostedCheckoutHeaders(t *testing.T, checkoutURL string) http.Header {
+	t.Helper()
+	parsed, err := url.Parse(checkoutURL)
+	if err != nil || parsed.Host == "" {
+		t.Fatalf("hosted checkout URL has no host: %s", checkoutURL)
+	}
+	return http.Header{
+		"Authorization": []string{"Checkout " + hostedCheckoutToken(t, checkoutURL)},
+		"Host":          []string{parsed.Host},
+	}
 }
 
 func hostedCheckoutToken(t *testing.T, checkoutURL string) string {

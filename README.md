@@ -33,6 +33,7 @@ make quality
 | Document | Audience | Covers |
 | --- | --- | --- |
 | [Consumer integration guide](docs/how-to-use-billmesh.md) | Application teams | Responsibility boundaries, onboarding, subscriptions, snapshots, payments, and reconciliation |
+| [Application configuration guide](docs/application-configuration.md) | Application, catalogue, and platform teams | Environment handoff, IdNest mapping, redirect policy, checkout URLs, verification, and a Daybook example |
 | [OpenAPI contract](api/openapi.yaml) | API consumers and client authors | Complete endpoint, request, response, and schema contract |
 | [Public API surface](docs/public-api-surface.md) | Consumer SDK authors | Supported consumer operations and deliberately excluded routes |
 | [Catalogue transfer](docs/catalogue-transfer.md) | Product and catalogue administrators | Versioned import/export format, validation, delegated access, and safe promotion workflow |

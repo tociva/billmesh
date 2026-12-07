@@ -108,6 +108,13 @@ Every exact URL must be registered for its Billmesh product and environment
 before a paid offer is made available. Wildcard origins and arbitrary
 client-supplied URLs are not accepted.
 
+Registration has two gates. The URL origin must first appear in the product's
+`billing_policy.checkout.allowed_redirect_origins`; the complete URL must then
+match the product/environment checkout configuration below. Both failures use
+`checkout_redirect_not_allowed`, but their messages identify the failed gate.
+See [Application configuration for Billmesh](application-configuration.md) for
+the complete administrator procedure and troubleshooting table.
+
 An Admin client manages the record with:
 
 ```http
@@ -116,14 +123,19 @@ Content-Type: application/json
 
 {
   "environment": "production",
+  "base_url": "https://checkout.example",
   "return_urls": [
     "https://app.example/billing/success",
     "https://app.example/billing/cancel"
-  ]
+  ],
+  "expected_version": 0
 }
 ```
 
-Use `expected_version` when updating an existing record. The product slug must
+`base_url` is the origin that serves this product's checkout pages and API; it
+may differ for another product or environment. Use `expected_version: 0` only
+for creation; when updating, send the current record version and the complete
+replacement return URL list. The product slug must
 match the authenticated application claim used for checkout. Billmesh rejects
 unregistered URLs at resource creation and revalidates snapshotted URLs before
 returning them to the hosted browser. Catalogue schema v4 includes

@@ -1,7 +1,6 @@
 package checkout
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -18,7 +17,6 @@ import (
 const (
 	CheckoutTokenVersion     uint16 = 1
 	checkoutTokenRandomBytes        = 32
-	checkoutTokenMACBytes           = sha256.Size
 )
 
 var (
@@ -71,20 +69,16 @@ type IssuedToken struct {
 }
 
 type TokenManager struct {
-	key    []byte
 	random io.Reader
 	now    func() time.Time
 }
 
-func NewTokenManager(key []byte) (*TokenManager, error) {
-	if len(key) < sha256.Size {
-		return nil, errors.New("checkout token HMAC key must contain at least 256 bits")
-	}
-	return &TokenManager{key: append([]byte(nil), key...), random: rand.Reader, now: time.Now}, nil
+func NewTokenManager() *TokenManager {
+	return &TokenManager{random: rand.Reader, now: time.Now}
 }
 
 func (m *TokenManager) Issue(binding TokenBinding) (IssuedToken, error) {
-	if m == nil || len(m.key) < sha256.Size || m.random == nil || m.now == nil {
+	if m == nil || m.random == nil || m.now == nil {
 		return IssuedToken{}, errors.New("checkout token manager is not configured")
 	}
 	if err := binding.Validate(); err != nil {
@@ -99,10 +93,7 @@ func (m *TokenManager) Issue(binding TokenBinding) (IssuedToken, error) {
 		return IssuedToken{}, fmt.Errorf("generate checkout token: %w", err)
 	}
 	encodedHandle := base64.RawURLEncoding.EncodeToString(handle)
-	prefix := fmt.Sprintf("v%d.%s", binding.Version, encodedHandle)
-	mac := hmac.New(sha256.New, m.key)
-	_, _ = mac.Write([]byte(prefix))
-	value := prefix + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	value := fmt.Sprintf("v%d.%s", binding.Version, encodedHandle)
 	hash := sha256.Sum256([]byte(value))
 	return IssuedToken{
 		Value: value,
@@ -113,10 +104,10 @@ func (m *TokenManager) Issue(binding TokenBinding) (IssuedToken, error) {
 }
 
 func (m *TokenManager) Validate(value string, record TokenRecord, expected TokenBinding, at time.Time) error {
-	if m == nil || len(m.key) < sha256.Size {
+	if m == nil {
 		return ErrCheckoutTokenInvalid
 	}
-	if err := authenticateToken(value, record.Binding.Version, m.key); err != nil {
+	if err := ValidateTokenFormat(value, record.Binding.Version); err != nil {
 		return ErrCheckoutTokenInvalid
 	}
 	presentedHash := sha256.Sum256([]byte(value))
@@ -189,22 +180,15 @@ func RevokeToken(record *TokenRecord, at time.Time) error {
 	return nil
 }
 
-func authenticateToken(value string, version uint16, key []byte) error {
+// ValidateTokenFormat rejects malformed bearer values before any persistence
+// lookup. Checkout tokens are opaque, fixed-length handles.
+func ValidateTokenFormat(value string, version uint16) error {
 	parts := strings.Split(value, ".")
-	if len(parts) != 3 || parts[0] != fmt.Sprintf("v%d", version) {
+	if len(parts) != 2 || parts[0] != fmt.Sprintf("v%d", version) {
 		return ErrCheckoutTokenInvalid
 	}
 	handle, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || len(handle) != checkoutTokenRandomBytes {
-		return ErrCheckoutTokenInvalid
-	}
-	presentedMAC, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(presentedMAC) != checkoutTokenMACBytes {
-		return ErrCheckoutTokenInvalid
-	}
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(parts[0] + "." + parts[1]))
-	if !hmac.Equal(presentedMAC, mac.Sum(nil)) {
 		return ErrCheckoutTokenInvalid
 	}
 	return nil

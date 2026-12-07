@@ -24,7 +24,10 @@ func TestIssuedURLSurvivesUnifiedRuntimeRollback(t *testing.T) {
 		t.Fatal("HOSTED_CHECKOUT_WEB_URL is required")
 	}
 	assertWebRollbackRelease(t, checkoutWeb, "previous", evidence.CheckoutPath, evidence.CheckoutOrigin)
-	checkoutHeaders := http.Header{"Authorization": []string{"Checkout " + evidence.CheckoutToken}}
+	checkoutHeaders := http.Header{
+		"Authorization": []string{"Checkout " + evidence.CheckoutToken},
+		"Host":          []string{strings.TrimPrefix(evidence.CheckoutOrigin, "https://")},
+	}
 	sessionRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodGet, "/v1/hosted-checkout/session", nil, "", checkoutHeaders)
 	if !bytes.Contains(sessionRaw, []byte(`"state":"requires_payment"`)) {
 		t.Fatalf("issued token lost its authoritative state after web rollback: %s", sessionRaw)

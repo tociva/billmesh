@@ -23,13 +23,13 @@ func TestHostedCheckoutRunsInRealHTTPTopology(t *testing.T) {
 	assertTopologyResource(t, checkoutWeb+"/health.json", "application/json", `"status"`)
 	configRaw, configHeaders := readTopologyResource(t, checkoutWeb+"/config/config.json")
 	var runtimeConfig struct {
-		APIBaseURL string `json:"apiBaseUrl"`
+		ReleaseID string `json:"releaseId"`
 	}
 	if err := json.Unmarshal(configRaw, &runtimeConfig); err != nil {
 		t.Fatalf("decode checkout runtime configuration: %v", err)
 	}
-	if runtimeConfig.APIBaseURL != "https://checkout.billme.sh" {
-		t.Fatalf("checkout web app targets %q, want same-origin checkout API", runtimeConfig.APIBaseURL)
+	if runtimeConfig.ReleaseID == "" || strings.Contains(string(configRaw), "apiBaseUrl") {
+		t.Fatalf("checkout web app must use its catalogue-specific same origin: %s", configRaw)
 	}
 	if configHeaders.Get("Cache-Control") != "no-store" {
 		t.Fatalf("checkout runtime configuration is cacheable: %q", configHeaders.Get("Cache-Control"))
@@ -54,7 +54,7 @@ func TestHostedCheckoutRunsInRealHTTPTopology(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pageRaw, pageHeaders := readTopologyResource(t, checkoutWeb+publicCheckout.EscapedPath())
+	pageRaw, pageHeaders := readTopologyResourceWithHost(t, checkoutWeb+publicCheckout.EscapedPath(), publicCheckout.Host)
 	page := string(pageRaw)
 	if !strings.Contains(page, "Billmesh secure checkout") || !strings.Contains(page, "/assets/checkout.js") ||
 		strings.Contains(page, "billmesh-checkout-root") {
@@ -104,9 +104,20 @@ func assertTopologyResource(t *testing.T, target, contentType, contains string) 
 }
 
 func readTopologyResource(t *testing.T, target string) ([]byte, http.Header) {
+	return readTopologyResourceWithHost(t, target, "")
+}
+
+func readTopologyResourceWithHost(t *testing.T, target, host string) ([]byte, http.Header) {
 	t.Helper()
 	client := &http.Client{Timeout: 5 * time.Second}
-	response, err := client.Get(target)
+	request, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatalf("prepare GET %s: %v", target, err)
+	}
+	if host != "" {
+		request.Host = host
+	}
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatalf("GET %s: %v", target, err)
 	}
