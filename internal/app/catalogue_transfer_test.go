@@ -11,8 +11,8 @@ import (
 	"github.com/tociva/billmesh/internal/products"
 )
 
-func TestDaybookCatalogueV3IsValid(t *testing.T) {
-	raw, err := os.ReadFile("../../deploy/catalogues/daybook-catalogue.v3.json")
+func TestDaybookDevelopmentCatalogueV4IsValid(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/catalogues/daybook-catalogue.development.v4.json")
 	require.NoError(t, err)
 	var transfer catalogueTransfer
 	require.NoError(t, json.Unmarshal(raw, &transfer))
@@ -23,6 +23,7 @@ func TestDaybookCatalogueV3IsValid(t *testing.T) {
 	require.Equal(t, 5, result.Plans)
 	require.Equal(t, 1, result.CreditPacks)
 	require.Equal(t, 1, result.DelegatedAccess)
+	require.Equal(t, 1, result.CheckoutConfigurations)
 }
 
 func validCatalogueTransferForTest(version int) catalogueTransfer {

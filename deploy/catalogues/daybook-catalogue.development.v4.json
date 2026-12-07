@@ -1,6 +1,6 @@
 {
-  "schema_version": 3,
-  "exported_at": "2026-10-09T00:00:00.000Z",
+  "schema_version": 4,
+  "exported_at": "2026-12-07T00:00:00.000Z",
   "products": [
     {
       "slug": "daybook",
@@ -125,8 +125,7 @@
         },
         "checkout": {
           "allowed_redirect_origins": [
-            "https://app.daybook.cloud",
-            "https://console.billme.sh"
+            "https://app-dev.daybook.cloud"
           ],
           "presentation": "redirect",
           "recurring_mandate": false,
@@ -287,6 +286,15 @@
               "actor_type": "service",
               "enabled": true
             }
+          ]
+        }
+      ],
+      "checkout_configurations": [
+        {
+          "environment": "development",
+          "base_url": "https://api-dev.billme.sh",
+          "return_urls": [
+            "https://app-dev.daybook.cloud/app/management/subscription/payment-success"
           ]
         }
       ]
