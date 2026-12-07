@@ -1,6 +1,7 @@
 import type {
   BillingPolicy,
   CatalogueTransfer,
+  CatalogueTransferCheckoutConfiguration,
   CatalogueTransferCreditPack,
   CatalogueTransferDelegationConfiguration,
   CatalogueTransferPlan,
@@ -12,19 +13,21 @@ import type {
 
 export type {
   CatalogueTransfer,
+  CatalogueTransferCheckoutConfiguration,
   CatalogueTransferCreditPack,
   CatalogueTransferDelegationConfiguration,
   CatalogueTransferPlan,
   CatalogueTransferProduct,
 } from '@billmesh/domain';
 
-export const CATALOGUE_TRANSFER_SCHEMA_VERSION = 3 as const;
+export const CATALOGUE_TRANSFER_SCHEMA_VERSION = 4 as const;
 
 export interface CatalogueProductWithPlans {
   readonly product: Product;
   readonly plans: readonly Plan[];
   readonly creditPacks?: readonly CatalogueTransferCreditPack[];
   readonly delegatedAccess?: readonly CatalogueTransferDelegationConfiguration[];
+  readonly checkoutConfigurations?: readonly CatalogueTransferCheckoutConfiguration[];
 }
 
 export function buildCatalogueTransfer(
@@ -35,7 +38,13 @@ export function buildCatalogueTransfer(
     schema_version: CATALOGUE_TRANSFER_SCHEMA_VERSION,
     exported_at: exportedAt.toISOString(),
     products: records.map(
-      ({ product, plans, creditPacks = [], delegatedAccess = [] }) => ({
+      ({
+        product,
+        plans,
+        creditPacks = [],
+        delegatedAccess = [],
+        checkoutConfigurations = [],
+      }) => ({
         slug: product.slug,
         name: product.name,
         description: product.description,
@@ -44,6 +53,7 @@ export function buildCatalogueTransfer(
         active: product.active,
         credit_packs: creditPacks,
         delegated_access: delegatedAccess,
+        checkout_configurations: checkoutConfigurations,
         plans: plans.map((plan) => {
           const selectable = plan.selectable ?? true;
           return {
@@ -88,10 +98,11 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
   if (
     root['schema_version'] !== 1 &&
     root['schema_version'] !== 2 &&
+    root['schema_version'] !== 3 &&
     root['schema_version'] !== CATALOGUE_TRANSFER_SCHEMA_VERSION
   ) {
     throw new Error(
-      `Unsupported catalogue schema version. Expected 1, 2, or ${CATALOGUE_TRANSFER_SCHEMA_VERSION}.`,
+      `Unsupported catalogue schema version. Expected 1, 2, 3, or ${CATALOGUE_TRANSFER_SCHEMA_VERSION}.`,
     );
   }
   if (!Array.isArray(root['products'])) {
@@ -147,6 +158,18 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
       !Array.isArray(product['delegated_access'])
     ) {
       throw new Error(`${path}.delegated_access must be an array.`);
+    }
+    if (
+      root['schema_version'] === CATALOGUE_TRANSFER_SCHEMA_VERSION &&
+      !Array.isArray(product['checkout_configurations'])
+    ) {
+      throw new Error(`${path}.checkout_configurations must be an array.`);
+    }
+    if (
+      product['checkout_configurations'] !== undefined &&
+      !Array.isArray(product['checkout_configurations'])
+    ) {
+      throw new Error(`${path}.checkout_configurations must be an array.`);
     }
 
     const planSlugs = new Set<string>();
@@ -364,6 +387,56 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
       },
     );
 
+    const checkoutEnvironments = new Set<string>();
+    const checkoutConfigurations = (
+      product['checkout_configurations'] ?? []
+    ).map((configurationValue, configurationIndex) => {
+      const configurationPath = `${path}.checkout_configurations[${configurationIndex}]`;
+      const configuration = record(configurationValue, configurationPath);
+      const environment = requiredString(
+        configuration,
+        'environment',
+        configurationPath,
+      );
+      if (!/^[a-z][a-z0-9-]{0,62}$/.test(environment)) {
+        throw new Error(
+          `${configurationPath}.environment must be a lowercase, hyphenated identifier.`,
+        );
+      }
+      if (checkoutEnvironments.has(environment)) {
+        throw new Error(
+          `Duplicate checkout environment "${environment}" for product "${slug}".`,
+        );
+      }
+      checkoutEnvironments.add(environment);
+      if (!Array.isArray(configuration['return_urls'])) {
+        throw new Error(`${configurationPath}.return_urls must be an array.`);
+      }
+      const returnUrls = configuration['return_urls'].map(
+        (returnUrl, returnUrlIndex) => {
+          if (typeof returnUrl !== 'string' || !returnUrl.trim()) {
+            throw new Error(
+              `${configurationPath}.return_urls[${returnUrlIndex}] must be a non-empty string.`,
+            );
+          }
+          return returnUrl.trim();
+        },
+      );
+      if (returnUrls.length === 0) {
+        throw new Error(
+          `${configurationPath}.return_urls must contain at least one URL.`,
+        );
+      }
+      if (new Set(returnUrls).size !== returnUrls.length) {
+        throw new Error(`${configurationPath}.return_urls must be unique.`);
+      }
+      return {
+        environment,
+        base_url: requiredString(configuration, 'base_url', configurationPath),
+        return_urls: returnUrls,
+      } satisfies CatalogueTransferCheckoutConfiguration;
+    });
+
     return {
       slug,
       name: requiredString(product, 'name', path),
@@ -374,11 +447,12 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
       plans,
       credit_packs: creditPacks,
       delegated_access: delegatedAccess,
+      checkout_configurations: checkoutConfigurations,
     } satisfies CatalogueTransferProduct;
   });
 
   return {
-    schema_version: root['schema_version'] as 1 | 2 | 3,
+    schema_version: root['schema_version'] as 1 | 2 | 3 | 4,
     exported_at:
       optionalString(root, 'exported_at', 'The catalogue file') ??
       new Date(0).toISOString(),
@@ -409,6 +483,15 @@ export function catalogueTransferDelegatedAccessCount(
 ): number {
   return transfer.products.reduce(
     (total, product) => total + product.delegated_access.length,
+    0,
+  );
+}
+
+export function catalogueTransferCheckoutConfigurationCount(
+  transfer: CatalogueTransfer,
+): number {
+  return transfer.products.reduce(
+    (total, product) => total + product.checkout_configurations.length,
     0,
   );
 }

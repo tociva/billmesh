@@ -165,7 +165,7 @@ describe('CatalogueAdminService', () => {
 
   it('exports, validates, and atomically imports catalogue transfers', () => {
     const transfer: CatalogueTransfer = {
-      schema_version: 3,
+      schema_version: 4,
       exported_at: '2026-10-09T00:00:00.000Z',
       products: [
         {
@@ -178,6 +178,15 @@ describe('CatalogueAdminService', () => {
           plans: [],
           credit_packs: [],
           delegated_access: [],
+          checkout_configurations: [
+            {
+              environment: 'development',
+              base_url: 'https://api-dev.billme.sh',
+              return_urls: [
+                'https://app-dev.daybook.cloud/app/management/subscription/payment-success',
+              ],
+            },
+          ],
         },
       ],
     };
@@ -200,11 +209,12 @@ describe('CatalogueAdminService', () => {
     );
     validateRequest.flush({
       valid: true,
-      schema_version: 3,
+      schema_version: 4,
       products: 1,
       plans: 0,
       credit_packs: 0,
       delegated_access: 0,
+      checkout_configurations: 1,
       issues: [],
     });
 
@@ -218,11 +228,12 @@ describe('CatalogueAdminService', () => {
       'admin-csrf',
     );
     importRequest.flush({
-      schema_version: 3,
+      schema_version: 4,
       products: 1,
       plans: 0,
       credit_packs: 0,
       delegated_access: 0,
+      checkout_configurations: 1,
     });
   });
 

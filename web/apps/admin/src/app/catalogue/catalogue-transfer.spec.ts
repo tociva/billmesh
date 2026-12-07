@@ -5,6 +5,7 @@ import {
 } from '@billmesh/domain';
 import {
   buildCatalogueTransfer,
+  catalogueTransferCheckoutConfigurationCount,
   catalogueTransferPlanCount,
   parseCatalogueTransfer,
 } from './catalogue-transfer';
@@ -49,18 +50,36 @@ const plan: Plan = {
   updated_at: '2026-01-02T00:00:00Z',
 };
 
+const checkoutConfiguration = {
+  environment: 'development',
+  base_url: 'https://api-dev.billme.sh',
+  return_urls: [
+    'https://app-dev.daybook.cloud/app/management/subscription/payment-success',
+  ],
+} as const;
+
 describe('catalogue JSON transfer', () => {
   it('exports portable product and plan details without server identity fields', () => {
     const transfer = buildCatalogueTransfer(
-      [{ product, plans: [plan] }],
+      [
+        {
+          product,
+          plans: [plan],
+          checkoutConfigurations: [checkoutConfiguration],
+        },
+      ],
       new Date('2026-10-06T00:00:00Z'),
     );
 
-    expect(transfer.schema_version).toBe(3);
+    expect(transfer.schema_version).toBe(4);
     expect(transfer.exported_at).toBe('2026-10-06T00:00:00.000Z');
     expect(catalogueTransferPlanCount(transfer)).toBe(1);
+    expect(catalogueTransferCheckoutConfigurationCount(transfer)).toBe(1);
     expect(transfer.products[0]?.credit_packs).toEqual([]);
     expect(transfer.products[0]?.delegated_access).toEqual([]);
+    expect(transfer.products[0]?.checkout_configurations).toEqual([
+      checkoutConfiguration,
+    ]);
     expect(transfer.products[0]).toMatchObject({
       slug: 'invoice-api',
       active: true,
@@ -88,14 +107,19 @@ describe('catalogue JSON transfer', () => {
     expect(parsed).toEqual(exported);
   });
 
-  it('normalizes schema v1 files without credit packs', () => {
+  it('normalizes legacy files without newer collections', () => {
     const exported = buildCatalogueTransfer([{ product, plans: [plan] }]);
     const legacy = {
       ...exported,
       schema_version: 1,
       products: exported.products.map((item) =>
         Object.fromEntries(
-          Object.entries(item).filter(([key]) => key !== 'credit_packs'),
+          Object.entries(item).filter(
+            ([key]) =>
+              key !== 'credit_packs' &&
+              key !== 'delegated_access' &&
+              key !== 'checkout_configurations',
+          ),
         ),
       ),
     };
@@ -104,6 +128,46 @@ describe('catalogue JSON transfer', () => {
 
     expect(parsed.schema_version).toBe(1);
     expect(parsed.products[0]?.credit_packs).toEqual([]);
+    expect(parsed.products[0]?.delegated_access).toEqual([]);
+    expect(parsed.products[0]?.checkout_configurations).toEqual([]);
+  });
+
+  it('accepts schema v3 without checkout configurations', () => {
+    const exported = buildCatalogueTransfer([{ product, plans: [plan] }]);
+    const legacy = {
+      ...exported,
+      schema_version: 3,
+      products: exported.products.map((item) =>
+        Object.fromEntries(
+          Object.entries(item).filter(
+            ([key]) => key !== 'checkout_configurations',
+          ),
+        ),
+      ),
+    };
+
+    const parsed = parseCatalogueTransfer(JSON.stringify(legacy));
+
+    expect(parsed.schema_version).toBe(3);
+    expect(parsed.products[0]?.checkout_configurations).toEqual([]);
+  });
+
+  it('requires checkout configurations in schema v4', () => {
+    const exported = buildCatalogueTransfer([{ product, plans: [plan] }]);
+    const invalid = {
+      ...exported,
+      products: exported.products.map((item) =>
+        Object.fromEntries(
+          Object.entries(item).filter(
+            ([key]) => key !== 'checkout_configurations',
+          ),
+        ),
+      ),
+    };
+
+    expect(() => parseCatalogueTransfer(JSON.stringify(invalid))).toThrow(
+      'products[0].checkout_configurations must be an array.',
+    );
   });
 
   it('rejects malformed files and duplicate slugs before import starts', () => {

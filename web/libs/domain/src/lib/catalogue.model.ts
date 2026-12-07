@@ -314,6 +314,13 @@ export interface CatalogueTransferProduct {
   readonly plans: readonly CatalogueTransferPlan[];
   readonly credit_packs: readonly CatalogueTransferCreditPack[];
   readonly delegated_access: readonly CatalogueTransferDelegationConfiguration[];
+  readonly checkout_configurations: readonly CatalogueTransferCheckoutConfiguration[];
+}
+
+export interface CatalogueTransferCheckoutConfiguration {
+  readonly environment: string;
+  readonly base_url: string;
+  readonly return_urls: readonly string[];
 }
 
 export interface CatalogueTransferDelegationConfiguration {
@@ -324,7 +331,7 @@ export interface CatalogueTransferDelegationConfiguration {
 }
 
 export interface CatalogueTransfer {
-  readonly schema_version: 1 | 2 | 3;
+  readonly schema_version: 1 | 2 | 3 | 4;
   readonly exported_at: string;
   readonly products: readonly CatalogueTransferProduct[];
 }
@@ -342,15 +349,17 @@ export interface CatalogueTransferValidation {
   readonly plans: number;
   readonly credit_packs: number;
   readonly delegated_access: number;
+  readonly checkout_configurations: number;
   readonly issues: readonly CatalogueTransferIssue[];
 }
 
 export interface CatalogueTransferImportResult {
-  readonly schema_version: 3;
+  readonly schema_version: 4;
   readonly products: number;
   readonly plans: number;
   readonly credit_packs: number;
   readonly delegated_access: number;
+  readonly checkout_configurations: number;
 }
 
 export interface PageResult<T> {

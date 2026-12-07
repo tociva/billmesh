@@ -79,9 +79,10 @@
             <p class="eyebrow">Portable catalogue</p>
             <h3 id="import-heading">Import catalogue JSON</h3>
             <p>
-              Import validates products, plans, credit packs, and delegated
-              access before creating them in one transaction. If any product
-              slug already exists, nothing is imported.
+              Import validates products, plans, credit packs, delegated access,
+              and checkout configurations before creating them in one
+              transaction. If any product slug already exists, nothing is
+              imported.
             </p>
           </div>
           <tng-button
@@ -125,7 +126,9 @@
                 {{ importCreditPackCount(selected.transfer) }} credit pack(s) ·
                 {{ importDelegatedAccessCount(selected.transfer) }} delegated
                 environment(s) ·
-                {{ importActorCount(selected.transfer) }} actor(s)
+                {{ importActorCount(selected.transfer) }} actor(s) ·
+                {{ importCheckoutConfigurationCount(selected.transfer) }}
+                checkout configuration(s)
               </span>
             </div>
             <div class="actions">

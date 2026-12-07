@@ -35,6 +35,7 @@ import {
 } from '../../catalogue.helpers';
 import {
   catalogueTransferActorCount,
+  catalogueTransferCheckoutConfigurationCount,
   catalogueTransferCreditPackCount,
   catalogueTransferDelegatedAccessCount,
   catalogueTransferPlanCount,
@@ -255,6 +256,12 @@ export class ProductListComponent {
     return catalogueTransferActorCount(transfer);
   }
 
+  protected importCheckoutConfigurationCount(
+    transfer: CatalogueTransfer,
+  ): number {
+    return catalogueTransferCheckoutConfigurationCount(transfer);
+  }
+
   protected async exportCatalogue(): Promise<void> {
     this.exporting.set(true);
     this.transferError.set('');
@@ -263,7 +270,7 @@ export class ProductListComponent {
       const transfer = await firstValueFrom(this.catalogue.exportCatalogue());
       this.downloadTransfer(transfer);
       this.transferSuccess.set(
-        `Exported ${transfer.products.length} product${transfer.products.length === 1 ? '' : 's'}, ${catalogueTransferPlanCount(transfer)} plan${catalogueTransferPlanCount(transfer) === 1 ? '' : 's'}, ${catalogueTransferCreditPackCount(transfer)} credit pack${catalogueTransferCreditPackCount(transfer) === 1 ? '' : 's'}, and ${catalogueTransferDelegatedAccessCount(transfer)} delegated-access configuration${catalogueTransferDelegatedAccessCount(transfer) === 1 ? '' : 's'}.`,
+        `Exported ${transfer.products.length} product${transfer.products.length === 1 ? '' : 's'}, ${catalogueTransferPlanCount(transfer)} plan${catalogueTransferPlanCount(transfer) === 1 ? '' : 's'}, ${catalogueTransferCreditPackCount(transfer)} credit pack${catalogueTransferCreditPackCount(transfer) === 1 ? '' : 's'}, ${catalogueTransferDelegatedAccessCount(transfer)} delegated-access configuration${catalogueTransferDelegatedAccessCount(transfer) === 1 ? '' : 's'}, and ${catalogueTransferCheckoutConfigurationCount(transfer)} checkout configuration${catalogueTransferCheckoutConfigurationCount(transfer) === 1 ? '' : 's'}.`,
       );
     } catch (error: unknown) {
       this.transferError.set(this.transferMessage(error));
@@ -287,7 +294,7 @@ export class ProductListComponent {
       this.selectedImport.set(null);
       this.importOpen.set(false);
       this.transferSuccess.set(
-        `Imported ${imported.products} product${imported.products === 1 ? '' : 's'}, ${imported.plans} plan${imported.plans === 1 ? '' : 's'}, ${imported.credit_packs} credit pack${imported.credit_packs === 1 ? '' : 's'}, and ${imported.delegated_access} delegated-access configuration${imported.delegated_access === 1 ? '' : 's'}.`,
+        `Imported ${imported.products} product${imported.products === 1 ? '' : 's'}, ${imported.plans} plan${imported.plans === 1 ? '' : 's'}, ${imported.credit_packs} credit pack${imported.credit_packs === 1 ? '' : 's'}, ${imported.delegated_access} delegated-access configuration${imported.delegated_access === 1 ? '' : 's'}, and ${imported.checkout_configurations} checkout configuration${imported.checkout_configurations === 1 ? '' : 's'}.`,
       );
       this.loadProducts();
     } catch (error: unknown) {
