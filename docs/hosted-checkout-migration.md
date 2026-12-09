@@ -1,13 +1,13 @@
 # Hosted checkout database migration
 
-Billmesh is a pre-launch project. The database is rebuilt from migrations and
-hosted checkout is the only supported checkout contract; there is no legacy
-browser checkout or compatibility window.
+Billmesh is a pre-launch project. A new database is created directly from
+`00001_billmesh_baseline.sql`, and hosted checkout is the only supported
+checkout contract. There is no legacy browser checkout or compatibility
+window.
 
-Migration `00027_hosted_checkout_sessions.sql` introduces the provider-neutral
-checkout persistence boundary. Migration `00030_remove_legacy_checkout.sql`
-then removes the temporary Razorpay-shaped schema used while hosted checkout
-was being developed.
+The baseline defines the provider-neutral checkout persistence boundary in its
+final form. Historical development migrations and their data backfills were
+removed before launch because all Billmesh databases were disposable.
 
 ## Final schema
 
@@ -23,9 +23,9 @@ was being developed.
 - Provider events, reconciliation attempts, issues, and support lookup use the
   same provider-neutral object reference.
 
-Migration 30 refuses to run if any payment still has a non-hosted checkout
-contract. For local development, recreate the database instead of converting
-those temporary rows.
+The baseline contains no temporary Razorpay-shaped columns or non-hosted
+checkout contracts. Recreate any experimental database that predates the
+baseline instead of attempting to convert its temporary rows.
 
 ## Transaction boundary
 
@@ -42,15 +42,14 @@ failure rolls back all three records.
 
 ## Rollback
 
-Migration 30 is intentionally irreversible. Reintroducing the deleted columns
-would also reintroduce an unsupported checkout contract. Before production,
-rollback means restoring a database snapshot and deploying the corresponding
-application build. After production launch, checkout evidence must be retained
-and a corrected build rolled forward.
+The baseline down migration is destructive and is only for disposable empty
+environments. Before production, rollback means restoring a database snapshot
+and deploying the corresponding application build. After production launch,
+checkout evidence must be retained and a corrected build rolled forward.
 
 ## Verification
 
 Run the focused Go and PostgreSQL migration suites from the implementation
-handoff. A deployment rehearsal must start from an empty database, apply every
-migration, verify the hosted-only constraints, and exercise both paid purposes
-before traffic is enabled.
+handoff. A deployment rehearsal must start from an empty database, apply the
+baseline, verify migration version 1 and the hosted-only constraints, and
+exercise both paid purposes before traffic is enabled.
