@@ -24,6 +24,7 @@ button { font: inherit; }
 h1 { margin: 0; font-size: clamp(1.75rem, 7vw, 2.5rem); line-height: 1.12; }
 .status { min-height: 2.5rem; margin: 1rem 0; }
 .status-error { color: #8f1728; }
+.status-success { color: #176536; }
 .payment-activity {
   position: relative;
   display: none;
@@ -62,8 +63,9 @@ h1 { margin: 0; font-size: clamp(1.75rem, 7vw, 2.5rem); line-height: 1.12; }
 .amount { font-size: 1.25rem; }
 .description, .safety { color: #526079; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
-button { min-height: 2.75rem; padding: 0.7rem 1rem; border: 2px solid #3157d5; border-radius: 0.5rem; cursor: pointer; }
-button:focus-visible, #checkout-status:focus-visible { outline: 3px solid #111827; outline-offset: 3px; }
+button, .button-link { min-height: 2.75rem; padding: 0.7rem 1rem; border: 2px solid #3157d5; border-radius: 0.5rem; cursor: pointer; }
+.button-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+button:focus-visible, .button-link:focus-visible, #checkout-status:focus-visible { outline: 3px solid #111827; outline-offset: 3px; }
 .primary { color: #fff; background: #3157d5; }
 .secondary { color: #172033; background: #fff; }
 .safety { margin: 1.5rem 0 0; font-size: 0.875rem; line-height: 1.5; }
@@ -81,7 +83,7 @@ button:focus-visible, #checkout-status:focus-visible { outline: 3px solid #11182
 @media (max-width: 30rem) {
   .checkout-shell { padding: 0; place-items: stretch; }
   .checkout-card { min-height: 100vh; border-inline: 0; border-bottom: 0; border-radius: 0; box-shadow: none; }
-  .actions, button { width: 100%; }
+  .actions, button, .button-link { width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -90,7 +92,7 @@ button:focus-visible, #checkout-status:focus-visible { outline: 3px solid #11182
 }
 
 @media (forced-colors: active) {
-  .checkout-card, button { border: 2px solid CanvasText; }
+  .checkout-card, button, .button-link { border: 2px solid CanvasText; }
   .payment-activity { border-color: CanvasText; color: CanvasText; background: Canvas; box-shadow: none; }
   .payment-activity::after { background: CanvasText; box-shadow: none; }
 }

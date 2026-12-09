@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+    <meta name="color-scheme" content="light">
+    <meta name="billmesh-release" content="{{.ReleaseID}}">
+    <title>Confirming payment · Billmesh</title>
+    <link rel="stylesheet" href="/assets/checkout.css">
+    <script type="module" src="/assets/checkout-processing.js"></script>
+  </head>
+  <body>
+    <main class="checkout-shell">
+      <section class="checkout-card" aria-labelledby="checkout-title">
+        <p id="merchant-name" class="merchant-name">Secure checkout</p>
+        <div id="checkout-status" data-state="processing" tabindex="-1" aria-live="polite" aria-atomic="true" aria-busy="true">
+          <p class="eyebrow">Billmesh secure checkout</p>
+          <h1 id="checkout-title">Confirming payment</h1>
+          <span class="payment-activity" aria-hidden="true"></span>
+          <p id="status-message" class="status"><span id="status-text">Waiting for secure server confirmation…</span></p>
+        </div>
+        {{template "checkout-summary" .}}
+        <div class="actions">
+          <button id="retry-button" class="primary" type="button" hidden>Check again</button>
+        </div>
+        <p class="safety">You can safely return to the application if confirmation takes longer than expected.</p>
+        <noscript><p class="status status-error">JavaScript is required to confirm checkout status.</p></noscript>
+      </section>
+    </main>
+  </body>
+</html>

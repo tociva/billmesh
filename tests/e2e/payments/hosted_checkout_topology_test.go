@@ -56,7 +56,7 @@ func TestHostedCheckoutRunsInRealHTTPTopology(t *testing.T) {
 	}
 	pageRaw, pageHeaders := readTopologyResourceWithHost(t, checkoutWeb+publicCheckout.EscapedPath(), publicCheckout.Host)
 	page := string(pageRaw)
-	if !strings.Contains(page, "Billmesh secure checkout") || !strings.Contains(page, "/assets/checkout.js") ||
+	if !strings.Contains(page, "Billmesh secure checkout") || !strings.Contains(page, "/assets/checkout-launch.js") ||
 		strings.Contains(page, "billmesh-checkout-root") {
 		t.Fatalf("checkout route did not serve the embedded Go checkout page: %s", pageRaw)
 	}

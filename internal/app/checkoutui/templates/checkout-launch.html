@@ -7,28 +7,22 @@
     <meta name="billmesh-release" content="{{.ReleaseID}}">
     <title>Secure checkout · Billmesh</title>
     <link rel="stylesheet" href="/assets/checkout.css">
-    <script defer src="/assets/checkout.js"></script>
+    <script type="module" src="/assets/checkout-launch.js"></script>
   </head>
   <body>
-    <main class="checkout-shell">
+    <main id="checkout-page" class="checkout-shell" data-auto-launch="{{if .AutoLaunch}}true{{else}}false{{end}}">
       <section class="checkout-card" aria-labelledby="checkout-title">
         <p id="merchant-name" class="merchant-name">Secure checkout</p>
         <div id="checkout-status" data-state="loading" tabindex="-1" aria-live="polite" aria-atomic="true" aria-busy="true">
           <p class="eyebrow">Billmesh secure checkout</p>
           <h1 id="checkout-title">Secure checkout</h1>
           <span class="payment-activity" aria-hidden="true"></span>
-          <p id="status-message" class="status"><span id="status-text">Preparing secure checkout…</span></p>
+          <p id="status-message" class="status"><span id="status-text">Preparing secure payment…</span></p>
         </div>
-        <dl id="checkout-summary" class="summary" hidden>
-          <div><dt>Product</dt><dd id="product-name"></dd></div>
-          <div><dt>Plan or pack</dt><dd id="item-name"></dd></div>
-          <div><dt>Amount</dt><dd id="amount" class="amount"></dd></div>
-        </dl>
-        <p id="item-description" class="description" hidden></p>
+        {{template "checkout-summary" .}}
         <div class="actions">
-          <button id="pay-button" class="primary" type="button" hidden>Continue to payment</button>
+          <button id="pay-button" class="primary" type="button" hidden>Open secure payment</button>
           <button id="cancel-button" class="secondary" type="button" hidden>Cancel checkout</button>
-          <button id="retry-button" class="primary" type="button" hidden>Retry secure status check</button>
         </div>
         <p class="safety">Browser callbacks do not determine payment status. Billmesh waits for verified server confirmation.</p>
         <noscript><p class="status status-error">JavaScript is required to use secure checkout.</p></noscript>

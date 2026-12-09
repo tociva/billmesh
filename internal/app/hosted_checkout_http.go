@@ -219,13 +219,16 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")
 		return
 	}
-	if _, err := a.pool.Exec(r.Context(), `UPDATE checkout_sessions SET state='launched',launched_at=COALESCE(launched_at,now()),
-		version=version+1,updated_at=now() WHERE id=$1 AND state IN ('open','abandoned','launched')`, row.id); err != nil {
+	tag, err := a.pool.Exec(r.Context(), `UPDATE checkout_sessions SET state='launched',launched_at=COALESCE(launched_at,now()),
+		version=version+1,updated_at=now() WHERE id=$1 AND state IN ('open','abandoned')`, row.id)
+	if err != nil {
 		writeDBError(w, err)
 		return
 	}
-	a.metrics.checkoutSession(row.purpose, "launched")
-	a.traceHostedCheckout(r.Context(), "launched", row, "", "", w.Header().Get("X-Request-ID"))
+	if tag.RowsAffected() > 0 {
+		a.metrics.checkoutSession(row.purpose, "launched")
+		a.traceHostedCheckout(r.Context(), "launched", row, "", "", w.Header().Get("X-Request-ID"))
+	}
 	response := map[string]any{
 		"adapter": a.hostedCheckout.provider.Identity().Provider,
 		"mode":    "sdk", "sdk_url": "https://checkout.razorpay.com/v1/checkout.js", "config": launch.Payload,

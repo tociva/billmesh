@@ -49,8 +49,8 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	if page.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("checkout cache policy=%q", page.Header().Get("Cache-Control"))
 	}
-	asset := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/assets/checkout.js")
-	if asset.Code != http.StatusOK || !strings.Contains(asset.Body.String(), "hosted-checkout/session/launch") {
+	asset := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/assets/checkout-launch.js")
+	if asset.Code != http.StatusOK || !strings.Contains(asset.Body.String(), `request(endpoints.launch, "POST")`) {
 		t.Fatalf("embedded checkout asset status=%d body=%s", asset.Code, asset.Body.String())
 	}
 
@@ -107,23 +107,27 @@ func TestCheckoutWebConfigurationDoesNotRequireOneGlobalCheckoutHost(t *testing.
 }
 
 func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
-	javascript, err := checkoutWebAssets.ReadFile("checkoutui/static/checkout.js")
-	if err != nil {
-		t.Fatal(err)
+	scripts := map[string][]string{
+		"checkout-common.js":     {"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`", "requires_payment", "completed", "failed", "cancelled", "expired"},
+		"checkout-launch.js":     {"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "dataset.autoLaunch", "showFallback", "sessionPage(\"processing\")"},
+		"checkout-processing.js": {"Waiting for secure server confirmation", "checkStatus", "terminalPage"},
+		"checkout-result.js":     {"dataset.autoReturn", "window.location.replace", "Returning in"},
 	}
-	script := string(javascript)
-	for _, required := range []string{
-		"requires_payment", "launching", "processing", "completed", "failed", "cancelled", "expired", "offline",
-		"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`",
-		"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "window.location.assign",
-	} {
-		if !strings.Contains(script, required) {
-			t.Fatalf("embedded checkout JavaScript omitted %q", required)
+	for filename, requiredValues := range scripts {
+		javascript, err := checkoutWebAssets.ReadFile("checkoutui/static/" + filename)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	for _, prohibited := range []string{"localStorage", "sessionStorage", "indexedDB", "document.cookie", "innerHTML"} {
-		if strings.Contains(script, prohibited) {
-			t.Fatalf("embedded checkout JavaScript uses prohibited browser storage or HTML API %q", prohibited)
+		script := string(javascript)
+		for _, required := range requiredValues {
+			if !strings.Contains(script, required) {
+				t.Fatalf("embedded %s omitted %q", filename, required)
+			}
+		}
+		for _, prohibited := range []string{"localStorage", "sessionStorage", "indexedDB", "document.cookie", "innerHTML"} {
+			if strings.Contains(script, prohibited) {
+				t.Fatalf("embedded %s uses prohibited browser storage or HTML API %q", filename, prohibited)
+			}
 		}
 	}
 
@@ -135,6 +139,41 @@ func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
 	for _, required := range []string{"@media (max-width: 30rem)", "prefers-reduced-motion", "forced-colors", ":focus-visible", "overflow-wrap: anywhere"} {
 		if !strings.Contains(css, required) {
 			t.Fatalf("embedded checkout CSS omitted %q", required)
+		}
+	}
+}
+
+func TestCheckoutPageRoutingUsesAuthoritativeState(t *testing.T) {
+	tests := []struct {
+		state, requested, want string
+	}{
+		{state: "open", requested: "success", want: "launch"},
+		{state: "launched", requested: "launch", want: "launch"},
+		{state: "launched", requested: "processing", want: "processing"},
+		{state: "processing", requested: "launch", want: "processing"},
+		{state: "completed", requested: "failure", want: "success"},
+		{state: "failed", requested: "success", want: "failure"},
+		{state: "cancelled", requested: "launch", want: "failure"},
+		{state: "expired", requested: "processing", want: "failure"},
+	}
+	for _, test := range tests {
+		if got := canonicalCheckoutPage(test.state, test.requested); got != test.want {
+			t.Errorf("state=%s requested=%s page=%s, want %s", test.state, test.requested, got, test.want)
+		}
+	}
+}
+
+func TestCheckoutPagePathKeepsEntryURLStable(t *testing.T) {
+	token := "v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	for path, wantPage := range map[string]string{
+		"/session/" + token:                 "launch",
+		"/session/" + token + "/processing": "processing",
+		"/session/" + token + "/success":    "success",
+		"/session/" + token + "/failure":    "failure",
+	} {
+		gotToken, gotPage, ok := checkoutPagePath(path)
+		if !ok || gotToken != token || gotPage != wantPage {
+			t.Errorf("path=%s token=%q page=%q ok=%v", path, gotToken, gotPage, ok)
 		}
 	}
 }

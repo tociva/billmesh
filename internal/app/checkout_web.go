@@ -166,12 +166,20 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := checkout.ApplyHostedSecurityHeaders(w.Header(), checkout.AdapterBrowserPolicy{
-		ScriptOrigins:  []string{"https://checkout.razorpay.com"},
-		FrameOrigins:   []string{"https://api.razorpay.com", "https://checkout.razorpay.com"},
-		ImageOrigins:   []string{"https://cdn.razorpay.com"},
-		ConnectOrigins: []string{"https://api.razorpay.com"},
-	}); err != nil {
+	requestedPage := ""
+	if _, page, ok := checkoutPagePath(r.URL.Path); ok {
+		requestedPage = page
+	}
+	policy := checkout.AdapterBrowserPolicy{}
+	if requestedPage == "launch" {
+		policy = checkout.AdapterBrowserPolicy{
+			ScriptOrigins:  []string{"https://checkout.razorpay.com"},
+			FrameOrigins:   []string{"https://api.razorpay.com", "https://checkout.razorpay.com"},
+			ImageOrigins:   []string{"https://cdn.razorpay.com"},
+			ConnectOrigins: []string{"https://api.razorpay.com"},
+		}
+	}
+	if err := checkout.ApplyHostedSecurityHeaders(w.Header(), policy); err != nil {
 		http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -195,14 +203,48 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	templateName := ""
+	templateData := checkoutWebTemplateData{ReleaseID: a.checkoutWeb.releaseID}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/session/"):
-		token := strings.TrimPrefix(r.URL.Path, "/session/")
-		if _, err := a.loadHostedCheckoutSession(r, token); err != nil {
+		token, requested, ok := checkoutPagePath(r.URL.Path)
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		templateName = "checkout.html"
+		row, err := a.loadHostedCheckoutSession(r, token)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		canonical := canonicalCheckoutPage(row.state, requested)
+		if canonical != requested {
+			http.Redirect(w, r, checkoutPageURL(token, canonical), http.StatusSeeOther)
+			return
+		}
+		templateData.AutoLaunch = row.state == "open" && requested == "launch"
+		switch requested {
+		case "launch":
+			templateName = "checkout-launch.html"
+		case "processing":
+			templateName = "checkout-processing.html"
+		case "success", "failure":
+			view, err := a.hostedCheckoutSessionView(r.Context(), row)
+			if err != nil {
+				http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			checkout.ApplyTerminalStorageClear(w.Header())
+			if requested == "success" {
+				templateName = "checkout-success.html"
+				templateData.ReturnURL = view.SuccessURL
+				templateData.ResultTitle = "Payment confirmed"
+				templateData.ResultMessage = "Your payment was confirmed securely. Returning you to the application."
+			} else {
+				templateName = "checkout-failure.html"
+				templateData.ReturnURL = view.CancelURL
+				templateData.ResultTitle, templateData.ResultMessage = checkoutFailureContent(row.state)
+			}
+		}
 	case r.URL.Path == "/return-unavailable":
 		templateName = "return-unavailable.html"
 	default:
@@ -214,7 +256,64 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if err := checkoutWebTemplates.ExecuteTemplate(w, templateName, checkoutWebTemplateData{ReleaseID: a.checkoutWeb.releaseID}); err != nil {
+	if err := checkoutWebTemplates.ExecuteTemplate(w, templateName, templateData); err != nil {
 		a.log.Error("render checkout page", "error", err)
+	}
+}
+
+func checkoutPagePath(path string) (token, page string, ok bool) {
+	if !strings.HasPrefix(path, "/session/") {
+		return "", "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/session/"), "/")
+	if len(parts) == 0 || parts[0] == "" || len(parts) > 2 {
+		return "", "", false
+	}
+	page = "launch"
+	if len(parts) == 2 {
+		page = parts[1]
+	}
+	switch page {
+	case "launch", "processing", "success", "failure":
+		return parts[0], page, true
+	default:
+		return "", "", false
+	}
+}
+
+func canonicalCheckoutPage(state, requested string) string {
+	switch state {
+	case "processing":
+		return "processing"
+	case "completed":
+		return "success"
+	case "failed", "cancelled", "expired":
+		return "failure"
+	case "launched", "abandoned":
+		if requested == "processing" {
+			return "processing"
+		}
+		return "launch"
+	default:
+		return "launch"
+	}
+}
+
+func checkoutPageURL(token, page string) string {
+	base := "/session/" + token
+	if page == "launch" {
+		return base
+	}
+	return base + "/" + page
+}
+
+func checkoutFailureContent(state string) (string, string) {
+	switch state {
+	case "cancelled":
+		return "Checkout cancelled", "No payment was confirmed. Return to the application when you are ready."
+	case "expired":
+		return "Checkout expired", "This checkout link has expired. Return to the application to start again."
+	default:
+		return "Payment not completed", "Payment could not be confirmed. Return to the application to review the latest status."
 	}
 }

@@ -15,7 +15,11 @@ var checkoutWebTemplates = template.Must(template.ParseFS(checkoutWebAssets, "ch
 var checkoutStaticHandler = http.StripPrefix("/assets/", http.FileServer(http.FS(mustCheckoutSub(checkoutWebAssets, "checkoutui/static"))))
 
 type checkoutWebTemplateData struct {
-	ReleaseID string
+	ReleaseID     string
+	AutoLaunch    bool
+	ReturnURL     string
+	ResultTitle   string
+	ResultMessage string
 }
 
 func mustCheckoutSub(source fs.FS, directory string) fs.FS {

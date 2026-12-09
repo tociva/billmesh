@@ -34,7 +34,7 @@ func assertWebRollbackRelease(t *testing.T, checkoutWeb, releaseID, checkoutPath
 		t.Fatalf("checkout release config release=%q cache=%q body=%s", config.ReleaseID, configHeaders.Get("Cache-Control"), configRaw)
 	}
 	page, headers := readWebRollbackResourceWithHost(t, checkoutWeb+checkoutPath, strings.TrimPrefix(publicOrigin, "https://"))
-	if !strings.Contains(string(page), "Billmesh secure checkout") || !strings.Contains(string(page), "/assets/checkout.js") ||
+	if !strings.Contains(string(page), "Billmesh secure checkout") || !strings.Contains(string(page), "/assets/checkout-launch.js") ||
 		strings.Contains(string(page), "billmesh-checkout-root") {
 		t.Fatalf("issued checkout path did not serve the embedded Go checkout page: %s", page)
 	}

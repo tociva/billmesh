@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+    <meta name="color-scheme" content="light">
+    <meta name="billmesh-release" content="{{.ReleaseID}}">
+    <title>{{.ResultTitle}} · Billmesh</title>
+    <link rel="stylesheet" href="/assets/checkout.css">
+  </head>
+  <body>
+    <main class="checkout-shell">
+      <section class="checkout-card" aria-labelledby="checkout-title">
+        <p class="eyebrow">Billmesh secure checkout</p>
+        <h1 id="checkout-title">{{.ResultTitle}}</h1>
+        <p class="status status-error">{{.ResultMessage}}</p>
+        <div class="actions"><a class="button-link primary" href="{{.ReturnURL}}">Return to application</a></div>
+      </section>
+    </main>
+  </body>
+</html>
