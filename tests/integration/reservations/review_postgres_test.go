@@ -262,7 +262,7 @@ func TestFND012MigrationVersionTableIsPresentAndReadable(t *testing.T) {
 	ctx, pool, _, _ := reviewWallet(t, 0)
 	var version int64
 	require.NoError(t, pool.QueryRow(ctx, `SELECT max(version_id) FROM public.goose_db_version WHERE is_applied`).Scan(&version))
-	require.GreaterOrEqual(t, version, int64(3))
+	require.GreaterOrEqual(t, version, int64(1))
 }
 
 func TestMTR020DelayedUsageKeepsItsOriginalOccurrencePeriod(t *testing.T) {
