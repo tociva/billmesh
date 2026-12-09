@@ -160,7 +160,9 @@ cloudflared access tcp \
 
 Do not start a second proxy on port `6443`. This process is only the workstation
 administrative path; it is separate from the server-side tunnel serving the
-public Billmesh API.
+public Billmesh API and hosted checkout. The server-side tunnel must publish
+both `api-dev.billme.sh` and `checkout-dev.billme.sh` to the same Billmesh API
+origin; the application separates the API and checkout surfaces by hostname.
 
 In **Terminal 2**, select the existing development-cluster administrator
 kubeconfig and verify TCP, TLS, and authenticated Kubernetes access:

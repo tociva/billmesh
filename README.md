@@ -122,7 +122,7 @@ certificate paths in the proposed configuration before installing it.
    entry):
 
    ```text
-   127.0.0.1 api-local.billme.sh console-local.billme.sh admin-local.billme.sh
+   127.0.0.1 api-local.billme.sh checkout-local.billme.sh console-local.billme.sh admin-local.billme.sh
    ```
 
 4. Copy the proposed API server block into the Homebrew Nginx `servers`
@@ -147,6 +147,7 @@ certificate paths in the proposed configuration before installing it.
    nginx -t
    brew services restart nginx
    curl https://api-local.billme.sh/healthz
+   curl https://checkout-local.billme.sh/health.json
    ```
 
 `api-local.billme.sh` owns the Console and Admin session cookies. Register the

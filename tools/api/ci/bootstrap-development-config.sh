@@ -135,6 +135,7 @@ terraform fmt "$tfvars_file" >/dev/null
 
 set_env_value KUBE_NAMESPACE billmesh-development
 set_env_value API_HOSTNAME api-dev.billme.sh
+set_env_value CHECKOUT_HOSTNAME checkout-dev.billme.sh
 set_env_value KUBERNETES_ACCESS_HOSTNAME "$kubernetes_access_hostname"
 set_env_value ECR_REPOSITORY billmesh/api
 set_env_value DELEGATION_ISSUER https://auth-dev.idnest.cloud/auth/v1/delegation

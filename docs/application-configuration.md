@@ -69,7 +69,6 @@ export BILLMESH_API="https://api-local.billme.sh"
 export BILLMESH_ADMIN_TOKEN="<admin-access-token>"
 export BILLMESH_PRODUCT_ID="<product-uuid>"
 export BILLMESH_ENVIRONMENT="development"
-export BILLMESH_CHECKOUT_BASE_URL="https://api-local.billme.sh"
 ```
 
 Replace every angle-bracket placeholder in the examples before running a
@@ -172,7 +171,7 @@ curl -sS -X PUT \
   "$BILLMESH_API/v1/admin/products/$BILLMESH_PRODUCT_ID/checkout-configurations/$BILLMESH_ENVIRONMENT" \
   --data '{
     "environment": "development",
-    "base_url": "https://api-local.billme.sh",
+    "base_url": "https://checkout-local.billme.sh",
     "return_urls": [
       "https://<daybook-development-origin>/billing/checkout-return"
     ],

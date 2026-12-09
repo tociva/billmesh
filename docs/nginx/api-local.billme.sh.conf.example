@@ -4,7 +4,7 @@
 
 server {
     listen 443 ssl;
-    server_name api-local.billme.sh;
+    server_name api-local.billme.sh checkout-local.billme.sh;
 
     ssl_certificate     /opt/homebrew/etc/nginx/ssl/local.billme.sh.pem;
     ssl_certificate_key /opt/homebrew/etc/nginx/ssl/local.billme.sh-key.pem;
@@ -27,6 +27,6 @@ server {
 
 server {
     listen 80;
-    server_name api-local.billme.sh;
+    server_name api-local.billme.sh checkout-local.billme.sh;
     return 301 https://$host$request_uri;
 }
