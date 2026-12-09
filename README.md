@@ -64,6 +64,13 @@ make db-bootstrap
 go run ./cmd/billmesh api
 ```
 
+If the local database has already been bootstrapped and only needs to be
+started, run PostgreSQL without recreating its data:
+
+```sh
+docker compose --env-file .env -f deploy/compose.dev.yml up -d --wait postgres
+```
+
 Billmesh automatically loads `.env` when it starts. Existing environment variables take precedence, and `.env` is ignored by Git. Copy `.env.example` for local development; production deployments should supply configuration through their environment or secret manager. Local configuration uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_SSLMODE`; the legacy `DATABASE_URL` remains supported and takes precedence when provided.
 
 `make db-bootstrap` starts the local PostgreSQL and mock services, synchronizes the local PostgreSQL role password with `DB_PASSWORD`, terminates connections to the local `billmesh` database, drops and recreates it, and applies every migration. It does not install application-specific IdNest clients: delegated access is configured with the product in the admin UI or API. Local bootstrap deliberately manages only the `billmesh` database configured as `DB_NAME=billmesh`.

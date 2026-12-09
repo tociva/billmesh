@@ -125,7 +125,8 @@
         },
         "checkout": {
           "allowed_redirect_origins": [
-            "https://app-dev.daybook.cloud"
+            "https://app-dev.daybook.cloud",
+            "https://app-local.daybook.cloud"
           ],
           "presentation": "redirect",
           "recurring_mandate": false,
@@ -292,9 +293,10 @@
       "checkout_configurations": [
         {
           "environment": "development",
-          "base_url": "https://api-dev.billme.sh",
+          "base_url": "https://api-local.billme.sh",
           "return_urls": [
-            "https://app-dev.daybook.cloud/app/management/subscription/payment-success"
+            "https://app-dev.daybook.cloud/app/management/subscription/payment-success",
+            "https://app-local.daybook.cloud/app/management/subscription/payment-success"
           ]
         }
       ]
