@@ -293,7 +293,7 @@
       "checkout_configurations": [
         {
           "environment": "development",
-          "base_url": "https://api-local.billme.sh",
+          "base_url": "https://api-dev.billme.sh",
           "return_urls": [
             "https://app-dev.daybook.cloud/app/management/subscription/payment-success",
             "https://app-local.daybook.cloud/app/management/subscription/payment-success"

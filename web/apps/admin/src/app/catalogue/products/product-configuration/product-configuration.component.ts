@@ -14,9 +14,11 @@ import type {
   BillingPolicyMetadata,
   EntitlementSchema,
   Product,
+  ProductCheckoutConfiguration,
   ProductDelegationConfiguration,
   ProductDelegationConfigurationInput,
 } from '@billmesh/domain';
+import { forkJoin } from 'rxjs';
 import {
   TngAccordionComponent,
   TngAccordionItemComponent,
@@ -73,6 +75,13 @@ type DelegationConfigurationForm = FormGroup<{
   enabled: FormControl<boolean>;
   authorizerClientId: FormControl<string>;
   actors: FormArray<DelegationActorForm>;
+}>;
+
+type CheckoutConfigurationForm = FormGroup<{
+  environment: FormControl<string>;
+  baseUrl: FormControl<string>;
+  returnUrls: FormControl<string>;
+  version: FormControl<number>;
 }>;
 
 type DelegationActorEditor = Readonly<{
@@ -373,6 +382,9 @@ export class ProductConfigurationComponent {
   protected readonly loading = signal(this.editMode);
   protected readonly saving = signal(false);
   protected readonly error = signal('');
+  protected readonly checkoutConfigurationError = signal('');
+  protected readonly savedCheckoutEnvironment = signal('');
+  protected readonly savingCheckoutEnvironment = signal<string | null>(null);
   protected readonly product = signal<Product | null>(null);
   protected readonly policyMetadata = signal<BillingPolicyMetadata | null>(
     null,
@@ -400,6 +412,8 @@ export class ProductConfigurationComponent {
   protected readonly title = computed(() =>
     this.editMode ? 'Edit product' : 'Create product',
   );
+  protected readonly checkoutConfigurations =
+    this.formBuilder.array<CheckoutConfigurationForm>([]);
   protected readonly form = this.formBuilder.nonNullable.group({
     slug: [
       '',
@@ -557,6 +571,82 @@ export class ProductConfigurationComponent {
     );
   }
 
+  protected saveCheckoutConfiguration(
+    configuration: CheckoutConfigurationForm,
+  ): void {
+    const productId = this.productId;
+    const validationError =
+      this.checkoutConfigurationValidationError(configuration);
+    if (!productId || validationError) {
+      configuration.markAllAsTouched();
+      return;
+    }
+
+    const value = configuration.getRawValue();
+    const environment = value.environment.trim();
+    this.savingCheckoutEnvironment.set(environment);
+    this.checkoutConfigurationError.set('');
+    this.savedCheckoutEnvironment.set('');
+    this.catalogue
+      .putProductCheckoutConfiguration(productId, environment, {
+        environment,
+        base_url: value.baseUrl.trim(),
+        return_urls: this.textLines(value.returnUrls),
+        expected_version: value.version,
+      })
+      .subscribe({
+        next: (saved) => {
+          configuration.setValue({
+            environment: saved.environment,
+            baseUrl: saved.base_url,
+            returnUrls: saved.return_urls.join('\n'),
+            version: saved.version,
+          });
+          configuration.markAsPristine();
+          this.savedCheckoutEnvironment.set(saved.environment);
+          this.savingCheckoutEnvironment.set(null);
+        },
+        error: (error: unknown) => {
+          this.checkoutConfigurationError.set(catalogueMessage(error));
+          this.savingCheckoutEnvironment.set(null);
+        },
+      });
+  }
+
+  protected checkoutConfigurationValidationError(
+    configuration: CheckoutConfigurationForm,
+  ): string {
+    const value = configuration.getRawValue();
+    const baseUrl = value.baseUrl.trim();
+    try {
+      const parsed = new URL(baseUrl);
+      const loopback =
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        parsed.hostname === '[::1]';
+      if (
+        (parsed.protocol !== 'https:' &&
+          !(parsed.protocol === 'http:' && loopback)) ||
+        parsed.origin !== baseUrl ||
+        parsed.username ||
+        parsed.password ||
+        parsed.search ||
+        parsed.hash
+      ) {
+        return 'Enter a normalized HTTPS origin with no path, query, fragment, or trailing slash.';
+      }
+    } catch {
+      return 'Enter a valid checkout base URL.';
+    }
+
+    const returnUrls = this.textLines(value.returnUrls);
+    if (!returnUrls.length) return 'Enter at least one return URL.';
+    if (new Set(returnUrls).size !== returnUrls.length) {
+      return 'Return URLs must be unique.';
+    }
+    return '';
+  }
+
   protected setupSteps() {
     return [
       {
@@ -637,8 +727,13 @@ export class ProductConfigurationComponent {
   }
 
   private loadProduct(id: string): void {
-    this.catalogue.getProduct(id).subscribe({
-      next: (product) => {
+    forkJoin({
+      product: this.catalogue.getProduct(id),
+      delegatedAccess: this.catalogue.listProductDelegatedAccess(id),
+      checkoutConfigurations:
+        this.catalogue.listProductCheckoutConfigurations(id),
+    }).subscribe({
+      next: ({ product, delegatedAccess, checkoutConfigurations }) => {
         this.product.set(product);
         this.form.reset({
           slug: product.slug,
@@ -647,23 +742,21 @@ export class ProductConfigurationComponent {
         });
         this.setPolicy(product.billing_policy);
         this.form.controls.slug.disable();
-        this.catalogue.listProductDelegatedAccess(id).subscribe({
-          next: (configurations) => {
-            const forms =
-              this.form.controls.delegatedAccess.controls.configurations;
-            forms.clear();
-            for (const configuration of configurations) {
-              forms.push(
-                this.createDelegationConfigurationGroup(configuration),
-              );
-            }
-            this.loading.set(false);
-          },
-          error: (error: unknown) => {
-            this.error.set(catalogueMessage(error));
-            this.loading.set(false);
-          },
-        });
+        const delegationForms =
+          this.form.controls.delegatedAccess.controls.configurations;
+        delegationForms.clear();
+        for (const configuration of delegatedAccess) {
+          delegationForms.push(
+            this.createDelegationConfigurationGroup(configuration),
+          );
+        }
+        this.checkoutConfigurations.clear();
+        for (const configuration of checkoutConfigurations) {
+          this.checkoutConfigurations.push(
+            this.createCheckoutConfigurationGroup(configuration),
+          );
+        }
+        this.loading.set(false);
       },
       error: (error: unknown) => {
         this.error.set(catalogueMessage(error));
@@ -1178,6 +1271,25 @@ export class ProductConfigurationComponent {
     );
   }
 
+  private createCheckoutConfigurationGroup(
+    configuration: ProductCheckoutConfiguration,
+  ): CheckoutConfigurationForm {
+    return this.formBuilder.group({
+      environment: this.formBuilder.nonNullable.control(
+        configuration.environment,
+      ),
+      baseUrl: this.formBuilder.nonNullable.control(configuration.base_url, [
+        Validators.required,
+        Validators.maxLength(2048),
+      ]),
+      returnUrls: this.formBuilder.nonNullable.control(
+        configuration.return_urls.join('\n'),
+        Validators.required,
+      ),
+      version: this.formBuilder.nonNullable.control(configuration.version),
+    });
+  }
+
   private createDelegationActorGroup(
     actor?: ProductDelegationConfigurationInput['actors'][number],
   ): DelegationActorForm {
@@ -1378,6 +1490,13 @@ export class ProductConfigurationComponent {
     return value
       .split(/\r?\n/)
       .map((entry) => entry.trim().replace(/\/$/, ''))
+      .filter(Boolean);
+  }
+
+  private textLines(value: string): string[] {
+    return value
+      .split(/\r?\n/)
+      .map((entry) => entry.trim())
       .filter(Boolean);
   }
 

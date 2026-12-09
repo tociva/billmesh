@@ -8,10 +8,10 @@
     cancel: "/v1/hosted-checkout/session/cancel",
   };
   const messages = {
-    loading: "Loading secure checkout…",
+    loading: "Preparing secure checkout…",
     requires_payment: "Review the details, then continue to secure payment.",
-    launching: "Opening the secure payment window…",
-    processing: "Payment confirmation is processing. You can safely keep this page open.",
+    launching: "Opening secure payment…",
+    processing: "Verifying payment securely… Keep this page open.",
     completed: "Payment confirmed. Returning you to the application…",
     failed: "Payment could not be completed. No provider error details were shared.",
     cancelled: "Checkout was cancelled. Returning you to the application…",
@@ -23,6 +23,7 @@
     title: document.getElementById("checkout-title"),
     status: document.getElementById("checkout-status"),
     message: document.getElementById("status-message"),
+    statusText: document.getElementById("status-text"),
     summary: document.getElementById("checkout-summary"),
     product: document.getElementById("product-name"),
     item: document.getElementById("item-name"),
@@ -51,13 +52,19 @@
   };
 
   function setState(next) {
+    const changed = state !== next;
     state = next;
-    elements.message.textContent = messages[next] ?? messages.failed;
+    const busy = ["loading", "launching", "processing"].includes(next);
+    elements.status.dataset.state = next;
+    elements.status.setAttribute("aria-busy", String(busy));
+    elements.statusText.textContent = messages[next] ?? messages.failed;
     elements.message.classList.toggle("status-error", ["failed", "expired", "offline"].includes(next));
     elements.pay.hidden = next !== "requires_payment";
     elements.cancel.hidden = next !== "requires_payment";
     elements.retry.hidden = !["failed", "offline"].includes(next);
-    queueMicrotask(() => elements.status.focus());
+    if (changed && ["failed", "expired", "offline"].includes(next)) {
+      queueMicrotask(() => elements.status.focus());
+    }
   }
 
   async function request(path, method = "GET") {

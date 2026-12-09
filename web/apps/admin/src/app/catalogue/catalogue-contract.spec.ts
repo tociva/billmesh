@@ -112,6 +112,36 @@ describe('CatalogueAdminService', () => {
     update.flush({});
   });
 
+  it('lists and updates versioned checkout configurations', () => {
+    catalogue.listProductCheckoutConfigurations('product/unsafe').subscribe();
+    const list = requests.expectOne(
+      'https://api-local.billme.sh/api/v1/admin/products/product%2Funsafe/checkout-configurations',
+    );
+    expect(list.request.method).toBe('GET');
+    list.flush([]);
+
+    catalogue
+      .putProductCheckoutConfiguration('product-1', 'development/local', {
+        environment: 'development/local',
+        base_url: 'https://api-dev.billme.sh',
+        return_urls: ['https://app-dev.daybook.cloud/checkout-return'],
+        expected_version: 3,
+      })
+      .subscribe();
+    const update = requests.expectOne(
+      'https://api-local.billme.sh/api/v1/admin/products/product-1/checkout-configurations/development%2Flocal',
+    );
+    expect(update.request.method).toBe('PUT');
+    expect(update.request.body).toEqual({
+      environment: 'development/local',
+      base_url: 'https://api-dev.billme.sh',
+      return_urls: ['https://app-dev.daybook.cloud/checkout-return'],
+      expected_version: 3,
+    });
+    expect(update.request.headers.get('X-CSRF-Token')).toBe('admin-csrf');
+    update.flush({});
+  });
+
   it('ADMUI-002 sends nested Plan list, create, detail, and update calls', () => {
     catalogue.listPlans('product/unsafe', { status: 'inactive' }).subscribe();
     requests

@@ -242,6 +242,23 @@ export interface ProductDelegationConfiguration extends Omit<
   readonly updated_at: string;
 }
 
+export interface ProductCheckoutConfigurationInput {
+  readonly environment: string;
+  readonly base_url: string;
+  readonly return_urls: readonly string[];
+  readonly expected_version: number;
+}
+
+export interface ProductCheckoutConfiguration extends Omit<
+  ProductCheckoutConfigurationInput,
+  'expected_version'
+> {
+  readonly product_id: string;
+  readonly version: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
 export interface PlanCreate {
   readonly slug: string;
   readonly plan_family_id?: string;

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { CatalogueAdminService } from '@billmesh/api-client';
@@ -5,9 +6,10 @@ import {
   DEFAULT_BILLING_POLICY,
   type BillingPolicyMetadata,
   type Product,
+  type ProductCheckoutConfiguration,
   type ProductDelegationConfiguration,
 } from '@billmesh/domain';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ProductConfigurationComponent } from './product-configuration.component';
 
 const metadata: BillingPolicyMetadata = {
@@ -214,6 +216,7 @@ describe('ProductConfigurationComponent delegated access editor', () => {
             getProductPolicyMetadata: vi.fn(() => of(metadata)),
             getProduct: vi.fn(() => of(product)),
             listProductDelegatedAccess: vi.fn(() => of(delegatedAccess)),
+            listProductCheckoutConfigurations: vi.fn(() => of([])),
             updateProduct: vi.fn(() => of(product)),
           },
         },
@@ -275,5 +278,148 @@ describe('ProductConfigurationComponent delegated access editor', () => {
 
     expect(table?.textContent).toContain('daybook-billmesh-runtime-v2-dev');
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe('ProductConfigurationComponent checkout configuration editor', () => {
+  let fixture: ComponentFixture<ProductConfigurationComponent>;
+  const checkoutConfiguration: ProductCheckoutConfiguration = {
+    product_id: product.id,
+    environment: 'development',
+    base_url: 'https://api-local.billme.sh',
+    return_urls: [
+      'https://app-dev.daybook.cloud/app/management/subscription/payment-success',
+    ],
+    version: 3,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-02T00:00:00Z',
+  };
+  const savedCheckoutConfiguration: ProductCheckoutConfiguration = {
+    ...checkoutConfiguration,
+    base_url: 'https://api-dev.billme.sh',
+    version: 4,
+    updated_at: '2026-01-03T00:00:00Z',
+  };
+  const service = {
+    getProductPolicyMetadata: vi.fn(() => of(metadata)),
+    getProduct: vi.fn(() => of(product)),
+    listProductDelegatedAccess: vi.fn(() => of([])),
+    listProductCheckoutConfigurations: vi.fn(() => of([checkoutConfiguration])),
+    putProductCheckoutConfiguration: vi.fn(() =>
+      of(savedCheckoutConfiguration),
+    ),
+    updateProduct: vi.fn(() => of(product)),
+  };
+
+  beforeEach(async () => {
+    Object.values(service).forEach((mock) => mock.mockClear());
+    await TestBed.configureTestingModule({
+      imports: [ProductConfigurationComponent],
+      providers: [
+        { provide: CatalogueAdminService, useValue: service },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              paramMap: { get: () => product.id },
+              queryParamMap: { get: () => null },
+            },
+          },
+        },
+        {
+          provide: Router,
+          useValue: {
+            navigate: vi.fn(),
+            navigateByUrl: vi.fn(),
+          },
+        },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(ProductConfigurationComponent);
+    fixture.detectChanges();
+  });
+
+  it('loads and saves a checkout base URL with the complete versioned record', () => {
+    const baseUrl = fixture.nativeElement.querySelector(
+      '[aria-label="Checkout base URL for development"]',
+    ) as HTMLInputElement;
+    expect(baseUrl.value).toBe('https://api-local.billme.sh');
+
+    baseUrl.value = 'https://api-dev.billme.sh';
+    baseUrl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('tng-button'),
+    ) as HTMLElement[];
+    const save = buttons.find((button) =>
+      button.textContent?.includes('Save checkout configuration'),
+    );
+    save?.click();
+    fixture.detectChanges();
+
+    expect(service.putProductCheckoutConfiguration).toHaveBeenCalledWith(
+      product.id,
+      'development',
+      {
+        environment: 'development',
+        base_url: 'https://api-dev.billme.sh',
+        return_urls: checkoutConfiguration.return_urls,
+        expected_version: 3,
+      },
+    );
+    expect(fixture.nativeElement.textContent).toContain(
+      'Checkout configuration saved.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('v4');
+  });
+
+  it('rejects a checkout base URL that contains a path', () => {
+    const baseUrl = fixture.nativeElement.querySelector(
+      '[aria-label="Checkout base URL for development"]',
+    ) as HTMLInputElement;
+    baseUrl.value = 'https://api-dev.billme.sh/checkout';
+    baseUrl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'Enter a normalized HTTPS origin with no path, query, fragment, or trailing slash.',
+    );
+    expect(service.putProductCheckoutConfiguration).not.toHaveBeenCalled();
+  });
+
+  it('shows the server conflict when the checkout version is stale', () => {
+    service.putProductCheckoutConfiguration.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: {
+              error: 'checkout configuration changed; reload and retry',
+            },
+          }),
+      ),
+    );
+    const baseUrl = fixture.nativeElement.querySelector(
+      '[aria-label="Checkout base URL for development"]',
+    ) as HTMLInputElement;
+    baseUrl.value = 'https://api-dev.billme.sh';
+    baseUrl.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('tng-button'),
+    ) as HTMLElement[];
+    buttons
+      .find((button) =>
+        button.textContent?.includes('Save checkout configuration'),
+      )
+      ?.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain(
+      'checkout configuration changed; reload and retry',
+    );
   });
 });

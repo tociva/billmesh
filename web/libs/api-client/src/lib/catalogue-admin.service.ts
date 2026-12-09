@@ -4,6 +4,8 @@ import type {
   CatalogueTransfer,
   CatalogueTransferImportResult,
   CatalogueTransferValidation,
+  ProductCheckoutConfiguration,
+  ProductCheckoutConfigurationInput,
   ProductDelegationConfiguration,
   ProductDelegationConfigurationInput,
   Plan,
@@ -96,6 +98,28 @@ export class CatalogueAdminService {
       ProductDelegationConfigurationInput
     >(
       `/admin/products/${encodeURIComponent(productId)}/delegated-access/${encodeURIComponent(environment)}`,
+      input,
+    );
+  }
+
+  listProductCheckoutConfigurations(
+    productId: string,
+  ): Observable<readonly ProductCheckoutConfiguration[]> {
+    return this.api.get<readonly ProductCheckoutConfiguration[]>(
+      `/admin/products/${encodeURIComponent(productId)}/checkout-configurations`,
+    );
+  }
+
+  putProductCheckoutConfiguration(
+    productId: string,
+    environment: string,
+    input: ProductCheckoutConfigurationInput,
+  ): Observable<ProductCheckoutConfiguration> {
+    return this.api.put<
+      ProductCheckoutConfiguration,
+      ProductCheckoutConfigurationInput
+    >(
+      `/admin/products/${encodeURIComponent(productId)}/checkout-configurations/${encodeURIComponent(environment)}`,
       input,
     );
   }

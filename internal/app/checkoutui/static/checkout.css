@@ -24,7 +24,37 @@ button { font: inherit; }
 h1 { margin: 0; font-size: clamp(1.75rem, 7vw, 2.5rem); line-height: 1.12; }
 .status { min-height: 2.5rem; margin: 1rem 0; }
 .status-error { color: #8f1728; }
-.spinner { display: inline-block; width: 1rem; height: 1rem; margin-right: 0.5rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+.payment-activity {
+  position: relative;
+  display: none;
+  width: 4.75rem;
+  height: 3rem;
+  margin: 1.25rem auto 0.5rem;
+  overflow: hidden;
+  border: 2px solid #3157d5;
+  border-radius: 0.6rem;
+  color: #3157d5;
+  background:
+    linear-gradient(currentColor 0 0) 0.65rem 0.65rem / 0.95rem 0.7rem no-repeat,
+    linear-gradient(currentColor 0 0) 0.65rem 2.05rem / 1.35rem 0.14rem no-repeat,
+    linear-gradient(currentColor 0 0) 2.25rem 2.05rem / 0.75rem 0.14rem no-repeat,
+    linear-gradient(135deg, rgb(49 87 213 / 4%), rgb(49 87 213 / 12%));
+  box-shadow: 0 0.5rem 1.25rem rgb(49 87 213 / 12%);
+  animation: payment-pulse 1.8s ease-in-out infinite;
+}
+.payment-activity::after {
+  position: absolute;
+  inset-inline: -20%;
+  top: -0.35rem;
+  height: 0.35rem;
+  content: "";
+  background: linear-gradient(90deg, transparent, rgb(49 87 213 / 70%), transparent);
+  box-shadow: 0 0 0.7rem rgb(49 87 213 / 45%);
+  animation: payment-scan 1.6s ease-in-out infinite;
+}
+#checkout-status[data-state="loading"] .payment-activity,
+#checkout-status[data-state="launching"] .payment-activity,
+#checkout-status[data-state="processing"] .payment-activity { display: block; }
 .summary { margin: 1.5rem 0; border-block: 1px solid #e0e5ef; }
 .summary div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; }
 .summary dt { color: #526079; }
@@ -38,7 +68,15 @@ button:focus-visible, #checkout-status:focus-visible { outline: 3px solid #11182
 .secondary { color: #172033; background: #fff; }
 .safety { margin: 1.5rem 0 0; font-size: 0.875rem; line-height: 1.5; }
 [hidden] { display: none !important; }
-@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes payment-pulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0.5rem 1.25rem rgb(49 87 213 / 10%); }
+  50% { transform: scale(1.025); box-shadow: 0 0.65rem 1.5rem rgb(49 87 213 / 20%); }
+}
+@keyframes payment-scan {
+  0% { transform: translateY(0); opacity: 0; }
+  15%, 85% { opacity: 1; }
+  100% { transform: translateY(3.7rem); opacity: 0; }
+}
 
 @media (max-width: 30rem) {
   .checkout-shell { padding: 0; place-items: stretch; }
@@ -48,8 +86,11 @@ button:focus-visible, #checkout-status:focus-visible { outline: 3px solid #11182
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .payment-activity::after { top: 1.35rem; opacity: 0.55; }
 }
 
 @media (forced-colors: active) {
   .checkout-card, button { border: 2px solid CanvasText; }
+  .payment-activity { border-color: CanvasText; color: CanvasText; background: Canvas; box-shadow: none; }
+  .payment-activity::after { background: CanvasText; box-shadow: none; }
 }

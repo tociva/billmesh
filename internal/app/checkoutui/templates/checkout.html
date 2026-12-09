@@ -13,10 +13,11 @@
     <main class="checkout-shell">
       <section class="checkout-card" aria-labelledby="checkout-title">
         <p id="merchant-name" class="merchant-name">Secure checkout</p>
-        <div id="checkout-status" tabindex="-1" aria-live="polite" aria-atomic="true">
+        <div id="checkout-status" data-state="loading" tabindex="-1" aria-live="polite" aria-atomic="true" aria-busy="true">
           <p class="eyebrow">Billmesh secure checkout</p>
           <h1 id="checkout-title">Secure checkout</h1>
-          <p id="status-message" class="status"><span class="spinner" aria-hidden="true"></span> Loading secure checkout…</p>
+          <span class="payment-activity" aria-hidden="true"></span>
+          <p id="status-message" class="status"><span id="status-text">Preparing secure checkout…</span></p>
         </div>
         <dl id="checkout-summary" class="summary" hidden>
           <div><dt>Product</dt><dd id="product-name"></dd></div>

@@ -674,6 +674,12 @@ button:focus-visible {
   padding: 0 0.35rem;
   font-weight: 750;
 }
+.checkout-configuration-version {
+  margin-left: 0.35rem;
+  color: var(--tng-semantic-foreground-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
 .policy-label {
   display: flex;
   align-items: center;

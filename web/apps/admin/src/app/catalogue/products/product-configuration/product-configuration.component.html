@@ -596,6 +596,135 @@
                 </p>
               }
             </fieldset>
+            @if (editMode) {
+              <section
+                class="policy-panel checkout-configurations-panel"
+                aria-labelledby="checkout-configurations-heading"
+              >
+                <header>
+                  <div>
+                    <p class="eyebrow">Hosted checkout</p>
+                    <h3 id="checkout-configurations-heading">
+                      Checkout environments
+                    </h3>
+                    <p class="field-help">
+                      Configure the Billmesh origin that serves hosted checkout
+                      and the exact application URLs customers may return to.
+                    </p>
+                  </div>
+                </header>
+
+                @if (checkoutConfigurations.length) {
+                  @for (
+                    configuration of checkoutConfigurations.controls;
+                    track configuration
+                  ) {
+                    <fieldset class="policy-group">
+                      <legend>
+                        {{
+                          delegationLabel(
+                            configuration.controls.environment.value
+                          )
+                        }}
+                        <span class="checkout-configuration-version"
+                          >v{{ configuration.controls.version.value }}</span
+                        >
+                      </legend>
+                      <div class="form-grid">
+                        <label class="policy-wide">
+                          <span>Checkout base URL</span>
+                          <tng-input
+                            tngAngularForms
+                            [formControl]="configuration.controls.baseUrl"
+                            [ariaLabel]="
+                              'Checkout base URL for ' +
+                              configuration.controls.environment.value
+                            "
+                            autocomplete="url"
+                            fullWidth
+                          />
+                          <small class="field-help">
+                            HTTPS origin only, without a path, query, fragment,
+                            or trailing slash. Loopback HTTP is allowed locally.
+                          </small>
+                        </label>
+                        <label class="policy-wide">
+                          <span>Return URLs</span>
+                          <tng-textarea
+                            [ariaLabel]="
+                              'Checkout return URLs for ' +
+                              configuration.controls.environment.value
+                            "
+                            rows="4"
+                            [value]="configuration.controls.returnUrls.value"
+                            (valueChange)="
+                              updateText(
+                                configuration.controls.returnUrls,
+                                $event
+                              )
+                            "
+                          />
+                          <small class="field-help">
+                            One exact return URL per line. Saving replaces the
+                            complete list for this environment.
+                          </small>
+                        </label>
+                      </div>
+
+                      @if (configuration.dirty) {
+                        @if (
+                          checkoutConfigurationValidationError(configuration);
+                          as checkoutError
+                        ) {
+                          <p class="notice notice--error" role="alert">
+                            {{ checkoutError }}
+                          </p>
+                        }
+                      }
+                      @if (
+                        savedCheckoutEnvironment() ===
+                        configuration.controls.environment.value
+                      ) {
+                        <p class="notice notice--success" role="status">
+                          Checkout configuration saved.
+                        </p>
+                      }
+
+                      <div class="form-actions">
+                        <tng-button
+                          type="button"
+                          appearance="solid"
+                          tone="primary"
+                          [disabled]="
+                            !configuration.dirty ||
+                            checkoutConfigurationValidationError(
+                              configuration
+                            ) !== '' ||
+                            savingCheckoutEnvironment() !== null
+                          "
+                          (click)="saveCheckoutConfiguration(configuration)"
+                        >
+                          {{
+                            savingCheckoutEnvironment() ===
+                            configuration.controls.environment.value
+                              ? 'Saving checkout…'
+                              : 'Save checkout configuration'
+                          }}
+                        </tng-button>
+                      </div>
+                    </fieldset>
+                  }
+                } @else {
+                  <p class="state">No checkout environments configured.</p>
+                }
+
+                @if (checkoutConfigurationError()) {
+                  <p class="notice notice--error" role="alert">
+                    {{ checkoutConfigurationError() }}
+                  </p>
+                }
+              </section>
+            }
             <section class="policy-panel" formGroupName="policy">
               <header>
                 <div>
