@@ -8,6 +8,7 @@ runner="$script_dir/run-razorpay-quality-gates.sh"
 policy="$script_dir/verify-razorpay-test-policy.sh"
 scanner="$script_dir/scan-razorpay-release.sh"
 image_verifier="$script_dir/build-and-verify-api-image.sh"
+smoke_contract="$script_dir/test-api-image-smoke-contracts.sh"
 production_contract="$script_dir/test-razorpay-production-go-live-contracts.sh"
 completion_contract="$script_dir/test-razorpay-release-completion-contracts.sh"
 hosted_completion_contract="$script_dir/test-hosted-checkout-final-acceptance-contracts.sh"
@@ -29,7 +30,7 @@ require_text() {
   grep -Fq -- "$expected" "$file" || fail "$file does not contain: $expected"
 }
 
-for file in "$runner" "$policy" "$scanner" "$image_verifier" "$production_contract" "$completion_contract" "$hosted_completion_contract" "$gitleaks_config" "$dockerfile" "$plan" "$makefile" "$ci_workflow" "$pr_template"; do
+for file in "$runner" "$policy" "$scanner" "$image_verifier" "$smoke_contract" "$production_contract" "$completion_contract" "$hosted_completion_contract" "$gitleaks_config" "$dockerfile" "$plan" "$makefile" "$ci_workflow" "$pr_template"; do
   [ -f "$file" ] || fail "missing quality-gate asset: $file"
 done
 
@@ -87,6 +88,7 @@ require_text "$pr_template" 'Failing test observed before implementation:'
 require_text "$runner" './tools/api/ci/test-razorpay-production-go-live-contracts.sh'
 require_text "$runner" './tools/api/ci/test-razorpay-release-completion-contracts.sh'
 require_text "$runner" './tools/api/ci/test-hosted-checkout-final-acceptance-contracts.sh'
+require_text "$runner" './tools/api/ci/test-api-image-smoke-contracts.sh'
 if [ -f "$consumer_package" ] && [ -f "$consumer_subscription_journey" ] && [ -f "$consumer_credit_pack_journey" ]; then
   require_text "$consumer_package" '"check"'
   require_text "$consumer_subscription_journey" "describe('Razorpay checkout journey'"

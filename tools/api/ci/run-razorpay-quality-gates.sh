@@ -55,6 +55,7 @@ case "$gate" in
     ;;
   contracts)
     make openapi-check
+    ./tools/api/ci/test-api-image-smoke-contracts.sh
     ./tools/api/ci/test-razorpay-environment-contracts.sh
     ./tools/api/ci/test-razorpay-dashboard-setup-contracts.sh
     ./tools/api/ci/test-razorpay-production-go-live-contracts.sh

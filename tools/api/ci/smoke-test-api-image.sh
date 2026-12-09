@@ -21,6 +21,10 @@ cleanup() {
   docker rm --force "$container" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
 }
+container_diagnostics() {
+  docker inspect --format 'state={{.State.Status}} exit_code={{.State.ExitCode}} error={{json .State.Error}}' "$container" >&2 || true
+  docker logs "$container" >&2 || true
+}
 trap cleanup EXIT
 cleanup
 compose up -d postgres
@@ -34,6 +38,11 @@ done
 owner_url='postgres://billmesh:testpassword@postgres:5432/billmesh_e2e?sslmode=disable&search_path=billmesh'
 runtime_env=(
   --env "DATABASE_URL=${owner_url}"
+  --env BILLMESH_ENVIRONMENT=test
+  --env RAZORPAY_BASE_URL=https://provider.invalid
+  --env RAZORPAY_KEY_ID=rzp_test_billmesh
+  --env RAZORPAY_KEY_SECRET=smoke-provider-secret
+  --env RAZORPAY_WEBHOOK_SECRET=smoke-webhook-secret
   --env DELEGATION_ISSUER=https://identity.invalid/delegation
   --env DELEGATION_DISCOVERY_URL=https://identity.invalid/.well-known/idnest-delegation-configuration
   --env DELEGATION_AUDIENCE=https://api.invalid
@@ -59,8 +68,12 @@ runtime_env=(
 docker run --rm "${platform_args[@]}" --network "${project}_default" --env "DATABASE_URL=${owner_url}" "$image_ref" migrate up
 docker run -d "${platform_args[@]}" --name "$container" --network "${project}_default" --publish 127.0.0.1::8080 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges:true "${runtime_env[@]}" "$image_ref" api >/dev/null
 
-port=$(docker port "$container" 8080/tcp | awk -F: 'END {print $NF}')
-[[ "$port" =~ ^[0-9]+$ ]] || { docker logs "$container" >&2; exit 1; }
+if ! port=$(docker port "$container" 8080/tcp | awk -F: 'END {print $NF}'); then
+  echo 'API container failed before its HTTP port could be resolved.' >&2
+  container_diagnostics
+  exit 1
+fi
+[[ "$port" =~ ^[0-9]+$ ]] || { echo "Invalid published API port: ${port:-<empty>}" >&2; container_diagnostics; exit 1; }
 deadline=$((SECONDS + 120))
 until curl --fail --silent --noproxy '*' "http://127.0.0.1:${port}/readyz" >/dev/null; do
   [[ "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)" == true ]] || { docker logs "$container" >&2; exit 1; }
