@@ -24,8 +24,10 @@ deployment_variables='AWS_ACCOUNT_ID AWS_REGION AWS_DEPLOY_ROLE_ARN ECR_REPOSITO
 deployment_secrets='KUBECONFIG_BASE64 CLOUDFLARE_ACCESS_CLIENT_ID CLOUDFLARE_ACCESS_CLIENT_SECRET'
 runtime_variables='BILLMESH_ENVIRONMENT DELEGATION_ISSUER DELEGATION_DISCOVERY_URL DELEGATION_AUDIENCE DELEGATION_PROFILE_REFRESH_INTERVAL DELEGATION_PROFILE_MAX_STALENESS WEBHOOK_TIMEOUT WORKER_INTERVAL WEBHOOK_ALLOWED_PRIVATE_HOSTS AUTH_FAILURES_PER_MINUTE MUTATION_RATE_PER_SECOND MUTATION_BURST CONSOLE_APP_ORIGIN ADMIN_APP_ORIGIN BFF_CONSOLE_ISSUER BFF_CONSOLE_CLIENT_ID BFF_CONSOLE_AUDIENCE BFF_CONSOLE_SCOPE BFF_CONSOLE_REDIRECT_URI BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI BFF_CONSOLE_STANDALONE_LOGOUT_URI BFF_ADMIN_ISSUER BFF_ADMIN_CLIENT_ID BFF_ADMIN_AUDIENCE BFF_ADMIN_SCOPE BFF_ADMIN_REDIRECT_URI BFF_ADMIN_POST_LOGOUT_REDIRECT_URI BFF_ADMIN_STANDALONE_LOGOUT_URI BFF_SESSION_IDLE_TTL BFF_SESSION_ABSOLUTE_TTL BFF_LOGIN_TTL BFF_LOGOUT_TTL BFF_REFRESH_SKEW BFF_LOGIN_ATTEMPTS_PER_MINUTE RAZORPAY_BASE_URL RAZORPAY_ACCOUNT_ID RAZORPAY_PREVIOUS_WEBHOOK_SECRET_EXPIRES_AT RAZORPAY_RAW_PAYLOAD_RETENTION SSL_CERT_FILE'
 runtime_secrets='DATABASE_URL BFF_CONSOLE_CLIENT_SECRET BFF_ADMIN_CLIENT_SECRET BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET RAZORPAY_PREVIOUS_WEBHOOK_SECRET'
-allowed_keys="$ecr_variables $deployment_variables $deployment_secrets $runtime_variables $runtime_secrets"
-required_keys='AWS_ACCOUNT_ID AWS_REGION AWS_BUILD_ROLE_ARN AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY KUBE_NAMESPACE API_HOSTNAME CHECKOUT_HOSTNAME KUBERNETES_ACCESS_HOSTNAME KUBECONFIG_BASE64 CLOUDFLARE_ACCESS_CLIENT_ID CLOUDFLARE_ACCESS_CLIENT_SECRET BILLMESH_ENVIRONMENT DATABASE_URL DELEGATION_ISSUER DELEGATION_DISCOVERY_URL DELEGATION_AUDIENCE CONSOLE_APP_ORIGIN ADMIN_APP_ORIGIN BFF_CONSOLE_ISSUER BFF_CONSOLE_CLIENT_ID BFF_CONSOLE_CLIENT_SECRET BFF_CONSOLE_AUDIENCE BFF_CONSOLE_REDIRECT_URI BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI BFF_CONSOLE_STANDALONE_LOGOUT_URI BFF_ADMIN_ISSUER BFF_ADMIN_CLIENT_ID BFF_ADMIN_CLIENT_SECRET BFF_ADMIN_AUDIENCE BFF_ADMIN_REDIRECT_URI BFF_ADMIN_POST_LOGOUT_REDIRECT_URI BFF_ADMIN_STANDALONE_LOGOUT_URI BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_BASE_URL RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET'
+admin_variables='AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME'
+admin_secrets='CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
+allowed_keys="$ecr_variables $deployment_variables $deployment_secrets $runtime_variables $runtime_secrets $admin_variables $admin_secrets"
+required_keys='AWS_ACCOUNT_ID AWS_REGION AWS_BUILD_ROLE_ARN AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY KUBE_NAMESPACE API_HOSTNAME CHECKOUT_HOSTNAME KUBERNETES_ACCESS_HOSTNAME KUBECONFIG_BASE64 CLOUDFLARE_ACCESS_CLIENT_ID CLOUDFLARE_ACCESS_CLIENT_SECRET BILLMESH_ENVIRONMENT DATABASE_URL DELEGATION_ISSUER DELEGATION_DISCOVERY_URL DELEGATION_AUDIENCE CONSOLE_APP_ORIGIN ADMIN_APP_ORIGIN BFF_CONSOLE_ISSUER BFF_CONSOLE_CLIENT_ID BFF_CONSOLE_CLIENT_SECRET BFF_CONSOLE_AUDIENCE BFF_CONSOLE_REDIRECT_URI BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI BFF_CONSOLE_STANDALONE_LOGOUT_URI BFF_ADMIN_ISSUER BFF_ADMIN_CLIENT_ID BFF_ADMIN_CLIENT_SECRET BFF_ADMIN_AUDIENCE BFF_ADMIN_REDIRECT_URI BFF_ADMIN_POST_LOGOUT_REDIRECT_URI BFF_ADMIN_STANDALONE_LOGOUT_URI BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_BASE_URL RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
 
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/billmesh-github-env.XXXXXX")
 cleanup() { rm -rf "$temporary_dir"; }
@@ -36,10 +38,12 @@ deployment_variables_file=$temporary_dir/billmesh-development-api.deployment.var
 deployment_secrets_file=$temporary_dir/billmesh-development-api.deployment.secrets.env
 runtime_variables_file=$temporary_dir/billmesh-development-api.runtime.vars.env
 runtime_secrets_file=$temporary_dir/billmesh-development-api.runtime.secrets.env
+admin_variables_file=$temporary_dir/development-admin.vars.env
+admin_secrets_file=$temporary_dir/development-admin.secrets.env
 app_env_file=$temporary_dir/application.env
 kubeconfig_file=$temporary_dir/kubeconfig.yaml
 
-for generated_file in "$ecr_file" "$deployment_variables_file" "$deployment_secrets_file" "$runtime_variables_file" "$runtime_secrets_file"; do
+for generated_file in "$ecr_file" "$deployment_variables_file" "$deployment_secrets_file" "$runtime_variables_file" "$runtime_secrets_file" "$admin_variables_file" "$admin_secrets_file"; do
   echo '# Generated from tmp/development.env; do not edit.' >"$generated_file"
   chmod 600 "$generated_file"
 done
@@ -68,6 +72,8 @@ while IFS= read -r line || [ -n "$line" ]; do
   contains_key "$deployment_secrets" "$key" && printf '%s=%s\n' "$key" "$value" >>"$deployment_secrets_file"
   contains_key "$runtime_variables" "$key" && printf '%s=%s\n' "$key" "$value" >>"$runtime_variables_file"
   contains_key "$runtime_secrets" "$key" && printf '%s=%s\n' "$key" "$value" >>"$runtime_secrets_file"
+  contains_key "$admin_variables" "$key" && printf '%s=%s\n' "$key" "$value" >>"$admin_variables_file"
+  contains_key "$admin_secrets" "$key" && printf '%s=%s\n' "$key" "$value" >>"$admin_secrets_file"
 done <"$env_file"
 
 for key in $required_keys; do key_present "$key" || fail "$key is missing"; done
@@ -91,6 +97,14 @@ printf '%s' "$(value_for CHECKOUT_HOSTNAME)" | grep -Eq '^[a-z0-9.-]+$' || fail 
 [ "$(value_for API_HOSTNAME)" != "$(value_for CHECKOUT_HOSTNAME)" ] || fail 'API_HOSTNAME and CHECKOUT_HOSTNAME must be different'
 printf '%s' "$(value_for KUBERNETES_ACCESS_HOSTNAME)" | grep -Eq '^[A-Za-z0-9.-]+$' || fail 'KUBERNETES_ACCESS_HOSTNAME is invalid'
 
+expected_api_base_url="https://$(value_for API_HOSTNAME)/api/v1"
+[ "$(value_for API_BASE_URL)" = "$expected_api_base_url" ] || fail "API_BASE_URL must be $expected_api_base_url"
+[ "$(value_for AUTH_BFF_BASE_URL)" = "$expected_api_base_url/auth/admin" ] || fail "AUTH_BFF_BASE_URL must be $expected_api_base_url/auth/admin"
+[ "$(value_for ADMIN_PUBLIC_URL)" = "$(value_for ADMIN_APP_ORIGIN)" ] || fail 'ADMIN_PUBLIC_URL must match ADMIN_APP_ORIGIN'
+printf '%s' "$(value_for CF_ADMIN_PROJECT_NAME)" | grep -Eq '^([a-z0-9]|[a-z0-9][a-z0-9-]{0,56}[a-z0-9])$' || fail 'CF_ADMIN_PROJECT_NAME is invalid'
+printf '%s' "$(value_for CLOUDFLARE_ACCOUNT_ID)" | grep -Eq '^[A-Fa-f0-9]{32}$' || fail 'CLOUDFLARE_ACCOUNT_ID must contain 32 hexadecimal characters'
+printf '%s' "$(value_for CLOUDFLARE_API_TOKEN)" | grep -Eq '^[A-Za-z0-9_-]{20,}$' || fail 'CLOUDFLARE_API_TOKEN has an unexpected format'
+
 printf '%s' "$(value_for KUBECONFIG_BASE64)" | openssl base64 -d -A >"$kubeconfig_file" 2>/dev/null || fail 'KUBECONFIG_BASE64 is not valid base64'
 grep -Fq 'apiVersion: v1' "$kubeconfig_file" || fail 'KUBECONFIG_BASE64 does not decode to a kubeconfig'
 grep -Fq 'server: https://127.0.0.1:6443' "$kubeconfig_file" || fail 'restricted kubeconfig must use https://127.0.0.1:6443'
@@ -102,13 +116,13 @@ grep -v '^#' "$runtime_secrets_file" >>"$app_env_file"
 
 if [ -L "$output_dir" ]; then fail "$output_dir must not be a symbolic link"; fi
 mkdir -p "$output_dir"
-for output_name in ecr-build.vars.env billmesh-development-api.deployment.vars.env billmesh-development-api.deployment.secrets.env billmesh-development-api.runtime.vars.env billmesh-development-api.runtime.secrets.env; do
+for output_name in ecr-build.vars.env billmesh-development-api.deployment.vars.env billmesh-development-api.deployment.secrets.env billmesh-development-api.runtime.vars.env billmesh-development-api.runtime.secrets.env development-admin.vars.env development-admin.secrets.env; do
   [ ! -L "$output_dir/$output_name" ] || fail "$output_dir/$output_name must not be a symbolic link"
   source_file=$temporary_dir/$output_name
   mv "$source_file" "$output_dir/$output_name"
 done
 
-echo "Generated ecr-build and billmesh-development-api files in $output_dir."
+echo "Generated ecr-build, billmesh-development-api, and development-admin files in $output_dir."
 if [ "$mode" = check ] || [ "$mode" = generate ]; then
   echo "Development environment validation passed: $env_file"
   exit 0
@@ -118,7 +132,7 @@ command -v gh >/dev/null 2>&1 || fail 'GitHub CLI is not installed'
 gh auth status >/dev/null
 
 if [ "$mode" = replace ]; then
-  for environment in ecr-build billmesh-development-api; do
+  for environment in ecr-build billmesh-development-api development-admin; do
     for name in $(gh variable list --env "$environment" --json name --jq '.[].name'); do gh variable delete "$name" --env "$environment"; done
     for name in $(gh secret list --env "$environment" --json name --jq '.[].name'); do gh secret delete "$name" --env "$environment"; done
   done
@@ -129,4 +143,6 @@ gh variable set --env billmesh-development-api --env-file "$output_dir/billmesh-
 gh variable set --env billmesh-development-api --env-file "$output_dir/billmesh-development-api.runtime.vars.env"
 gh secret set --env billmesh-development-api --env-file "$output_dir/billmesh-development-api.deployment.secrets.env"
 gh secret set --env billmesh-development-api --env-file "$output_dir/billmesh-development-api.runtime.secrets.env"
-echo 'Uploaded ecr-build variables and billmesh-development-api variables/secrets.'
+gh variable set --env development-admin --env-file "$output_dir/development-admin.vars.env"
+gh secret set --env development-admin --env-file "$output_dir/development-admin.secrets.env"
+echo 'Uploaded ecr-build, billmesh-development-api, and development-admin variables/secrets.'

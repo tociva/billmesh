@@ -121,15 +121,18 @@ KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
   ./tools/api/ci/bootstrap-development-config.sh
 ```
 
-Create the two repository environments before creating their OIDC roles:
+Create the three repository environments before uploading configuration. The
+ECR and API environments are also used by the Terraform-managed OIDC roles:
 
 ```sh
 gh api --method PUT repos/tociva/billmesh/environments/ecr-build
 gh api --method PUT \
   repos/tociva/billmesh/environments/billmesh-development-api
+gh api --method PUT \
+  repos/tociva/billmesh/environments/development-admin
 ```
 
-Configure the desired reviewers and deployment protection rules for both
+Configure the desired reviewers and deployment protection rules for all three
 environments in **GitHub → Settings → Environments**. Variables and secrets are
 uploaded after AWS and Kubernetes bootstrap is complete.
 
@@ -320,8 +323,9 @@ after Kubernetes setup and verification are complete.
 ### 5. Populate the GitHub environments
 
 The ignored `tmp/development.env` file is the local source of truth for
-`ecr-build` and `billmesh-development-api`. Rerun the bootstrap script now that
-Terraform outputs and the restricted kubeconfig exist:
+`ecr-build`, `billmesh-development-api`, and `development-admin`. Rerun the
+bootstrap script now that Terraform outputs and the restricted kubeconfig
+exist:
 
 ```sh
 KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
@@ -333,11 +337,25 @@ each product's checkout base URL and return URLs through the Admin API or a
 catalogue schema v4 import after deployment; they do not belong in the runtime
 environment.
 
-The script fills AWS outputs, fixed Billmesh development values, and
-`KUBECONFIG_BASE64` without printing secret values. Manually replace the
-remaining placeholders for database credentials, Cloudflare Access service
-tokens, IdNest clients, and session-encryption keys. It never invents or
-overwrites those external secrets.
+The script fills AWS outputs, fixed Billmesh development values, the Admin
+runtime URLs, and `KUBECONFIG_BASE64` without printing secret values. Manually
+replace the remaining placeholders for database credentials, Cloudflare Access
+service tokens, IdNest clients, session-encryption keys, the Cloudflare Pages
+project name, Cloudflare account ID, and the scoped Pages API token. It never
+invents or overwrites those external values.
+
+The Admin entries are classified as follows when uploaded:
+
+| GitHub Environment variable | GitHub Environment secret |
+| --- | --- |
+| `AUTH_BFF_BASE_URL` | `CLOUDFLARE_ACCOUNT_ID` |
+| `API_BASE_URL` | `CLOUDFLARE_API_TOKEN` |
+| `ADMIN_PUBLIC_URL` | |
+| `CF_ADMIN_PROJECT_NAME` | |
+
+The validator requires all six entries, rejects placeholders, verifies the
+Cloudflare formats, and checks that the Admin URLs match `API_HOSTNAME` and
+`ADMIN_APP_ORIGIN` before generating or uploading any environment files.
 
 Validate the complete configuration without displaying secret values:
 
@@ -356,10 +374,10 @@ gh auth status -h github.com
 ./tools/api/ci/upload-development-github-environment.sh tmp/development.env
 ```
 
-Use `--replace` only when both GitHub environments must be made identical to
-the local source of truth. It validates first, then deletes existing variables
-and secrets from exactly `ecr-build` and `billmesh-development-api` before
-uploading the replacement set.
+Use `--replace` only when all three GitHub environments must be made identical
+to the local source of truth. It validates first, then deletes existing
+variables and secrets from exactly `ecr-build`, `billmesh-development-api`, and
+`development-admin` before uploading the replacement set.
 
 ## Database identities
 

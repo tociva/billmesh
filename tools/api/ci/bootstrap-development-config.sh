@@ -145,6 +145,9 @@ set_env_value DELEGATION_PROFILE_MAX_STALENESS 1m
 set_env_value WORKER_INTERVAL 1s
 set_env_value CONSOLE_APP_ORIGIN https://console-dev.billme.sh
 set_env_value ADMIN_APP_ORIGIN https://admin-dev.billme.sh
+set_env_value AUTH_BFF_BASE_URL https://api-dev.billme.sh/api/v1/auth/admin
+set_env_value API_BASE_URL https://api-dev.billme.sh/api/v1
+set_env_value ADMIN_PUBLIC_URL https://admin-dev.billme.sh
 set_env_value BFF_CONSOLE_ISSUER https://hydra-dev.idnest.cloud/
 set_env_value BFF_CONSOLE_AUDIENCE billmesh
 set_env_value BFF_CONSOLE_SCOPE 'openid profile email offline_access'

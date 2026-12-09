@@ -113,21 +113,22 @@ client secrets remain in the BFF.
 ## GitHub deployment environment
 
 The Admin development deployment reads configuration from the
-`development-admin` GitHub Environment. Use the ignored local file
-`tmp/development.env` as the single source for its variables and secrets:
+`development-admin` GitHub Environment. In the Billmesh monorepo, the ignored
+root `tmp/development.env` is the canonical source for the ECR, API, and Admin
+GitHub Environments:
 
 ```bash
-cp tmp/development.env.example tmp/development.env
+cd ..
 chmod 600 tmp/development.env
-# Fill in the Cloudflare project, account, and token values.
-pnpm github:sync-environment -- tmp/development.env --dry-run
-pnpm github:sync-environment -- tmp/development.env
+# Fill in the Cloudflare Pages project, account, and token placeholders.
+./tools/api/ci/upload-development-github-environment.sh \
+  --check tmp/development.env
+./tools/api/ci/upload-development-github-environment.sh tmp/development.env
 ```
 
-The target GitHub Environment must already exist, and GitHub CLI must be
-installed and authenticated for the repository. Entries prefixed with
-`GITHUB_VAR_` are uploaded as Environment variables; entries prefixed with
-`GITHUB_SECRET_` are uploaded as encrypted Environment secrets. The prefixes
-are not included in the GitHub names. Use `--repo OWNER/REPO` when running the
-command outside this repository. The command updates values declared in the
-file but does not delete additional values already stored in GitHub.
+The target GitHub Environments must already exist, and GitHub CLI must be
+installed and authenticated for the repository. The root uploader validates
+the complete configuration and routes the Admin values to GitHub variables or
+encrypted secrets without printing their values. The local
+`scripts/github/sync-environment.mjs` command and `tmp/development.env.example`
+remain only for operating this web workspace outside the monorepo.

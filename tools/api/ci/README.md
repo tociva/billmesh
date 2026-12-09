@@ -9,7 +9,11 @@ These helpers implement the Billmesh image and Kubernetes deployment contract.
   available Terraform outputs and the restricted kubeconfig without replacing
   populated values.
 - `upload-development-github-environment.sh` validates the ignored canonical
-  configuration, splits variables from secrets, and optionally uploads them.
+  configuration, splits variables from secrets, and optionally uploads the
+  ECR, API, and Admin GitHub Environments.
+- `test-development-github-environment-contracts.sh` verifies that every Admin
+  deployment value is required, validated, and routed to the correct GitHub
+  variable or secret file.
 - `generate-development-github-environments.sh` performs generation only.
 - `build-and-verify-api-image.sh` builds the local ARM64 runtime image, checks
   its platform, non-root user, and patched OpenSSL and zlib floors, then runs

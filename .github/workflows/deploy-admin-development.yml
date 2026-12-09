@@ -148,6 +148,34 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Validate admin deployment configuration
+        env:
+          AUTH_BFF_BASE_URL: ${{ vars.AUTH_BFF_BASE_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          CF_ADMIN_PROJECT_NAME: ${{ vars.CF_ADMIN_PROJECT_NAME }}
+          ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node <<'NODE'
+          const required = [
+            'AUTH_BFF_BASE_URL',
+            'API_BASE_URL',
+            'CF_ADMIN_PROJECT_NAME',
+            'ADMIN_PUBLIC_URL',
+            'CLOUDFLARE_ACCOUNT_ID',
+            'CLOUDFLARE_API_TOKEN',
+          ];
+          const missing = required.filter((name) => !process.env[name]?.trim());
+          if (missing.length) {
+            throw new Error(`Missing development-admin configuration: ${missing.join(', ')}`);
+          }
+          for (const name of ['AUTH_BFF_BASE_URL', 'API_BASE_URL', 'ADMIN_PUBLIC_URL']) {
+            const url = new URL(process.env[name]);
+            if (url.protocol !== 'https:') throw new Error(`${name} must use HTTPS.`);
+          }
+          NODE
+
       - name: Create admin runtime configuration
         env:
           AUTH_BFF_BASE_URL: ${{ vars.AUTH_BFF_BASE_URL }}
@@ -171,19 +199,8 @@ jobs:
       - name: Build admin
         run: pnpm exec nx build admin --configuration production --skip-nx-cache
 
-      - name: Validate deployment configuration
-        env:
-          CF_ADMIN_PROJECT_NAME: ${{ vars.CF_ADMIN_PROJECT_NAME }}
-          ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ -n "${CF_ADMIN_PROJECT_NAME}" ]]
-          [[ "${ADMIN_PUBLIC_URL}" =~ ^https:// ]]
-          [[ -n "${CLOUDFLARE_ACCOUNT_ID}" ]]
-          [[ -n "${CLOUDFLARE_API_TOKEN}" ]]
-          test -f dist/apps/admin/browser/index.html
+      - name: Validate admin build output
+        run: test -f dist/apps/admin/browser/index.html
 
       - name: Deploy admin to Cloudflare Pages
         env:

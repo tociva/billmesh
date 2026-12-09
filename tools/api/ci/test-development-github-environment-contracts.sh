@@ -1,0 +1,109 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+uploader="$script_dir/upload-development-github-environment.sh"
+temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/billmesh-development-env-test.XXXXXX")
+cleanup() { rm -rf -- "$temporary_dir"; }
+trap cleanup EXIT HUP INT TERM
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "PASS: $*"; }
+
+kubeconfig_base64=$(printf '%s\n' \
+  'apiVersion: v1' \
+  'clusters:' \
+  '- cluster:' \
+  '    server: https://127.0.0.1:6443' \
+  '  name: billmesh-development' | openssl base64 -A)
+
+valid_env=$temporary_dir/development.env
+cat >"$valid_env" <<EOF
+AWS_ACCOUNT_ID=123456789012
+AWS_REGION=ap-south-1
+AWS_BUILD_ROLE_ARN=arn:aws:iam::123456789012:role/build
+AWS_DEPLOY_ROLE_ARN=arn:aws:iam::123456789012:role/deploy
+ECR_REPOSITORY=billmesh/api
+KUBE_NAMESPACE=billmesh-development
+API_HOSTNAME=api-dev.billme.sh
+CHECKOUT_HOSTNAME=checkout.billme.sh
+KUBERNETES_ACCESS_HOSTNAME=k8s-dev.example.com
+KUBECONFIG_BASE64=$kubeconfig_base64
+CLOUDFLARE_ACCESS_CLIENT_ID=test-client.access
+CLOUDFLARE_ACCESS_CLIENT_SECRET=access-secret
+BILLMESH_ENVIRONMENT=development
+DATABASE_URL=postgres://billmesh:secret@database.example:5432/billmesh
+DELEGATION_ISSUER=https://auth.example/delegation
+DELEGATION_DISCOVERY_URL=https://auth.example/.well-known/delegation
+DELEGATION_AUDIENCE=https://api-dev.billme.sh
+CONSOLE_APP_ORIGIN=https://console-dev.billme.sh
+ADMIN_APP_ORIGIN=https://admin-dev.billme.sh
+BFF_CONSOLE_ISSUER=https://auth.example/
+BFF_CONSOLE_CLIENT_ID=billmesh-console
+BFF_CONSOLE_CLIENT_SECRET=console-secret
+BFF_CONSOLE_AUDIENCE=billmesh
+BFF_CONSOLE_REDIRECT_URI=https://api-dev.billme.sh/api/v1/auth/console/callback
+BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI=https://api-dev.billme.sh/api/v1/auth/console/logout/callback
+BFF_CONSOLE_STANDALONE_LOGOUT_URI=https://auth.example/logout
+BFF_ADMIN_ISSUER=https://auth.example/
+BFF_ADMIN_CLIENT_ID=billmesh-admin
+BFF_ADMIN_CLIENT_SECRET=admin-secret
+BFF_ADMIN_AUDIENCE=billme.sh-admins
+BFF_ADMIN_REDIRECT_URI=https://api-dev.billme.sh/api/v1/auth/admin/callback
+BFF_ADMIN_POST_LOGOUT_REDIRECT_URI=https://api-dev.billme.sh/api/v1/auth/admin/logout/callback
+BFF_ADMIN_STANDALONE_LOGOUT_URI=https://auth.example/logout
+BFF_SESSION_ENCRYPTION_KEYS=v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+RAZORPAY_BASE_URL=https://api.razorpay.com
+RAZORPAY_KEY_ID=rzp_test_billmesh
+RAZORPAY_KEY_SECRET=provider-secret
+RAZORPAY_WEBHOOK_SECRET=webhook-secret
+AUTH_BFF_BASE_URL=https://api-dev.billme.sh/api/v1/auth/admin
+API_BASE_URL=https://api-dev.billme.sh/api/v1
+ADMIN_PUBLIC_URL=https://admin-dev.billme.sh
+CF_ADMIN_PROJECT_NAME=billmesh-admin-development
+CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
+CLOUDFLARE_API_TOKEN=test_cloudflare_api_token_1234567890
+EOF
+chmod 600 "$valid_env"
+
+output_dir=$temporary_dir/generated
+"$uploader" --check "$valid_env" "$output_dir" >"$temporary_dir/valid.log"
+for expected in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME; do
+  grep -Eq "^${expected}=" "$output_dir/development-admin.vars.env" || fail "$expected was not routed to admin variables"
+done
+for expected in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+  grep -Eq "^${expected}=" "$output_dir/development-admin.secrets.env" || fail "$expected was not routed to admin secrets"
+  ! grep -Eq "^${expected}=" "$output_dir/development-admin.vars.env" || fail "$expected leaked into admin variables"
+done
+pass 'complete development configuration generates separated admin variables and secrets'
+
+for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+  incomplete=$temporary_dir/missing-$missing.env
+  awk -v key="$missing" 'index($0, key "=") != 1' "$valid_env" >"$incomplete"
+  chmod 600 "$incomplete"
+  if "$uploader" --check "$incomplete" "$temporary_dir/missing-output-$missing" >"$temporary_dir/missing-$missing.log" 2>&1; then
+    fail "configuration without $missing unexpectedly passed"
+  fi
+  grep -Fq "$missing is missing" "$temporary_dir/missing-$missing.log" || fail "missing $missing did not produce a targeted error"
+done
+pass 'every admin deployment entry is required'
+
+placeholder=$temporary_dir/placeholder.env
+sed 's/^CF_ADMIN_PROJECT_NAME=.*/CF_ADMIN_PROJECT_NAME=<to-be-filled>/' "$valid_env" >"$placeholder"
+chmod 600 "$placeholder"
+if "$uploader" --check "$placeholder" "$temporary_dir/placeholder-output" >"$temporary_dir/placeholder.log" 2>&1; then
+  fail 'Cloudflare project placeholder unexpectedly passed'
+fi
+grep -Fq 'CF_ADMIN_PROJECT_NAME still contains a placeholder' "$temporary_dir/placeholder.log" || fail 'placeholder did not produce a targeted error'
+pass 'admin deployment placeholders are rejected'
+
+mismatch=$temporary_dir/mismatch.env
+sed 's#^ADMIN_PUBLIC_URL=.*#ADMIN_PUBLIC_URL=https://wrong.example#' "$valid_env" >"$mismatch"
+chmod 600 "$mismatch"
+if "$uploader" --check "$mismatch" "$temporary_dir/mismatch-output" >"$temporary_dir/mismatch.log" 2>&1; then
+  fail 'mismatched admin public URL unexpectedly passed'
+fi
+grep -Fq 'ADMIN_PUBLIC_URL must match ADMIN_APP_ORIGIN' "$temporary_dir/mismatch.log" || fail 'URL mismatch did not produce a targeted error'
+pass 'admin deployment URLs must match the API runtime origins'
+
+echo 'Development GitHub environment contract tests passed.'
