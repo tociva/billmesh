@@ -27,12 +27,14 @@ container_diagnostics() {
 }
 trap cleanup EXIT
 cleanup
-compose up -d postgres
+compose up -d --build postgres mock-external
 
-deadline=$((SECONDS + 90))
-until [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(compose ps -q postgres)" 2>/dev/null || true)" == healthy ]]; do
-  ((SECONDS < deadline)) || { compose logs postgres >&2; exit 1; }
-  sleep 2
+for service in postgres mock-external; do
+  deadline=$((SECONDS + 90))
+  until [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(compose ps -q "$service")" 2>/dev/null || true)" == healthy ]]; do
+    ((SECONDS < deadline)) || { compose logs "$service" >&2; exit 1; }
+    sleep 2
+  done
 done
 
 owner_url='postgres://billmesh:testpassword@postgres:5432/billmesh_e2e?sslmode=disable&search_path=billmesh'
@@ -43,30 +45,31 @@ runtime_env=(
   --env RAZORPAY_KEY_ID=rzp_test_billmesh
   --env RAZORPAY_KEY_SECRET=smoke-provider-secret
   --env RAZORPAY_WEBHOOK_SECRET=smoke-webhook-secret
-  --env DELEGATION_ISSUER=https://identity.invalid/delegation
-  --env DELEGATION_DISCOVERY_URL=https://identity.invalid/.well-known/idnest-delegation-configuration
+  --env SSL_CERT_FILE=/certs/ca.crt
+  --env DELEGATION_ISSUER=https://mock-external:8090/auth/v1/delegation
+  --env DELEGATION_DISCOVERY_URL=https://mock-external:8090/.well-known/idnest-delegation-configuration
   --env DELEGATION_AUDIENCE=https://api.invalid
   --env CONSOLE_APP_ORIGIN=https://console.invalid
   --env ADMIN_APP_ORIGIN=https://admin.invalid
-  --env BFF_CONSOLE_ISSUER=https://identity.invalid
-  --env BFF_CONSOLE_CLIENT_ID=billmesh-console-smoke
-  --env BFF_CONSOLE_CLIENT_SECRET=smoke-secret
-  --env BFF_CONSOLE_AUDIENCE=billmesh
+  --env BFF_CONSOLE_ISSUER=https://mock-external:8090
+  --env BFF_CONSOLE_CLIENT_ID=billmesh-console-test
+  --env BFF_CONSOLE_CLIENT_SECRET=test-secret
+  --env BFF_CONSOLE_AUDIENCE=billmesh-test
   --env BFF_CONSOLE_REDIRECT_URI=https://api.invalid/api/v1/auth/console/callback
   --env BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI=https://api.invalid/api/v1/auth/console/logout/callback
-  --env BFF_CONSOLE_STANDALONE_LOGOUT_URI=https://identity.invalid/logout
-  --env BFF_ADMIN_ISSUER=https://identity.invalid
-  --env BFF_ADMIN_CLIENT_ID=billmesh-admin-smoke
-  --env BFF_ADMIN_CLIENT_SECRET=smoke-secret
-  --env BFF_ADMIN_AUDIENCE=billmesh
+  --env BFF_CONSOLE_STANDALONE_LOGOUT_URI=https://mock-external:8090/oauth/logout
+  --env BFF_ADMIN_ISSUER=https://mock-external:8090
+  --env BFF_ADMIN_CLIENT_ID=billmesh-admin-test
+  --env BFF_ADMIN_CLIENT_SECRET=test-secret
+  --env BFF_ADMIN_AUDIENCE=billmesh-test
   --env BFF_ADMIN_REDIRECT_URI=https://api.invalid/api/v1/auth/admin/callback
   --env BFF_ADMIN_POST_LOGOUT_REDIRECT_URI=https://api.invalid/api/v1/auth/admin/logout/callback
-  --env BFF_ADMIN_STANDALONE_LOGOUT_URI=https://identity.invalid/logout
+  --env BFF_ADMIN_STANDALONE_LOGOUT_URI=https://mock-external:8090/oauth/logout
   --env BFF_SESSION_ENCRYPTION_KEYS=v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 )
 
 docker run --rm "${platform_args[@]}" --network "${project}_default" --env "DATABASE_URL=${owner_url}" "$image_ref" migrate up
-docker run -d "${platform_args[@]}" --name "$container" --network "${project}_default" --publish 127.0.0.1::8080 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges:true "${runtime_env[@]}" "$image_ref" api >/dev/null
+docker run -d "${platform_args[@]}" --name "$container" --network "${project}_default" --publish 127.0.0.1::8080 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges:true --volume "${repo_root}/deploy/test-certs/ca.crt:/certs/ca.crt:ro" "${runtime_env[@]}" "$image_ref" api >/dev/null
 
 if ! port=$(docker port "$container" 8080/tcp | awk -F: 'END {print $NF}'); then
   echo 'API container failed before its HTTP port could be resolved.' >&2

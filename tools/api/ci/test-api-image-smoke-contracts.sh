@@ -25,6 +25,20 @@ if grep -Fq -- 'RAZORPAY_BASE_URL=https://api.razorpay.com' "$smoke_test"; then
 fi
 pass 'smoke runtime uses complete deterministic Razorpay test configuration'
 
+for expected in \
+  'compose up -d --build postgres mock-external' \
+  '--env SSL_CERT_FILE=/certs/ca.crt' \
+  '--env DELEGATION_ISSUER=https://mock-external:8090/auth/v1/delegation' \
+  '--env DELEGATION_DISCOVERY_URL=https://mock-external:8090/.well-known/idnest-delegation-configuration' \
+  '--volume "${repo_root}/deploy/test-certs/ca.crt:/certs/ca.crt:ro"'; do
+  require_text "$expected"
+done
+
+if grep -Fq -- 'identity.invalid' "$smoke_test"; then
+  fail 'published-image smoke test must use the healthy mock identity service'
+fi
+pass 'smoke runtime waits for and trusts the mock identity service'
+
 require_text 'if ! port=$(docker port "$container" 8080/tcp'
 require_text 'container_diagnostics'
 require_text 'docker inspect --format'
