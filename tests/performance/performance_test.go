@@ -306,6 +306,7 @@ func benchmarkHostedCheckoutWebhookBurst(b *testing.B, f *fixture) {
 	defer pool.Close()
 	fixtures := make([]testkit.RazorpayWebhookFixture, b.N)
 	for index, purchase := range purchases {
+		f.launchHostedPurchase(b, purchase)
 		orderID, amount, currency := f.hostedProviderObject(b, pool, purchase.ID)
 		paymentID := f.unique("hosted-provider-payment")
 		f.requireMock(b, http.StatusNoContent, "/test/razorpay/payments", map[string]any{
@@ -366,6 +367,7 @@ func benchmarkHostedCheckoutReconciliation(b *testing.B, f *fixture) {
 	pool := f.databasePool(b)
 	defer pool.Close()
 	for _, purchase := range purchases {
+		f.launchHostedPurchase(b, purchase)
 		orderID, amount, currency := f.hostedProviderObject(b, pool, purchase.ID)
 		paymentID := f.unique("reconciled-provider-payment")
 		f.requireMock(b, http.StatusNoContent, "/test/razorpay/payments", map[string]any{
@@ -710,6 +712,14 @@ func (f *fixture) databasePool(b *testing.B) *pgxpool.Pool {
 		b.Fatal(err)
 	}
 	return pool
+}
+
+func (f *fixture) launchHostedPurchase(b *testing.B, purchase hostedBenchmarkPurchase) {
+	b.Helper()
+	status, raw, err := f.requestHosted(purchase.Checkout.URL, http.MethodPost, "/v1/hosted-checkout/session/launch", nil)
+	if err != nil || status != http.StatusOK {
+		b.Fatalf("launch hosted purchase: status=%d err=%v body=%s", status, err, raw)
+	}
 }
 
 func (f *fixture) hostedProviderObject(b *testing.B, pool *pgxpool.Pool, purchaseID string) (string, int64, string) {

@@ -163,6 +163,10 @@ func (a *API) serveCheckoutWebIfMatched(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
+	a.log.Info("checkout web request",
+		"method", r.Method,
+		"path", checkout.RedactCheckoutTelemetry(r.URL.Path),
+	)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
