@@ -7,7 +7,8 @@ RUN apk add --no-cache ca-certificates git
 COPY go.mod go.sum* ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/billmesh ./cmd/billmesh
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/billmesh ./cmd/billmesh \
+    && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/fakeserver ./tests/fakeserver
 
 FROM builder AS tester
 RUN apk add --no-cache build-base

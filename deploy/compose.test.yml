@@ -26,14 +26,20 @@ services:
 
   mock-external:
     build: *test-build
-    command: ["go", "run", "./tests/fakeserver"]
+    command: ["/out/fakeserver"]
     environment:
       HTTP_ADDR: ":8090"
       MOCK_ISSUER: https://mock-external:8090
+      SSL_CERT_FILE: /certs/ca.crt
       TLS_CERT_FILE: /certs/server.crt
       TLS_KEY_FILE: /certs/server.key
     volumes:
       - ./test-certs:/certs:ro
+    healthcheck:
+      test: ["CMD", "/out/billmesh", "healthcheck", "https://mock-external:8090/healthz"]
+      interval: 1s
+      timeout: 3s
+      retries: 15
 
   migrate:
     build: *runtime-build
@@ -106,7 +112,7 @@ services:
       runtime-grants:
         condition: service_completed_successfully
       mock-external:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/billmesh", "healthcheck", "http://127.0.0.1:8080/readyz"]
       interval: 2s
@@ -132,6 +138,8 @@ services:
     depends_on:
       runtime-grants:
         condition: service_completed_successfully
+      mock-external:
+        condition: service_healthy
 
   consumer-return:
     image: nginx:1.27-alpine

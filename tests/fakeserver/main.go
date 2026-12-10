@@ -140,6 +140,7 @@ func newFakeServerState() *server {
 
 func newHandler(s *server) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", health)
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /.well-known/jwks.json", s.jwks)
 	mux.HandleFunc("GET /.well-known/idnest-delegation-configuration", s.delegationDiscovery)
@@ -167,6 +168,12 @@ func newHandler(s *server) http.Handler {
 	mux.HandleFunc("POST /test/ssrf-hit", s.ssrfHit)
 	mux.HandleFunc("GET /test/ssrf-hits", s.listSSRFHits)
 	return mux
+}
+
+func health(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok\n"))
 }
 
 var mockIssuer = value("MOCK_ISSUER", "http://mock-external:8090")
