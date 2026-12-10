@@ -104,9 +104,10 @@ export function applySummary(view) {
   description.hidden = !view.display.itemDescription;
 }
 
-export function sessionPage(page) {
+export function sessionPage(page, source = "") {
   const base = `/session/${token}`;
-  return page === "launch" ? base : `${base}/${page}`;
+  const path = page === "launch" ? base : `${base}/${page}`;
+  return source ? `${path}?source=${encodeURIComponent(source)}` : path;
 }
 
 export function terminalPage(state) {
@@ -115,4 +116,35 @@ export function terminalPage(state) {
 
 export function delay(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function jitteredDelay(milliseconds, jitterMilliseconds) {
+  if (milliseconds <= 0 || jitterMilliseconds <= 0) return milliseconds;
+  const offset = Math.floor((Math.random() * 2 - 1) * jitterMilliseconds);
+  return Math.max(250, milliseconds + offset);
+}
+
+// Polls only Billmesh's authoritative state. Provider browser callbacks remain
+// navigation hints and never determine whether a payment succeeded.
+export async function watchTerminalState(delays, options = {}) {
+  const {
+    continueOnError = false,
+    jitterMilliseconds = 0,
+    onView = () => {},
+    shouldContinue = () => true,
+  } = options;
+  for (const wait of delays) {
+    if (!shouldContinue()) return null;
+    if (wait > 0) await delay(jitteredDelay(wait, jitterMilliseconds));
+    if (!shouldContinue()) return null;
+    try {
+      const view = parseSession(await request(endpoints.status));
+      onView(view);
+      const page = terminalPage(view.state);
+      if (page) return { page, view };
+    } catch (error) {
+      if (!continueOnError) throw error;
+    }
+  }
+  return null;
 }

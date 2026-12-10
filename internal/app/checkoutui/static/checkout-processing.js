@@ -1,6 +1,6 @@
 "use strict";
 
-import { applySummary, delay, endpoints, parseSession, request, sessionPage, terminalPage } from "./checkout-common.js";
+import { applySummary, sessionPage, watchTerminalState } from "./checkout-common.js";
 
 const status = document.getElementById("checkout-status");
 const statusText = document.getElementById("status-text");
@@ -13,25 +13,18 @@ function setMessage(message, busy) {
   retry.hidden = busy;
 }
 
-async function checkStatus() {
-  const view = parseSession(await request(endpoints.status));
-  applySummary(view);
-  const terminal = terminalPage(view.state);
-  if (terminal) {
-    window.location.replace(sessionPage(terminal));
-    return true;
-  }
-  return false;
-}
-
 async function poll() {
   if (polling) return;
   polling = true;
   setMessage("Waiting for secure server confirmation…", true);
   try {
-    for (const wait of [0, 1000, 2000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000]) {
-      if (wait > 0) await delay(wait);
-      if (await checkStatus()) return;
+    const terminal = await watchTerminalState(
+      [0, 1000, 2000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000],
+      { onView: applySummary },
+    );
+    if (terminal) {
+      window.location.replace(sessionPage(terminal.page, "processing_poll"));
+      return;
     }
     setMessage("Confirmation is taking longer than expected. You can check again or return to the application.", false);
   } catch (_error) {

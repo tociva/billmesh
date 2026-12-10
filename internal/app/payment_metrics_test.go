@@ -21,6 +21,7 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 	metrics.checkoutSession("subscription_transition", "created")
 	metrics.checkoutSession("unbounded-purpose", "unbounded-event")
 	metrics.checkoutTokenRejected("expired")
+	metrics.checkoutCompletionToPage("subscription_transition", "launch_poll", 12*time.Second)
 	metrics.webhookDelay("razorpay", "received", 2*time.Second)
 	metrics.webhookDelay("customer-controlled-provider", "received", 2*time.Second)
 	metrics.reconciliation("razorpay", "recovered")
@@ -46,6 +47,7 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 		`billmesh_checkout_sessions_total{event="created",purpose="subscription_transition"} 1`,
 		`billmesh_checkout_sessions_total{event="other",purpose="other"} 1`,
 		`billmesh_checkout_token_rejections_total{reason="expired"} 1`,
+		`billmesh_checkout_completion_to_page_seconds_bucket{purpose="subscription_transition",source="launch_poll",le="30"} 1`,
 		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="razorpay",le="2.5"} 1`,
 		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="other",le="2.5"} 1`,
 		`billmesh_payment_reconciliation_total{outcome="recovered",provider="razorpay"} 1`,

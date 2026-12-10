@@ -34,6 +34,7 @@ var paymentMetricDefinitions = map[string]struct {
 	"billmesh_checkout_token_rejections_total":                   {"Hosted checkout token rejections by bounded reason.", "counter"},
 	"billmesh_checkout_sessions":                                 {"Current hosted checkout sessions by bounded purpose and state.", "gauge"},
 	"billmesh_checkout_processing_age_seconds":                   {"Age in seconds of the oldest processing hosted checkout by bounded purpose.", "gauge"},
+	"billmesh_checkout_completion_to_page_seconds":               {"Delay from authoritative checkout completion to the success page request by bounded purpose and navigation source.", "histogram"},
 	"billmesh_payment_provider_requests_total":                   {"Internal payment-provider calls by bounded provider, operation, status class, and outcome.", "counter"},
 	"billmesh_payment_provider_request_duration_seconds":         {"Internal payment-provider latency by bounded provider, operation, and outcome.", "histogram"},
 	"billmesh_payment_webhook_delay_seconds":                     {"Delay between provider event creation and Billmesh receipt by bounded provider and outcome.", "histogram"},
@@ -48,7 +49,7 @@ var paymentMetricDefinitions = map[string]struct {
 	"billmesh_payment_captured_unfulfilled":                      {"Captured payments missing required Billmesh fulfilment by bounded provider.", "gauge"},
 }
 
-var paymentHistogramBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
+var paymentHistogramBuckets = []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60}
 
 type metricLabels map[string]string
 
@@ -175,6 +176,25 @@ func (m *paymentMetrics) checkoutTokenRejected(reason string) {
 		reason = "other"
 	}
 	m.increment("billmesh_checkout_token_rejections_total", metricLabels{"reason": reason})
+}
+
+func (m *paymentMetrics) checkoutCompletionToPage(purpose, source string, duration time.Duration) {
+	if m == nil {
+		return
+	}
+	if duration < 0 {
+		duration = 0
+	}
+	m.observe("billmesh_checkout_completion_to_page_seconds", metricLabels{
+		"purpose": boundedCheckoutPurpose(purpose), "source": boundedCheckoutPageSource(source),
+	}, duration)
+}
+
+func boundedCheckoutPageSource(value string) string {
+	if value == "" {
+		return "server_redirect"
+	}
+	return boundedMetricValue(value, "launch_poll", "processing_poll", "initial_state", "server_redirect")
 }
 
 func (m *paymentMetrics) webhookDelay(provider, outcome string, delay time.Duration) {

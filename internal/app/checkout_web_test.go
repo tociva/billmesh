@@ -108,9 +108,9 @@ func TestCheckoutWebConfigurationDoesNotRequireOneGlobalCheckoutHost(t *testing.
 
 func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
 	scripts := map[string][]string{
-		"checkout-common.js":     {"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`", "requires_payment", "completed", "failed", "cancelled", "expired"},
-		"checkout-launch.js":     {"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "dataset.autoLaunch", "showFallback", "sessionPage(\"processing\")"},
-		"checkout-processing.js": {"Waiting for secure server confirmation", "checkStatus", "terminalPage"},
+		"checkout-common.js":     {"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`", "requires_payment", "completed", "failed", "cancelled", "expired", "watchTerminalState"},
+		"checkout-launch.js":     {"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "dataset.autoLaunch", "showFallback", "watchForServerCompletion"},
+		"checkout-processing.js": {"Waiting for secure server confirmation", "watchTerminalState", "terminal.page"},
 		"checkout-result.js":     {"dataset.autoReturn", "window.location.replace", "Returning in"},
 	}
 	for filename, requiredValues := range scripts {

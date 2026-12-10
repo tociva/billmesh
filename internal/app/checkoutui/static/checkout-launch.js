@@ -1,6 +1,6 @@
 "use strict";
 
-import { applySummary, endpoints, parseSession, request, sessionPage, terminalPage } from "./checkout-common.js";
+import { applySummary, endpoints, parseSession, request, sessionPage, terminalPage, watchTerminalState } from "./checkout-common.js";
 
 const page = document.getElementById("checkout-page");
 const status = document.getElementById("checkout-status");
@@ -9,6 +9,11 @@ const pay = document.getElementById("pay-button");
 const cancel = document.getElementById("cancel-button");
 let launchInFlight = false;
 let automaticLaunchConsumed = false;
+let terminalWatchInFlight = false;
+let terminalWatchGeneration = 0;
+let navigationStarted = false;
+
+const launchWatchDelays = [1000, 1000, ...Array(29).fill(2000)];
 
 function setState(state, message) {
   const busy = state === "loading" || state === "launching";
@@ -50,8 +55,35 @@ async function loadRazorpay() {
   });
 }
 
+function navigate(page, replace = false, source = "") {
+  if (navigationStarted) return;
+  navigationStarted = true;
+  terminalWatchGeneration += 1;
+  if (replace) {
+    window.location.replace(sessionPage(page, source));
+  } else {
+    window.location.assign(sessionPage(page, source));
+  }
+}
+
 function continueToProcessing() {
-  window.location.assign(sessionPage("processing"));
+  navigate("processing");
+}
+
+async function watchForServerCompletion() {
+  if (terminalWatchInFlight || navigationStarted) return;
+  terminalWatchInFlight = true;
+  const generation = ++terminalWatchGeneration;
+  try {
+    const terminal = await watchTerminalState(launchWatchDelays, {
+      continueOnError: true,
+      jitterMilliseconds: 250,
+      shouldContinue: () => generation === terminalWatchGeneration && !navigationStarted,
+    });
+    if (terminal) navigate(terminal.page, true, "launch_poll");
+  } finally {
+    if (generation === terminalWatchGeneration) terminalWatchInFlight = false;
+  }
 }
 
 async function launch() {
@@ -69,6 +101,7 @@ async function launch() {
     });
     instance.on("payment.failed", continueToProcessing);
     instance.open();
+    void watchForServerCompletion();
   } catch (_error) {
     showFallback("Secure payment could not open automatically. Try again.");
     queueMicrotask(() => status.focus());
@@ -82,7 +115,7 @@ async function cancelCheckout() {
   cancel.hidden = true;
   try {
     await request(endpoints.cancel, "POST");
-    window.location.assign(sessionPage("failure"));
+    navigate("failure");
   } catch (_error) {
     showFallback("Checkout could not be cancelled. Try again or return to the application.");
   }
@@ -94,11 +127,11 @@ async function initialize() {
     applySummary(view);
     const terminal = terminalPage(view.state);
     if (terminal) {
-      window.location.replace(sessionPage(terminal));
+      navigate(terminal, true, "initial_state");
       return;
     }
     if (view.state === "processing") {
-      window.location.replace(sessionPage("processing"));
+      navigate("processing", true);
       return;
     }
     const autoLaunch = page.dataset.autoLaunch === "true" && !automaticLaunchConsumed;
@@ -117,6 +150,9 @@ pay.addEventListener("click", () => void launch());
 cancel.addEventListener("click", () => void cancelCheckout());
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
+    terminalWatchGeneration += 1;
+    terminalWatchInFlight = false;
+    navigationStarted = false;
     automaticLaunchConsumed = true;
     showFallback("Review the details, then open secure payment.");
   }
