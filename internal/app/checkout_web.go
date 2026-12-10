@@ -243,13 +243,6 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 						delay = 0
 					}
 					a.metrics.checkoutCompletionToPage(row.purpose, source, delay)
-					a.log.Info("hosted checkout page timing",
-						"event", "completion_to_success_page",
-						"purpose", boundedCheckoutPurpose(row.purpose),
-						"source", source,
-						"request_id", w.Header().Get("X-Request-ID"),
-						"duration_ms", float64(delay.Microseconds())/1000,
-					)
 				}
 				templateName = "checkout-success.html"
 				templateData.ReturnURL = view.SuccessURL

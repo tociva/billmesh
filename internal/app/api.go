@@ -70,6 +70,9 @@ func NewAPI(pool *pgxpool.Pool, verifier auth.TokenVerifier, log *slog.Logger) *
 		log = slog.Default()
 	}
 	a := &API{pool: pool, wallets: wallets.NewService(pool, nil), auth: verifier, log: log, client: newProviderHTTPClient(), sseActive: make(map[uuid.UUID]int), metrics: newPaymentMetrics()}
+	if delegationVerifier, ok := verifier.(*auth.DelegationVerifier); ok {
+		delegationVerifier.SetObserver(a.metrics.delegationAuthObservation)
+	}
 	a.ConfigureRequestLimits(30, 10, 50)
 	a.ConfigureWebhookLimits(50, 200, 64)
 	return a
@@ -222,7 +225,7 @@ func (a *API) Handler() http.Handler {
 	if a.checkoutWeb != nil {
 		handler = a.routePublicHosts(handler)
 	}
-	return requestID(requestLog(a.log, handler))
+	return requestID(handler)
 }
 
 func (a *API) ready(w http.ResponseWriter, r *http.Request) {
@@ -775,16 +778,6 @@ func recoverer(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-func requestLog(log *slog.Logger, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		next.ServeHTTP(w, r)
-		if !strings.HasSuffix(r.URL.Path, "healthz") {
-			log.Info("request", "request_id", w.Header().Get("X-Request-ID"), "method", r.Method, "path", checkout.RedactCheckoutTelemetry(r.URL.Path), "duration", time.Since(start))
-		}
-	})
-}
-
 func requestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSpace(r.Header.Get("X-Request-ID"))

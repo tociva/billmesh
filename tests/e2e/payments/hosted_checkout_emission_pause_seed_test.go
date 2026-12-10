@@ -65,7 +65,7 @@ func TestSeedHostedCheckoutBeforeEmissionPause(t *testing.T) {
 		WHERE cs.credit_pack_purchase_id=$1`, created.ID).Scan(&state, &providerObjectID); err != nil {
 		t.Fatal(err)
 	}
-	if state != "open" || providerObjectID == nil || !strings.HasPrefix(*providerObjectID, "order_") {
+	if state != "open" || providerObjectID != nil {
 		t.Fatalf("seed session state=%s provider_object=%v", state, providerObjectID)
 	}
 

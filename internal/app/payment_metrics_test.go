@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tociva/billmesh/internal/auth"
 )
 
 func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *testing.T) {
@@ -22,6 +24,15 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 	metrics.checkoutSession("unbounded-purpose", "unbounded-event")
 	metrics.checkoutTokenRejected("expired")
 	metrics.checkoutCompletionToPage("subscription_transition", "launch_poll", 12*time.Second)
+	metrics.delegationAuthObservation(auth.DelegationVerifierObservation{
+		Stage: "verification", Outcome: "success", KeySource: "cache", Duration: 2 * time.Millisecond,
+	})
+	metrics.delegationAuthObservation(auth.DelegationVerifierObservation{
+		Stage: "jwks_refresh", Outcome: "success", Mode: "proactive", Duration: 50 * time.Millisecond,
+	})
+	metrics.delegationAuthObservation(auth.DelegationVerifierObservation{
+		Stage: "jwks_refresh", Outcome: "success", Mode: "startup", Duration: 75 * time.Millisecond,
+	})
 	metrics.webhookDelay("razorpay", "received", 2*time.Second)
 	metrics.webhookDelay("customer-controlled-provider", "received", 2*time.Second)
 	metrics.reconciliation("razorpay", "recovered")
@@ -48,6 +59,11 @@ func TestPaymentMetricsExposePrometheusContractWithoutHighCardinalityLabels(t *t
 		`billmesh_checkout_sessions_total{event="other",purpose="other"} 1`,
 		`billmesh_checkout_token_rejections_total{reason="expired"} 1`,
 		`billmesh_checkout_completion_to_page_seconds_bucket{purpose="subscription_transition",source="launch_poll",le="30"} 1`,
+		`billmesh_auth_verification_duration_seconds_bucket{key_source="cache",outcome="success",verifier="delegation",le="0.01"} 1`,
+		`billmesh_auth_jwks_refresh_total{mode="proactive",outcome="success"} 1`,
+		`billmesh_auth_jwks_refresh_duration_seconds_bucket{mode="proactive",outcome="success",le="0.05"} 1`,
+		`billmesh_auth_jwks_refresh_total{mode="startup",outcome="success"} 1`,
+		`billmesh_auth_jwks_refresh_duration_seconds_bucket{mode="startup",outcome="success",le="0.1"} 1`,
 		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="razorpay",le="2.5"} 1`,
 		`billmesh_payment_webhook_delay_seconds_bucket{outcome="received",provider="other",le="2.5"} 1`,
 		`billmesh_payment_reconciliation_total{outcome="recovered",provider="razorpay"} 1`,

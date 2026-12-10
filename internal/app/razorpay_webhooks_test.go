@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
 )
 
@@ -184,28 +183,6 @@ func TestRazorpayWebhookAdmissionLimitsRateAndConcurrentWork(t *testing.T) {
 	api.paymentWebhook(capacity, request())
 	if capacity.Code != http.StatusTooManyRequests {
 		t.Fatalf("capacity status = %d", capacity.Code)
-	}
-}
-
-func TestRazorpayWebhookLoggingIncludesSafeCorrelationOnly(t *testing.T) {
-	var output bytes.Buffer
-	api := NewAPI(nil, nil, slog.New(slog.NewJSONHandler(&output, nil)))
-	event := checkout.ProviderObservation{
-		Identity:       checkout.AdapterIdentity{Provider: "razorpay", Environment: "test", MerchantAccount: "acc_safe", ContractVersion: 1},
-		EventReference: "evt_safe", ProviderEventType: "payment.captured", PaymentReference: "pay_safe",
-		ObjectReference: "order_safe", RefundReference: "rfnd_safe", Supported: true,
-	}
-	api.logRazorpayWebhook("request-safe", event)
-	logged := output.String()
-	for _, wanted := range []string{"request-safe", "evt_safe", "pay_safe", "order_safe", "rfnd_safe"} {
-		if !strings.Contains(logged, wanted) {
-			t.Fatalf("safe reference %q missing from log: %s", wanted, logged)
-		}
-	}
-	for _, forbidden := range []string{"card", "bank", "token", "signature", "secret"} {
-		if strings.Contains(strings.ToLower(logged), forbidden) {
-			t.Fatalf("forbidden field %q present in log: %s", forbidden, logged)
-		}
 	}
 }
 

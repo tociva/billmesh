@@ -299,7 +299,6 @@ func (w *Worker) processSubscriptionTransitions(ctx context.Context) error {
 		}
 		if updated {
 			w.metrics.checkoutSession(string(checkout.PurposeSubscriptionTransition), "failed")
-			w.traceHostedCheckoutByPayment(ctx, "failed", item.paymentID, "")
 		}
 	}
 	tag, err := w.pool.Exec(ctx, `WITH expired AS (
@@ -392,7 +391,6 @@ func (w *Worker) processCreditPackPurchases(ctx context.Context) error {
 		}
 		if updated {
 			w.metrics.checkoutSession(string(checkout.PurposeCreditPackPurchase), "failed")
-			w.traceHostedCheckoutByPayment(ctx, "failed", item.paymentID, "")
 		}
 	}
 	tag, err := w.pool.Exec(ctx, `WITH expired AS (

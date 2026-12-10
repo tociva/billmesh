@@ -284,14 +284,6 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 			writeCodedError(w, http.StatusConflict, "idempotency_conflict", errIdempotencyConflict.Error())
 			return
 		}
-		if err := a.ensureTransitionPaymentObject(r.Context(), existing.id); err != nil {
-			if isProviderObjectError(err) {
-				writeProviderObjectError(w, err)
-			} else {
-				writeDBError(w, err)
-			}
-			return
-		}
 		token, err := a.reissueHostedTransitionToken(r.Context(), existing.id, claims)
 		if err != nil {
 			writeDBError(w, err)
@@ -469,14 +461,6 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if errors.Is(err, errTransitionReplay) {
-		if err := a.ensureTransitionPaymentObject(r.Context(), transitionID); err != nil {
-			if isProviderObjectError(err) {
-				writeProviderObjectError(w, err)
-			} else {
-				writeDBError(w, err)
-			}
-			return
-		}
 		token, tokenErr := a.reissueHostedTransitionToken(r.Context(), transitionID, claims)
 		if tokenErr != nil {
 			writeDBError(w, tokenErr)
@@ -503,29 +487,10 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 	}
 	if requiresPayment {
 		a.metrics.checkoutSession(string(checkout.PurposeSubscriptionTransition), "created")
-		a.traceHostedCheckout(r.Context(), "created", hostedCheckoutSessionRow{
-			id: hostedSession.id, accountID: accountID, paymentID: paymentID, transitionID: &transitionID,
-			purpose: string(checkout.PurposeSubscriptionTransition),
-		}, "", "", w.Header().Get("X-Request-ID"))
 	}
 
-	if requiresPayment {
-		_, providerErr := a.ensureHostedProviderObject(r.Context(), paymentID)
-		if providerErr != nil {
-			failureCode := "provider_unavailable"
-			if errors.Is(providerErr, errInvalidProviderObject) || errors.Is(providerErr, errProviderObjectRejected) {
-				failureCode = "provider_invalid_response"
-			}
-			_, _ = a.pool.Exec(r.Context(), `UPDATE subscription_transitions SET failure_code=$2,updated_at=now() WHERE id=$1`, transitionID, failureCode)
-			if isProviderObjectError(providerErr) {
-				writeProviderObjectError(w, providerErr)
-			} else {
-				writeDBError(w, providerErr)
-			}
-			return
-		}
-		_, _ = a.pool.Exec(r.Context(), `UPDATE subscription_transitions SET failure_code=NULL,updated_at=now() WHERE id=$1`, transitionID)
-	}
+	// Provider mutation is intentionally deferred to the authenticated hosted
+	// checkout launch boundary.
 	a.writeTransitionWithToken(w, r, transitionID, http.StatusCreated, hostedSession.token)
 }
 

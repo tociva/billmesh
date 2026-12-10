@@ -109,14 +109,6 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 			writeCodedError(w, http.StatusConflict, "idempotency_conflict", "idempotency key was reused with a different request")
 			return
 		}
-		if err := a.ensureCreditPackPurchasePaymentObject(r.Context(), existingID); err != nil {
-			if isProviderObjectError(err) {
-				writeProviderObjectError(w, err)
-			} else {
-				writeDBError(w, err)
-			}
-			return
-		}
 		token, err := a.reissueHostedCreditPackToken(r.Context(), existingID, claims)
 		if err != nil {
 			writeDBError(w, err)
@@ -180,14 +172,6 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, errTransitionReplay) {
-		if err := a.ensureCreditPackPurchasePaymentObject(r.Context(), purchaseID); err != nil {
-			if isProviderObjectError(err) {
-				writeProviderObjectError(w, err)
-			} else {
-				writeDBError(w, err)
-			}
-			return
-		}
 		token, tokenErr := a.reissueHostedCreditPackToken(r.Context(), purchaseID, claims)
 		if tokenErr != nil {
 			writeDBError(w, tokenErr)
@@ -202,19 +186,8 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.metrics.checkoutSession(string(checkout.PurposeCreditPackPurchase), "created")
-	a.traceHostedCheckout(r.Context(), "created", hostedCheckoutSessionRow{
-		id: session.id, accountID: accountID, paymentID: paymentID, purchaseID: &purchaseID,
-		purpose: string(checkout.PurposeCreditPackPurchase),
-	}, "", "", w.Header().Get("X-Request-ID"))
-	if _, err := a.ensureHostedProviderObject(r.Context(), paymentID); err != nil {
-		if isProviderObjectError(err) {
-			writeProviderObjectError(w, err)
-		} else {
-			a.logHostedCreditPackDatabaseFailure(w.Header().Get("X-Request-ID"), "attach_provider_object", err)
-			writeDBError(w, err)
-		}
-		return
-	}
+	// Provider mutation is intentionally deferred to the authenticated hosted
+	// checkout launch boundary.
 	a.writeCreditPackPurchaseWithToken(w, r, purchaseID, http.StatusCreated, session.token)
 }
 

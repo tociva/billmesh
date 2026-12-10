@@ -319,32 +319,6 @@ func valueOrEmpty(value *string) string {
 	return *value
 }
 
-func (a *API) ensureTransitionPaymentObject(ctx context.Context, transitionID uuid.UUID) error {
-	var paymentID uuid.UUID
-	err := a.pool.QueryRow(ctx, `SELECT id FROM payments WHERE transition_id=$1`, transitionID).Scan(&paymentID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, err = a.ensureHostedProviderObject(ctx, paymentID)
-	return err
-}
-
-func (a *API) ensureCreditPackPurchasePaymentObject(ctx context.Context, purchaseID uuid.UUID) error {
-	var paymentID uuid.UUID
-	err := a.pool.QueryRow(ctx, `SELECT payment_id FROM checkout_sessions WHERE credit_pack_purchase_id=$1`, purchaseID).Scan(&paymentID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, err = a.ensureHostedProviderObject(ctx, paymentID)
-	return err
-}
-
 func (a *API) reissueHostedTransitionToken(ctx context.Context, transitionID uuid.UUID, claims *auth.Claims) (string, error) {
 	if !a.hostedCheckoutConfigured() || claims == nil {
 		return "", nil

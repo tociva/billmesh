@@ -16,6 +16,12 @@ import (
 	"github.com/tociva/billmesh/tests/testkit"
 )
 
+type redactionCheckoutResponse struct {
+	Checkout *struct {
+		URL string `json:"url"`
+	} `json:"checkout"`
+}
+
 func TestSecurityErrorsAndEventsDoNotExposeSecrets(t *testing.T) {
 	h := testkit.NewHTTP(t)
 	resetMockFailure(t, h)
@@ -61,8 +67,16 @@ func TestSecurityErrorsAndEventsDoNotExposeSecrets(t *testing.T) {
 		"success_url":    "https://app.daybook.test/billing/success",
 		"cancel_url":     "https://app.daybook.test/billing/cancel",
 	}, token, http.Header{"Idempotency-Key": []string{testkit.Unique("redaction-provider")}})
+	if status != http.StatusCreated {
+		t.Fatalf("GAP-SEC-008: checkout creation returned %d: %s", status, body)
+	}
+	created := testkit.Decode[redactionCheckoutResponse](t, body)
+	if created.Checkout == nil || created.Checkout.URL == "" {
+		t.Fatalf("GAP-SEC-008: checkout creation omitted launch URL: %s", body)
+	}
+	status, body = testkit.LaunchHostedCheckout(t, h, created.Checkout.URL)
 	if status != http.StatusServiceUnavailable {
-		t.Fatalf("GAP-SEC-008: provider failure returned %d: %s", status, body)
+		t.Fatalf("GAP-SEC-008: provider launch failure returned %d: %s", status, body)
 	}
 	check("provider response", body)
 	resetMockFailure(t, h)

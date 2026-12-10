@@ -101,15 +101,11 @@ type normalizedRazorpayEvent struct {
 
 func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
-	requestID := w.Header().Get("X-Request-ID")
 	outcome := "processing_failure"
 	providerName := "other"
 	if a.provider != nil {
 		providerName = a.provider.Identity().Provider
 	}
-	defer func() {
-		a.logPaymentProcessingStep(requestID, providerName, "webhook_total", outcome, started, started)
-	}()
 	if a.metrics != nil {
 		a.metrics.webhook("received")
 		a.metrics.providerWebhook(providerName, "received")
@@ -119,31 +115,24 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 			a.metrics.webhookAcknowledgement(outcome, time.Since(started))
 		}()
 	}
-	stepStarted := time.Now()
 	release, admitted := a.admitWebhook(w, r)
 	if !admitted {
 		outcome = "rate_limited"
-		a.logPaymentProcessingStep(requestID, providerName, "admit_webhook", outcome, started, stepStarted)
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "admit_webhook", "success", started, stepStarted)
 	defer release()
 
-	stepStarted = time.Now()
 	eventID, eventIDPresent := singleHeaderValue(r.Header, "X-Razorpay-Event-Id")
 	if !eventIDPresent {
-		a.logPaymentProcessingStep(requestID, providerName, "validate_webhook_headers", "invalid", started, stepStarted)
 		writeError(w, http.StatusBadRequest, "Razorpay event ID header must occur exactly once")
 		return
 	}
 	if !razorpayEventIDPattern.MatchString(eventID) {
-		a.logPaymentProcessingStep(requestID, providerName, "validate_webhook_headers", "invalid", started, stepStarted)
 		writeError(w, http.StatusBadRequest, "invalid Razorpay event ID")
 		return
 	}
 	signature, signaturePresent := singleHeaderValue(r.Header, "X-Razorpay-Signature")
 	if !signaturePresent {
-		a.logPaymentProcessingStep(requestID, providerName, "validate_webhook_headers", "invalid", started, stepStarted)
 		if len(r.Header.Values("X-Razorpay-Signature")) > 1 {
 			writeError(w, http.StatusBadRequest, "Razorpay signature header must occur exactly once")
 		} else {
@@ -152,12 +141,9 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		outcome = "signature_failure"
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "validate_webhook_headers", "success", started, stepStarted)
 
-	stepStarted = time.Now()
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, razorpayWebhookBodyLimit))
 	if err != nil {
-		a.logPaymentProcessingStep(requestID, providerName, "read_webhook_body", "error", started, stepStarted)
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeError(w, http.StatusRequestEntityTooLarge, "webhook body exceeds limit")
@@ -166,15 +152,11 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid webhook body")
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "read_webhook_body", "success", started, stepStarted)
 
-	stepStarted = time.Now()
 	if a.provider == nil || !a.provider.WebhookConfigured() {
-		a.logPaymentProcessingStep(requestID, providerName, "validate_provider_configuration", "unavailable", started, stepStarted)
 		writeError(w, http.StatusServiceUnavailable, "webhook adapter is not configured")
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "validate_provider_configuration", "success", started, stepStarted)
 	processingStarted := time.Now()
 	receivedAt := processingStarted.UTC()
 	defer func() {
@@ -183,7 +165,6 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	stepStarted = time.Now()
 	observation, err := a.provider.ParseAndVerifyWebhook(r.Context(), checkout.WebhookRequest{
 		Headers: map[string][]string{
 			"X-Razorpay-Event-Id":  {eventID},
@@ -192,7 +173,6 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		Body: raw, ReceivedAt: receivedAt,
 	})
 	if err != nil {
-		a.logPaymentProcessingStep(requestID, providerName, "verify_and_parse_webhook", "error", started, stepStarted)
 		if errors.Is(err, razorpayprovider.ErrWebhookSignatureInvalid) {
 			writeError(w, http.StatusUnauthorized, "invalid webhook signature")
 			outcome = "signature_failure"
@@ -201,21 +181,15 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "verify_and_parse_webhook", "success", started, stepStarted)
 
-	stepStarted = time.Now()
 	if observation.Identity != a.provider.Identity() || observation.Identity.Validate() != nil {
-		a.logPaymentProcessingStep(requestID, providerName, "validate_provider_identity", "invalid", started, stepStarted)
 		writeError(w, http.StatusBadRequest, "webhook adapter identity mismatch")
 		return
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "validate_provider_identity", "success", started, stepStarted)
 	if a.metrics != nil {
 		a.metrics.webhookDelay(observation.Identity.Provider, "received", receivedAt.Sub(observation.OccurredAt))
 	}
-	stepStarted = time.Now()
-	duplicate, err := a.persistAndApplyProviderObservation(r.Context(), observation, raw, requestID, receivedAt, started)
-	a.logPaymentProcessingStep(requestID, providerName, "persist_and_apply_observation", paymentTimingResult(err), started, stepStarted)
+	duplicate, err := a.persistAndApplyProviderObservation(r.Context(), observation, raw, w.Header().Get("X-Request-ID"), receivedAt)
 	if err != nil {
 		if errors.Is(err, errConflictingProviderEvent) {
 			writeError(w, http.StatusConflict, "conflicting provider event")
@@ -230,12 +204,8 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 				a.metrics.paymentLifecycle("mismatched")
 				a.metrics.refund(observation.Identity.Provider, "mismatched")
 			}
-			stepStarted = time.Now()
 			if issueErr := a.recordRefundMismatch(r.Context(), observation); issueErr != nil {
-				a.logPaymentProcessingStep(requestID, providerName, "record_refund_mismatch", "error", started, stepStarted)
 				a.log.Error("failed to record refund reconciliation issue", "event_id", observation.EventReference, "refund_id", observation.RefundReference, "error", issueErr)
-			} else {
-				a.logPaymentProcessingStep(requestID, providerName, "record_refund_mismatch", "success", started, stepStarted)
 			}
 			writeCodedError(w, http.StatusConflict, "refund_mismatch", "refund conflicts with the captured payment")
 			return
@@ -243,7 +213,6 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
-	stepStarted = time.Now()
 	if duplicate {
 		outcome = "duplicate"
 		if observation.ProviderEventType == "refund.processed" && a.metrics != nil {
@@ -266,16 +235,11 @@ func (a *API) paymentWebhook(w http.ResponseWriter, r *http.Request) {
 				a.metrics.refund(observation.Identity.Provider, "processed")
 			}
 		}
-		if observation.ProviderEventType == "refund.processed" {
-			a.traceHostedCheckoutByProviderObject(r.Context(), "refund_processed", observation.Identity,
-				observation.ObjectReference, observation.EventReference, w.Header().Get("X-Request-ID"))
-		} else {
+		if observation.ProviderEventType != "refund.processed" {
 			a.observeHostedCheckoutByProviderObject(r.Context(), observation.Identity, observation.ObjectReference,
-				observation.EventReference, w.Header().Get("X-Request-ID"), observation.Outcome)
+				observation.Outcome)
 		}
 	}
-	a.logPaymentProcessingStep(requestID, providerName, "publish_payment_outcome", outcome, started, stepStarted)
-	a.logRazorpayWebhook(requestID, observation)
 	writeNoContent(w)
 }
 
@@ -298,18 +262,6 @@ func normalizedRazorpayObservation(observation checkout.ProviderObservation) nor
 		Amount: observation.Money.AmountMinor, Currency: observation.Money.Currency, Supported: observation.Supported,
 		Outcome: observation.Outcome,
 	}
-}
-
-func (a *API) logRazorpayWebhook(requestID string, event checkout.ProviderObservation) {
-	a.log.Info("processed Razorpay webhook",
-		"request_id", requestID,
-		"event_id", event.EventReference,
-		"event_type", event.ProviderEventType,
-		"provider_account_id", event.Identity.MerchantAccount,
-		"provider_payment_id", event.PaymentReference,
-		"provider_object_id", event.ObjectReference,
-		"provider_refund_id", event.RefundReference,
-		"supported", event.Supported)
 }
 
 func singleHeaderValue(header http.Header, name string) (string, bool) {
@@ -465,7 +417,7 @@ func (a *API) validateRazorpayEvent(ctx context.Context, event normalizedRazorpa
 	return nil
 }
 
-func (a *API) persistAndApplyProviderObservation(ctx context.Context, observation checkout.ProviderObservation, raw []byte, requestID string, receivedAt, flowStarted time.Time) (bool, error) {
+func (a *API) persistAndApplyProviderObservation(ctx context.Context, observation checkout.ProviderObservation, raw []byte, requestID string, receivedAt time.Time) (bool, error) {
 	if observation.EventReference == "" || observation.ProviderEventType == "" ||
 		observation.Validate(observation.Identity, observation.Money) != nil {
 		return false, errProviderEvidenceMismatch
@@ -475,24 +427,16 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 		receivedAt = time.Now().UTC()
 	}
 	duplicate := false
-	retryStarted := time.Now()
-	attempt := 0
 	err := retryCheckoutDatabaseOperation(ctx, func() error {
-		attempt++
-		attemptStarted := time.Now()
-		attemptErr := pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
+		return pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 			if observation.ProviderEventType == "refund.processed" && observation.RefundReference != "" {
-				stepStarted := time.Now()
 				if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,
 					observation.Identity.Provider+":refund:"+observation.RefundReference); err != nil {
-					a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "acquire_refund_lock", "error", flowStarted, stepStarted, "attempt", attempt)
 					return err
 				}
-				a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "acquire_refund_lock", "success", flowStarted, stepStarted, "attempt", attempt)
 			}
 			var inserted uuid.UUID
 			var billmeshPaymentID *uuid.UUID
-			stepStarted := time.Now()
 			if observation.ObjectReference != "" {
 				var paymentID uuid.UUID
 				if lookupErr := tx.QueryRow(ctx, `SELECT id FROM payments WHERE provider=$1 AND provider_environment=$2
@@ -502,7 +446,6 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 					observation.Identity.Environment, observation.ObjectReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 					billmeshPaymentID = &paymentID
 				} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-					a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "correlate_payment", "error", flowStarted, stepStarted, "attempt", attempt)
 					return lookupErr
 				}
 			} else if observation.PaymentReference != "" {
@@ -514,17 +457,9 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 					observation.Identity.Environment, observation.PaymentReference, observation.Identity.MerchantAccount).Scan(&paymentID); lookupErr == nil {
 					billmeshPaymentID = &paymentID
 				} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-					a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "correlate_payment", "error", flowStarted, stepStarted, "attempt", attempt)
 					return lookupErr
 				}
 			}
-			correlationResult := "not_found"
-			if billmeshPaymentID != nil {
-				correlationResult = "success"
-			}
-			a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "correlate_payment", correlationResult, flowStarted, stepStarted, "attempt", attempt)
-
-			stepStarted = time.Now()
 			err := tx.QueryRow(ctx, `INSERT INTO provider_events(provider,provider_event_id,event_type,payload,raw_payload,payload_sha256,provider_account_id,
 			billmesh_payment_id,request_id,provider_object_id,provider_payment_id,provider_refund_id,provider_environment,provider_merchant_account,received_at)
 			VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,NULLIF($9,''),NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),$13,$14,$15)
@@ -533,31 +468,23 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 				billmeshPaymentID, requestID, observation.ObjectReference, observation.PaymentReference, observation.RefundReference,
 				observation.Identity.Environment, observation.Identity.MerchantAccount, receivedAt).Scan(&inserted)
 			if errors.Is(err, pgx.ErrNoRows) {
-				a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "persist_provider_event", "duplicate", flowStarted, stepStarted, "attempt", attempt)
 				duplicate = true
 				var identical bool
-				stepStarted = time.Now()
 				if err := tx.QueryRow(ctx, `SELECT COALESCE(payload_sha256=$5,raw_payload=$6,false) AND event_type=$7
 				FROM provider_events WHERE provider=$1 AND provider_environment=$2 AND provider_merchant_account=$3 AND provider_event_id=$4`,
 					observation.Identity.Provider, observation.Identity.Environment, observation.Identity.MerchantAccount,
 					observation.EventReference, digest, raw, observation.ProviderEventType).Scan(&identical); err != nil {
-					a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "verify_duplicate_event", "error", flowStarted, stepStarted, "attempt", attempt)
 					return err
 				}
 				if !identical {
-					a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "verify_duplicate_event", "conflict", flowStarted, stepStarted, "attempt", attempt)
 					return errConflictingProviderEvent
 				}
-				a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "verify_duplicate_event", "success", flowStarted, stepStarted, "attempt", attempt)
 				return nil
 			}
 			if err != nil {
-				a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "persist_provider_event", "error", flowStarted, stepStarted, "attempt", attempt)
 				return err
 			}
-			a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "persist_provider_event", "success", flowStarted, stepStarted, "attempt", attempt)
 
-			stepStarted = time.Now()
 			switch observation.ProviderEventType {
 			case "payment.authorized":
 				err = applyProviderProcessing(ctx, tx, observation)
@@ -569,20 +496,12 @@ func (a *API) persistAndApplyProviderObservation(ctx context.Context, observatio
 				err = refundPayment(ctx, tx, observation.Identity, observation.PaymentReference, observation.RefundReference,
 					observation.Money.AmountMinor, observation.Money.Currency)
 			}
-			a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "apply_payment_outcome", paymentTimingResult(err), flowStarted, stepStarted, "attempt", attempt)
-			if err != nil {
-				return err
+			if err == nil {
+				_, err = tx.Exec(ctx, `UPDATE provider_events SET processed_at=now() WHERE id=$1`, inserted)
 			}
-
-			stepStarted = time.Now()
-			_, err = tx.Exec(ctx, `UPDATE provider_events SET processed_at=now() WHERE id=$1`, inserted)
-			a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "mark_provider_event_processed", paymentTimingResult(err), flowStarted, stepStarted, "attempt", attempt)
 			return err
 		})
-		a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "provider_event_transaction", paymentTimingResult(attemptErr), flowStarted, attemptStarted, "attempt", attempt)
-		return attemptErr
 	})
-	a.logPaymentProcessingStep(requestID, observation.Identity.Provider, "provider_event_database_retries", paymentTimingResult(err), flowStarted, retryStarted, "attempts", attempt)
 	return duplicate, err
 }
 

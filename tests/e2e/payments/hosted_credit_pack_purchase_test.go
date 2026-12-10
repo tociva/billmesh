@@ -3,10 +3,14 @@
 package payments_test
 
 import (
+	"context"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tociva/billmesh/tests/testkit"
 )
@@ -37,11 +41,13 @@ func TestHostedCreditPackPurchaseCreationAndPolling(t *testing.T) {
 	successURL := "https://app.daybook.test/billing/success"
 	cancelURL := "https://app.daybook.test/billing/cancel"
 
-	raw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/credit-pack-purchases", map[string]any{
+	request := map[string]any{
 		"credit_pack_id": packID,
 		"success_url":    successURL,
 		"cancel_url":     cancelURL,
-	}, token, http.Header{"Idempotency-Key": []string{testkit.Unique("hosted-credit-pack")}})
+	}
+	headers := http.Header{"Idempotency-Key": []string{testkit.Unique("hosted-credit-pack")}}
+	raw := h.RequireStatusWithHeaders(t, http.StatusCreated, http.MethodPost, "/v1/credit-pack-purchases", request, token, headers)
 	created := testkit.Decode[hostedCreditPackPurchaseResponse](t, raw)
 	if created.ID == "" || created.CreditPackID != packID || created.Credits != 500 || created.Status != "requires_payment" || created.Revision < 1 {
 		t.Fatalf("hosted credit-pack purchase is incomplete: %s", raw)
@@ -56,6 +62,11 @@ func TestHostedCreditPackPurchaseCreationAndPolling(t *testing.T) {
 			t.Fatalf("provider-specific field %q escaped into hosted checkout: %s", forbidden, raw)
 		}
 	}
+	replayRaw := h.RequireStatusWithHeaders(t, http.StatusOK, http.MethodPost, "/v1/credit-pack-purchases", request, token, headers)
+	if replay := testkit.Decode[hostedCreditPackPurchaseResponse](t, replayRaw); replay.ID != created.ID {
+		t.Fatalf("idempotent replay returned another purchase: %s", replayRaw)
+	}
+	assertCreditPackProviderObjectDeferred(t, created.ID)
 
 	pollRaw := h.RequireStatus(t, http.StatusOK, http.MethodGet, "/v1/credit-pack-purchases/"+created.ID, nil, token)
 	polled := testkit.Decode[hostedCreditPackPurchaseResponse](t, pollRaw)
@@ -64,5 +75,24 @@ func TestHostedCreditPackPurchaseCreationAndPolling(t *testing.T) {
 	}
 	if polled.Checkout != nil || strings.Contains(string(pollRaw), "/session/v1.") {
 		t.Fatalf("polling response re-exposed checkout bearer material: %s", pollRaw)
+	}
+}
+
+func assertCreditPackProviderObjectDeferred(t *testing.T, purchaseID string) {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), os.Getenv("BILLMESH_E2E_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var deferred bool
+	err = pool.QueryRow(context.Background(), `SELECT p.provider_object_id IS NULL
+		FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
+		WHERE cs.credit_pack_purchase_id=$1`, purchaseID).Scan(&deferred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !deferred {
+		t.Fatal("credit-pack creation or replay eagerly created a provider object")
 	}
 }

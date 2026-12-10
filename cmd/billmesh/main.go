@@ -89,6 +89,12 @@ func run() error {
 		})
 		verifier := auth.NewDelegationVerifier(cfg.DelegationIssuer, cfg.DelegationAudience, cfg.DelegationDiscoveryURL, profiles, nil)
 		api := app.NewAPI(pool, verifier, nil)
+		warmupContext, cancelWarmup := context.WithTimeout(ctx, 5*time.Second)
+		err = verifier.Warm(warmupContext)
+		cancelWarmup()
+		if err != nil {
+			return fmt.Errorf("warm delegation signing keys: %w", err)
+		}
 		api.ConfigureRazorpay(cfg.Razorpay)
 		if err := api.ConfigureHostedCheckout(); err != nil {
 			return fmt.Errorf("configure hosted checkout: %w", err)

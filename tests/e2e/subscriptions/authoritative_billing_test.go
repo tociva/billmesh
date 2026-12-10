@@ -3,10 +3,14 @@
 package subscriptions_test
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tociva/billmesh/tests/testkit"
 )
@@ -125,7 +129,6 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 	if transition.Status != "requires_payment" || transition.Checkout == nil || transition.Checkout.URL == "" {
 		t.Fatalf("paid transition did not create a server-priced checkout: %s", transitionRaw)
 	}
-	providerObject := launchTransitionCheckout(t, h, transition)
 	if transition.BillingPolicyVersion != catalogue.Product.BillingPolicyVersion {
 		t.Fatalf("transition policy version = %d, catalogue policy version = %d", transition.BillingPolicyVersion, catalogue.Product.BillingPolicyVersion)
 	}
@@ -134,9 +137,12 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 	}
 
 	status, replayRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscription-transitions", transitionRequest, token, headers)
-	if status != http.StatusOK || testkit.Decode[transitionResponse](t, replayRaw).ID != transition.ID {
+	replay := testkit.Decode[transitionResponse](t, replayRaw)
+	if status != http.StatusOK || replay.ID != transition.ID {
 		t.Fatalf("idempotent replay returned %d: %s", status, replayRaw)
 	}
+	assertTransitionProviderObjectDeferred(t, transition.ID)
+	providerObject := launchTransitionCheckout(t, h, replay)
 
 	status, snapshotRaw, snapshotHeaders := h.JSON(t, http.MethodGet, "/v1/billing-snapshot?product=daybook", nil, token)
 	if status != http.StatusOK {
@@ -216,6 +222,22 @@ func TestAuthoritativePaidTransitionSnapshotAndCancellation(t *testing.T) {
 	status, conflictRaw, _ := h.JSONWithHeaders(t, http.MethodPost, "/v1/subscriptions/current/cancellation", map[string]any{"effective": "immediate"}, token, cancelHeaders)
 	if status != http.StatusConflict {
 		t.Fatalf("conflicting cancellation key returned %d: %s", status, conflictRaw)
+	}
+}
+
+func assertTransitionProviderObjectDeferred(t *testing.T, transitionID string) {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), os.Getenv("BILLMESH_E2E_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var deferred bool
+	if err := pool.QueryRow(context.Background(), `SELECT provider_object_id IS NULL FROM payments WHERE transition_id=$1`, transitionID).Scan(&deferred); err != nil {
+		t.Fatal(err)
+	}
+	if !deferred {
+		t.Fatal("subscription-transition creation or replay eagerly created a provider object")
 	}
 }
 

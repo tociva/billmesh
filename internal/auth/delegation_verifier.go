@@ -27,7 +27,17 @@ const (
 	maxDelegatedTokenSize              = 16 << 10
 	maxDelegationMetadataSize          = 1 << 20
 	maxAuthorizationContextValueSize   = 512
+	delegationKeyProactiveRefreshAge   = 45 * time.Second
+	delegationBackgroundRefreshTimeout = 5 * time.Second
+	delegationRefreshRetryInterval     = 5 * time.Second
+	delegationWarmInitialRetryDelay    = 100 * time.Millisecond
+	delegationWarmMaximumRetryDelay    = time.Second
 )
+
+type DelegationVerifierObservation struct {
+	Stage, Outcome, KeySource, Mode string
+	Duration                        time.Duration
+}
 
 type BillmeshAuthorizationContext struct {
 	Type              string `json:"type"`
@@ -92,6 +102,8 @@ type DelegationVerifier struct {
 	lastRefresh                    time.Time
 	lastAttempt                    time.Time
 	now                            func() time.Time
+	observerMu                     sync.RWMutex
+	observer                       func(DelegationVerifierObservation)
 }
 
 func NewDelegationVerifier(issuer, audience, discoveryURL string, clients DelegationClientResolver, client *http.Client) *DelegationVerifier {
@@ -104,7 +116,65 @@ func NewDelegationVerifier(issuer, audience, discoveryURL string, clients Delega
 	}
 }
 
+func (v *DelegationVerifier) SetObserver(observer func(DelegationVerifierObservation)) {
+	v.observerMu.Lock()
+	v.observer = observer
+	v.observerMu.Unlock()
+}
+
+func (v *DelegationVerifier) observe(observation DelegationVerifierObservation) {
+	v.observerMu.RLock()
+	observer := v.observer
+	v.observerMu.RUnlock()
+	if observer != nil {
+		observer(observation)
+	}
+}
+
+// Warm resolves discovery metadata and loads the delegated signing keys before
+// the API starts accepting requests. It shares the same refresh slot as
+// request-triggered and proactive refreshes.
+func (v *DelegationVerifier) Warm(ctx context.Context) error {
+	v.refreshMu.Lock()
+	defer v.refreshMu.Unlock()
+
+	retryDelay := delegationWarmInitialRetryDelay
+	for {
+		now := v.now()
+		_, lastRefresh, _ := v.cachedKey("")
+		if !lastRefresh.IsZero() && now.Sub(lastRefresh) < keyCacheLifetime {
+			return nil
+		}
+		v.mu.Lock()
+		v.lastAttempt = now
+		v.mu.Unlock()
+		err := v.refreshObserved(ctx, "startup")
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(err, ctx.Err())
+		case <-timer.C:
+		}
+		retryDelay = min(retryDelay*2, delegationWarmMaximumRetryDelay)
+	}
+}
+
 func (v *DelegationVerifier) Verify(ctx context.Context, raw string) (*Claims, error) {
+	started := time.Now()
+	outcome, keySource := "failure", "none"
+	defer func() {
+		v.observe(DelegationVerifierObservation{
+			Stage: "verification", Outcome: outcome, KeySource: keySource, Duration: time.Since(started),
+		})
+	}()
 	if raw == "" {
 		return nil, errors.New("missing token")
 	}
@@ -123,7 +193,9 @@ func (v *DelegationVerifier) Verify(ctx context.Context, raw string) (*Claims, e
 		if kid == "" {
 			return nil, errors.New("missing key id")
 		}
-		return v.lookupKey(ctx, kid)
+		key, source, err := v.lookupKey(ctx, kid)
+		keySource = source
+		return key, err
 	}, jwt.WithIssuer(v.issuer), jwt.WithAudience(v.audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt(), jwt.WithTimeFunc(v.now))
 	if err != nil || !token.Valid {
 		return nil, fmt.Errorf("invalid delegated token: %w", err)
@@ -182,38 +254,99 @@ func (v *DelegationVerifier) Verify(ctx context.Context, raw string) (*Claims, e
 	if err := v.clients.Authenticate(claims, delegated.Scope, detail.ContextProfileVersion); err != nil {
 		return nil, err
 	}
+	outcome = "success"
 	return claims, nil
 }
 
-func (v *DelegationVerifier) lookupKey(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {
-	v.refreshMu.Lock()
-	defer v.refreshMu.Unlock()
-	now := v.now()
+func (v *DelegationVerifier) cachedKey(kid string) (*ecdsa.PublicKey, time.Time, time.Time) {
 	v.mu.RLock()
-	key, lastRefresh, lastAttempt := v.keys[kid], v.lastRefresh, v.lastAttempt
-	v.mu.RUnlock()
-	if key != nil && now.Sub(lastRefresh) < keyCacheLifetime {
-		return key, nil
+	defer v.mu.RUnlock()
+	return v.keys[kid], v.lastRefresh, v.lastAttempt
+}
+
+func (v *DelegationVerifier) lookupKey(ctx context.Context, kid string) (*ecdsa.PublicKey, string, error) {
+	now := v.now()
+	key, lastRefresh, lastAttempt := v.cachedKey(kid)
+	if key != nil {
+		age := now.Sub(lastRefresh)
+		if age < keyCacheLifetime {
+			if age >= delegationKeyProactiveRefreshAge {
+				v.startProactiveRefresh()
+			}
+			return key, "cache", nil
+		}
+		if age < keyCacheOutageGrace {
+			v.startProactiveRefresh()
+			return key, "stale", nil
+		}
 	}
 	if key == nil && !lastAttempt.IsZero() && now.Sub(lastAttempt) < unknownKeyRefreshInterval {
-		return nil, errors.New("unknown signing key")
+		return nil, "none", errors.New("unknown signing key")
+	}
+
+	v.refreshMu.Lock()
+	defer v.refreshMu.Unlock()
+
+	// Another request or proactive refresh may have populated the cache while
+	// this request waited for the single refresh slot.
+	now = v.now()
+	key, lastRefresh, lastAttempt = v.cachedKey(kid)
+	if key != nil && now.Sub(lastRefresh) < keyCacheLifetime {
+		return key, "cache", nil
+	}
+	if key == nil && !lastAttempt.IsZero() && now.Sub(lastAttempt) < unknownKeyRefreshInterval {
+		return nil, "none", errors.New("unknown signing key")
 	}
 	v.mu.Lock()
 	v.lastAttempt = now
 	v.mu.Unlock()
-	if err := v.refresh(ctx); err != nil {
+	if err := v.refreshObserved(ctx, "blocking"); err != nil {
 		if key != nil && now.Sub(lastRefresh) < keyCacheOutageGrace {
-			return key, nil
+			return key, "stale", nil
 		}
-		return nil, err
+		return nil, "refresh", err
 	}
-	v.mu.RLock()
-	defer v.mu.RUnlock()
-	key = v.keys[kid]
+	key, _, _ = v.cachedKey(kid)
 	if key == nil {
-		return nil, errors.New("unknown signing key")
+		return nil, "refresh", errors.New("unknown signing key")
 	}
-	return key, nil
+	return key, "refresh", nil
+}
+
+func (v *DelegationVerifier) startProactiveRefresh() {
+	if !v.refreshMu.TryLock() {
+		return
+	}
+	go func() {
+		defer v.refreshMu.Unlock()
+		now := v.now()
+		_, lastRefresh, lastAttempt := v.cachedKey("")
+		if now.Sub(lastRefresh) < delegationKeyProactiveRefreshAge {
+			return
+		}
+		if !lastAttempt.IsZero() && now.Sub(lastAttempt) < delegationRefreshRetryInterval {
+			return
+		}
+		v.mu.Lock()
+		v.lastAttempt = now
+		v.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), delegationBackgroundRefreshTimeout)
+		defer cancel()
+		_ = v.refreshObserved(ctx, "proactive")
+	}()
+}
+
+func (v *DelegationVerifier) refreshObserved(ctx context.Context, mode string) error {
+	started := time.Now()
+	err := v.refresh(ctx)
+	outcome := "success"
+	if err != nil {
+		outcome = "failure"
+	}
+	v.observe(DelegationVerifierObservation{
+		Stage: "jwks_refresh", Outcome: outcome, Mode: mode, Duration: time.Since(started),
+	})
+	return err
 }
 
 func (v *DelegationVerifier) refresh(ctx context.Context) error {
