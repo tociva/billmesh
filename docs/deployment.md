@@ -442,9 +442,11 @@ kubeconfig. Before the first production deployment:
    `deploy/environments/production/routing-services.yaml` and
    `deploy/environments/production/deployer-rbac.yaml` with an administrator
    kubeconfig.
-3. Create a production deployment role whose GitHub OIDC trust is restricted to
-   `billmesh-production-api`; the shared `ecr-build` role remains the only image
-   publisher.
+3. Configure and apply the deploy-only Terraform stack under
+   `tools/api/infrastructure/aws-production`. Its GitHub OIDC trust is restricted
+   to `billmesh-production-api`; the shared `ecr-build` role remains the only
+   image publisher. Then run `./tools/api/ci/bootstrap-production-config.sh` to
+   import its outputs into `tmp/production.env`.
 4. Create a restricted production kubeconfig using
    `https://127.0.0.1:6443`, then populate the independent values in
    `tmp/production.env`.

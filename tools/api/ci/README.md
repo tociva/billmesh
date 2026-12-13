@@ -20,6 +20,11 @@ namespaces, and GitHub Environments. Shared scripts require an explicit
   (AWS account/region, ECR repository, and Cloudflare account) from development
   when production is missing them. It removes build-role configuration and
   never copies environment-bound credentials or secrets.
+- `bootstrap-production-config.sh` imports the applied deploy-only production
+  Terraform outputs into `tmp/production.env` without touching unrelated
+  production configuration.
+- `test-production-terraform-contracts.sh` proves the production stack owns no
+  build role, OIDC provider, or ECR repository and has no image-publish actions.
 
 - `bootstrap-development-config.sh` discovers immutable GitHub IDs, prepares
   Terraform variables, imports matching values from the root `.env` when the

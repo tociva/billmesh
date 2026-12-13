@@ -1,0 +1,14 @@
+aws_region        = "ap-south-1"
+github_repository = "tociva/billmesh"
+
+# Retrieve these immutable numeric IDs from `.owner.id` and `.id`:
+# gh api repos/tociva/billmesh --jq '{owner_id: .owner.id, repository_id: .id}'
+github_repository_owner_id = "<numeric-owner-id>"
+github_repository_id       = "<numeric-repository-id>"
+
+# This repository is created and published by the shared build infrastructure.
+ecr_repository_name = "billmesh/api"
+
+tags = {
+  Project = "billmesh"
+}

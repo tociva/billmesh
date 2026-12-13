@@ -1,0 +1,5 @@
+bucket       = "<production-terraform-state-bucket>"
+key          = "billmesh/api/production/terraform.tfstate"
+region       = "ap-south-1"
+encrypt      = true
+use_lockfile = true

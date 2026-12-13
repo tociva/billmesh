@@ -84,6 +84,7 @@ require_text "$runner" './tools/api/ci/test-razorpay-production-go-live-contract
 require_text "$runner" './tools/api/ci/test-razorpay-release-completion-contracts.sh'
 require_text "$runner" './tools/api/ci/test-hosted-checkout-final-acceptance-contracts.sh'
 require_text "$runner" './tools/api/ci/test-api-image-smoke-contracts.sh'
+require_text "$runner" './tools/api/ci/test-production-terraform-contracts.sh'
 if [ -f "$consumer_package" ] && [ -f "$consumer_subscription_journey" ] && [ -f "$consumer_credit_pack_journey" ]; then
   require_text "$consumer_package" '"check"'
   require_text "$consumer_subscription_journey" "describe('Razorpay checkout journey'"
