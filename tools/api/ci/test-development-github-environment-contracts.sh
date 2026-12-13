@@ -2,7 +2,9 @@
 set -eu
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
 uploader="$script_dir/upload-development-github-environment.sh"
+generic_uploader="$script_dir/upload-github-environment.sh"
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/billmesh-development-env-test.XXXXXX")
 cleanup() { rm -rf -- "$temporary_dir"; }
 trap cleanup EXIT HUP INT TERM
@@ -106,4 +108,42 @@ fi
 grep -Fq 'ADMIN_PUBLIC_URL must match ADMIN_APP_ORIGIN' "$temporary_dir/mismatch.log" || fail 'URL mismatch did not produce a targeted error'
 pass 'admin deployment URLs must match the API runtime origins'
 
-echo 'Development GitHub environment contract tests passed.'
+production_env=$temporary_dir/production.env
+sed \
+  -e 's/billmesh-development/billmesh-production/g' \
+  -e 's/BILLMESH_ENVIRONMENT=development/BILLMESH_ENVIRONMENT=production/' \
+  -e 's/api-dev\.billme\.sh/api.billme.sh/g' \
+  -e 's/checkout-dev\.billme\.sh/checkout.billme.sh/g' \
+  -e 's/console-dev\.billme\.sh/console.billme.sh/g' \
+  -e 's/admin-dev\.billme\.sh/admin.billme.sh/g' \
+  -e 's/RAZORPAY_KEY_ID=rzp_test_billmesh/RAZORPAY_KEY_ID=rzp_live_billmesh/' \
+  "$valid_env" >"$production_env"
+printf '%s\n' 'RAZORPAY_ACCOUNT_ID=acc_billmesh' >>"$production_env"
+chmod 600 "$production_env"
+production_output=$temporary_dir/production-output
+"$generic_uploader" production --check "$production_env" "$production_output" >"$temporary_dir/production.log"
+for expected in \
+  billmesh-production-api.deployment.vars.env \
+  billmesh-production-api.deployment.secrets.env \
+  billmesh-production-api.runtime.vars.env \
+  billmesh-production-api.runtime.secrets.env \
+  production-admin.vars.env \
+  production-admin.secrets.env; do
+  [ -f "$production_output/$expected" ] || fail "production output is missing $expected"
+done
+pass 'production configuration uses isolated GitHub Environment files'
+
+if "$generic_uploader" development --check "$production_env" "$temporary_dir/mislabeled-output" >"$temporary_dir/mislabeled.log" 2>&1; then
+  fail 'production source accepted as development'
+fi
+grep -Fq 'BILLMESH_ENVIRONMENT must be development' "$temporary_dir/mislabeled.log" || fail 'environment mismatch did not produce a targeted error'
+pass 'environment labels cannot cross deployment boundaries'
+
+development_keys=$temporary_dir/development-template.keys
+production_keys=$temporary_dir/production-template.keys
+awk -F= '/^[A-Z][A-Z0-9_]*=/{print $1}' "$repo_root/deploy/env/development.env.example" | sort >"$development_keys"
+awk -F= '/^[A-Z][A-Z0-9_]*=/{print $1}' "$repo_root/deploy/env/production.env.example" | sort >"$production_keys"
+cmp -s "$development_keys" "$production_keys" || fail 'development and production templates have different active keys'
+pass 'development and production source templates share one schema'
+
+echo 'GitHub environment contract tests passed.'

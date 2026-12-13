@@ -1,8 +1,14 @@
-name: Deploy admin to Cloudflare Pages (development)
+name: Deploy admin to Cloudflare Pages
 
 on:
   workflow_dispatch:
     inputs:
+      target_environment:
+        description: Protected environment to deploy
+        required: true
+        default: development
+        type: choice
+        options: [development, production]
       release_type:
         description: Semantic version increment for the admin release
         required: true
@@ -121,9 +127,9 @@ jobs:
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment: development-admin
+    environment: ${{ inputs.target_environment }}-admin
     concurrency:
-      group: deploy-admin-development
+      group: deploy-admin-${{ inputs.target_environment }}
       cancel-in-progress: false
     defaults:
       run:
@@ -168,7 +174,7 @@ jobs:
           ];
           const missing = required.filter((name) => !process.env[name]?.trim());
           if (missing.length) {
-            throw new Error(`Missing development-admin configuration: ${missing.join(', ')}`);
+            throw new Error(`Missing admin deployment configuration: ${missing.join(', ')}`);
           }
           for (const name of ['AUTH_BFF_BASE_URL', 'API_BASE_URL', 'ADMIN_PUBLIC_URL']) {
             const url = new URL(process.env[name]);
@@ -221,7 +227,7 @@ jobs:
       - name: Publish deployment summary
         run: |
           {
-            echo '### development-admin deployment'
+            echo '### ${{ inputs.target_environment }}-admin deployment'
             echo
             echo '- Version: `${{ needs.release.outputs.tag }}`'
             echo '- Revision: `${{ needs.release.outputs.revision }}`'

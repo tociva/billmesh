@@ -1,6 +1,21 @@
 # API deployment helpers
 
 These helpers implement the Billmesh image and Kubernetes deployment contract.
+Development and production use isolated protected source files, Kubernetes
+namespaces, and GitHub Environments. Shared scripts require an explicit
+`development` or `production` argument and reject cross-environment files.
+
+- `create-environment-env.sh` creates `tmp/<environment>.env` from the matching
+  `deploy/env/<environment>.env.example` without overwriting an existing file.
+- `validate-environment.sh` validates the complete protected source without
+  printing secret values.
+- `upload-github-environment.sh` splits the selected source into the shared
+  `ecr-build` configuration plus `billmesh-<environment>-api` and
+  `<environment>-admin` variables and secrets. `--generate` writes reviewable
+  key files; `--replace` is the explicit destructive synchronization mode.
+  Production upload and replacement deliberately leave the shared `ecr-build`
+  Environment unchanged.
+- `generate-github-environments.sh` is the generation-only entry point.
 
 - `bootstrap-development-config.sh` discovers immutable GitHub IDs, prepares
   Terraform variables, imports matching values from the root `.env` when the
@@ -15,6 +30,7 @@ These helpers implement the Billmesh image and Kubernetes deployment contract.
   deployment value is required, validated, and routed to the correct GitHub
   variable or secret file.
 - `generate-development-github-environments.sh` performs generation only.
+  It remains as a compatibility wrapper around the environment-agnostic tool.
 - `build-and-verify-api-image.sh` builds the local ARM64 runtime image, checks
   its platform, non-root user, and patched OpenSSL and zlib floors, then runs
   migrations and the API smoke test against a disposable PostgreSQL database.
@@ -52,5 +68,5 @@ These helpers implement the Billmesh image and Kubernetes deployment contract.
 - `verify-hosted-checkout-final-acceptance.sh` validates the restricted final
   acceptance evidence without printing it or implying deployment completion.
 
-See the [development deployment runbook](../../../docs/deployment.md) for the
-complete operator procedure.
+See the [deployment runbook](../../../docs/deployment.md) for the complete
+operator procedure.

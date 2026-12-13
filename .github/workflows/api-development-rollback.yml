@@ -1,15 +1,21 @@
-name: Roll back API (development)
+name: Roll back API
 
 on:
   workflow_dispatch:
     inputs:
+      target_environment:
+        description: Protected environment to roll back
+        required: true
+        default: development
+        type: choice
+        options: [development, production]
       helm_revision:
         description: Helm revision to restore; use 0 for the previous revision
         required: true
         default: '0'
         type: string
       confirm:
-        description: Type ROLLBACK
+        description: Type ROLLBACK, or ROLLBACK PRODUCTION for production
         required: true
         type: string
       reason:
@@ -21,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: api-development
+  group: api-${{ inputs.target_environment }}
   cancel-in-progress: false
 
 jobs:
@@ -29,11 +35,12 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    environment: billmesh-development-api
+    environment: billmesh-${{ inputs.target_environment }}-api
     permissions:
       contents: read
       id-token: write
     env:
+      TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
       CLOUDFLARED_VERSION: 2026.10.7
       CLOUDFLARED_LINUX_AMD64_SHA256: 1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872
     steps:
@@ -42,6 +49,7 @@ jobs:
           CONFIRM: ${{ inputs.confirm }}
           REASON: ${{ inputs.reason }}
           HELM_REVISION: ${{ inputs.helm_revision }}
+          BILLMESH_ENVIRONMENT: ${{ vars.BILLMESH_ENVIRONMENT }}
           KUBE_NAMESPACE: ${{ vars.KUBE_NAMESPACE }}
           KUBERNETES_ACCESS_HOSTNAME: ${{ vars.KUBERNETES_ACCESS_HOSTNAME }}
           KUBECONFIG_BASE64: ${{ secrets.KUBECONFIG_BASE64 }}
@@ -49,7 +57,11 @@ jobs:
           CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          [[ "${CONFIRM}" == ROLLBACK ]]
+          expected_confirm=ROLLBACK
+          [[ "${TARGET_ENVIRONMENT}" == production ]] && expected_confirm='ROLLBACK PRODUCTION'
+          [[ "${CONFIRM}" == "${expected_confirm}" ]]
+          [[ "${TARGET_ENVIRONMENT}" == development || "${TARGET_ENVIRONMENT}" == production ]]
+          [[ "${BILLMESH_ENVIRONMENT}" == "${TARGET_ENVIRONMENT}" ]]
           [[ "${HELM_REVISION}" =~ ^[0-9]+$ ]]
           [[ -n "${REASON//[[:space:]]/}" && "${#REASON}" -le 200 ]]
           [[ "${REASON}" != *$'\n'* && "${REASON}" != *$'\r'* ]]
@@ -108,7 +120,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
-          role-session-name: billmesh-development-rollback-${{ github.run_id }}
+          role-session-name: billmesh-${{ inputs.target_environment }}-rollback-${{ github.run_id }}
           mask-aws-account-id: true
       - name: Refresh ECR image-pull credentials
         env:
@@ -145,7 +157,7 @@ jobs:
           REASON: ${{ inputs.reason }}
         run: |
           {
-            echo '### billmesh-development-api Helm rollback'
+            echo '### billmesh-${{ inputs.target_environment }}-api Helm rollback'
             echo '- Requested revision: `${{ inputs.helm_revision }}`'
             echo '- Requested by: `${{ github.actor }}`'
             echo "- Reason: ${REASON}"

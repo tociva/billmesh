@@ -1,9 +1,56 @@
-# Billmesh development deployment
+# Billmesh deployment
 
-Billmesh development runs on Kubernetes and is released in two explicit phases:
+Billmesh development and production run on Kubernetes and are released in two
+explicit phases:
 
 1. Build and publish a tested, scanned, immutable API image.
-2. Promote an already-published version to the development environment.
+2. Promote an already-published version to an explicitly selected environment.
+
+## Environment separation
+
+Billmesh follows the same protected-source strategy as Idnest:
+
+| Environment | Local source (ignored) | GitHub Environment | Namespace | Helm values |
+| --- | --- | --- | --- | --- |
+| Development | `tmp/development.env` | `billmesh-development-api` | `billmesh-development` | `deploy/environments/development/api.values.yaml` |
+| Production | `tmp/production.env` | `billmesh-production-api` | `billmesh-production` | `deploy/environments/production/api.values.yaml` |
+
+Create, validate, generate, and upload one environment at a time:
+
+```sh
+./tools/api/ci/create-environment-env.sh development
+./tools/api/ci/create-environment-env.sh production
+
+./tools/api/ci/validate-environment.sh development
+./tools/api/ci/validate-environment.sh production
+
+./tools/api/ci/generate-github-environments.sh development
+./tools/api/ci/generate-github-environments.sh production
+
+./tools/api/ci/upload-github-environment.sh development
+./tools/api/ci/upload-github-environment.sh production
+```
+
+The same scripts handle both environments, but their credentials, databases,
+Kubernetes access, Idnest clients, Razorpay modes, Cloudflare projects, and
+GitHub protection rules remain independent. The validator requires
+`BILLMESH_ENVIRONMENT` and `KUBE_NAMESPACE` to match the selected environment,
+requires Razorpay Test keys outside production and Live keys in production,
+and validates the generated runtime file before anything is uploaded.
+Uploading production never changes the shared `ecr-build` GitHub Environment;
+image publication remains a separate delivery stage.
+
+The existing development-named generation and upload scripts are compatibility
+wrappers. New automation should use the environment-agnostic commands above.
+Production infrastructure and its restricted kubeconfig must be provisioned
+and reviewed independently; the production template intentionally contains
+placeholders and no development secret is copied into it.
+
+The **Deploy admin to Cloudflare Pages** and **Deploy console to Cloudflare
+Pages** workflows use the same explicit `target_environment` choice and select
+`<environment>-admin` and `<environment>-console`, respectively. Console keeps
+its separately managed GitHub Environment because it is not part of the API
+runtime-secret source.
 
 The deployment contains three workloads from the same image:
 
@@ -59,7 +106,8 @@ for the database, API, hosted-app, provider-policy, and consumer boundaries.
 ## Required infrastructure
 
 - An ARM64 Kubernetes node pool.
-- A namespace dedicated to Billmesh, normally `billmesh-development`.
+- A dedicated namespace per environment: `billmesh-development` or
+  `billmesh-production`.
 - A restricted kubeconfig whose API server is `https://127.0.0.1:6443`.
 - An interactive Cloudflare Access identity for workstation administration and
   a service token for CI, both allowed to reach the protected Kubernetes access
@@ -68,15 +116,15 @@ for the database, API, hosted-app, provider-policy, and consumer boundaries.
 - GitHub OIDC build and deployment roles. No static AWS access keys are used.
 - A PostgreSQL role used by the API, worker, and migrations, with permission to
   apply every schema migration bundled with Billmesh.
-- A Cloudflare Tunnel route from the API hostname to
-  `http://billmesh-api.billmesh-development.svc.cluster.local`.
+- A Cloudflare Tunnel route from each environment's API and checkout hostnames
+  to `http://billmesh-api.billmesh-<environment>.svc.cluster.local`.
 
 The deployment role needs ECR read and scan permissions. The restricted
 Kubernetes identity needs access to the Billmesh namespace to manage Helm
 releases, Deployments, Jobs, Services, ServiceAccounts, and the two Secrets
 used by the release (`billmesh-ecr` and `billmesh-api-runtime`).
 
-## Bootstrap sequence
+## Development bootstrap sequence
 
 Complete these steps in order. GitHub environment names are part of the AWS
 OIDC trust policy, and the final GitHub configuration requires both Terraform
@@ -381,6 +429,37 @@ to the local source of truth. It validates first, then deletes existing
 variables and secrets from exactly `ecr-build`, `billmesh-development-api`, and
 `development-admin` before uploading the replacement set.
 
+## Production bootstrap sequence
+
+Production is not bootstrapped from the development Terraform state or
+kubeconfig. Before the first production deployment:
+
+1. Provision or select the production Kubernetes cluster, database, Cloudflare
+   Access path, and edge routes independently.
+2. Create the `billmesh-production` namespace and apply
+   `deploy/environments/production/routing-services.yaml` and
+   `deploy/environments/production/deployer-rbac.yaml` with an administrator
+   kubeconfig.
+3. Create a production deployment role whose GitHub OIDC trust is restricted to
+   `billmesh-production-api`; the shared `ecr-build` role remains the only image
+   publisher.
+4. Create a restricted production kubeconfig using
+   `https://127.0.0.1:6443`, then populate the independent values in
+   `tmp/production.env`.
+5. Create `billmesh-production-api`, `production-admin`, and
+   `production-console` in GitHub and configure required reviewers and
+   production protection rules before uploading configuration.
+6. Run `./tools/api/ci/validate-environment.sh production`, upload with
+   `./tools/api/ci/upload-github-environment.sh production`, and configure the
+   separately managed `production-console` variables and secrets.
+7. Verify database backup and restore procedures, routing, alerts, Idnest
+   clients, and Razorpay Live-mode readiness before selecting production in a
+   deploy workflow.
+
+Production deployment runs forward database migrations. The workflow does not
+reverse them during image rollback, so a reviewed database backup and recovery
+plan is a production prerequisite.
+
 ## Database identities
 
 `DATABASE_URL` is the PostgreSQL connection used by the API, worker, and Helm
@@ -435,10 +514,12 @@ Building does not change the Kubernetes environment.
 
 ## Deploy a release
 
-Run **Deploy API image (development)** from `main` with:
+Run **Deploy API image** from `main` with:
 
+- `target_environment`: `development` or `production`.
 - `version`: the version without the `api-v` prefix.
-- `confirm`: exactly `DEPLOY`.
+- `confirm`: exactly `DEPLOY` for development or `DEPLOY PRODUCTION` for
+  production.
 - `reason`: a short change or incident reference.
 
 The workflow verifies that the tag belongs to `main`, that both ECR tags resolve
@@ -459,8 +540,9 @@ evidence.
 
 ## Roll back
 
-Run **Roll back API (development)** with a Helm revision, or `0` for the
-immediately preceding revision. Type `ROLLBACK` and provide a reason.
+Run **Roll back API** with the same `target_environment` and a Helm revision, or
+`0` for the immediately preceding revision. Type `ROLLBACK` for development or
+`ROLLBACK PRODUCTION` for production, and provide a reason.
 
 Rollback opens the same authenticated Cloudflare tunnel, refreshes ECR pull
 credentials, restores the selected Helm revision, waits for both Deployments,

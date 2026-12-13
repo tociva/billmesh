@@ -9,7 +9,7 @@ usage() { echo "usage: $0 [ENV_FILE [TFVARS_FILE [KUBECONFIG_FILE]]]" >&2; exit 
 script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
 terraform_dir=$repo_root/tools/api/infrastructure/aws-development
-env_template=$script_dir/development.env.example
+env_template=$repo_root/deploy/env/development.env.example
 tfvars_template=$terraform_dir/terraform.tfvars.example
 local_env_file=$repo_root/.env
 env_file=${1:-$repo_root/tmp/development.env}
@@ -138,7 +138,7 @@ set_env_value API_HOSTNAME api-dev.billme.sh
 set_env_value CHECKOUT_HOSTNAME checkout-dev.billme.sh
 set_env_value KUBERNETES_ACCESS_HOSTNAME "$kubernetes_access_hostname"
 set_env_value ECR_REPOSITORY billmesh/api
-set_env_value DELEGATION_ISSUER https://auth-dev.idnest.cloud/auth/v1/delegation
+set_env_value DELEGATION_ISSUER https://auth-dev.idnest.cloud/delegation
 set_env_value DELEGATION_DISCOVERY_URL https://auth-dev.idnest.cloud/.well-known/idnest-delegation-configuration
 set_env_value DELEGATION_AUDIENCE https://api-dev.billme.sh
 set_env_value DELEGATION_PROFILE_REFRESH_INTERVAL 10s
