@@ -20,6 +20,7 @@ Create, validate, generate, and upload one environment at a time:
 ```sh
 ./tools/api/ci/create-environment-env.sh development
 ./tools/api/ci/create-environment-env.sh production
+./tools/api/ci/sync-production-shared-values.sh
 
 ./tools/api/ci/validate-environment.sh development
 ./tools/api/ci/validate-environment.sh production
@@ -38,7 +39,8 @@ GitHub protection rules remain independent. The validator requires
 requires Razorpay Test keys outside production and Live keys in production,
 and validates the generated runtime file before anything is uploaded.
 Uploading production never changes the shared `ecr-build` GitHub Environment;
-image publication remains a separate delivery stage.
+image publication remains a separate delivery stage. Production source files
+therefore do not contain `AWS_BUILD_ROLE_ARN` or generate `ecr-build` files.
 
 The existing development-named generation and upload scripts are compatibility
 wrappers. New automation should use the environment-agnostic commands above.

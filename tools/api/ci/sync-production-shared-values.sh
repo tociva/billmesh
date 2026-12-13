@@ -1,0 +1,69 @@
+#!/bin/sh
+set -eu
+
+fail() { echo "Production shared-value sync failed: $*" >&2; exit 1; }
+[ "$#" -le 2 ] || fail 'usage: sync-production-shared-values.sh [DEVELOPMENT_ENV [PRODUCTION_ENV]]'
+
+development_file=${1:-tmp/development.env}
+production_file=${2:-tmp/production.env}
+for file in "$development_file" "$production_file"; do
+  [ -f "$file" ] && [ ! -L "$file" ] || fail "$file must be a regular file"
+done
+
+temporary=$(mktemp "${production_file}.XXXXXX")
+copied_keys=$(mktemp "${TMPDIR:-/tmp}/billmesh-production-shared-keys.XXXXXX")
+cleanup() { rm -f "$temporary" "$copied_keys"; }
+trap cleanup EXIT HUP INT TERM
+
+# These values identify shared infrastructure. Environment-bound roles,
+# credentials, databases, kubeconfigs, clients, keys, and provider secrets must
+# remain independent even when development currently has populated values.
+shared_keys='AWS_ACCOUNT_ID AWS_REGION ECR_REPOSITORY CLOUDFLARE_ACCOUNT_ID'
+
+awk -v shared="$shared_keys" -v copied="$copied_keys" '
+  BEGIN {
+    count=split(shared, keys, " ")
+    for (i=1; i<=count; i++) allowed[keys[i]]=1
+  }
+  FNR == NR {
+    if ($0 ~ /^[A-Z][A-Z0-9_]*=/) {
+      key=$0; sub(/=.*/, "", key)
+      value=$0; sub(/^[^=]*=/, "", value)
+      if (key in allowed && value != "" && value !~ /<[^>]+>|replace-with|change-me|TODO/) source[key]=$0
+    }
+    next
+  }
+  $0 ~ /^AWS_BUILD_ROLE_ARN=/ { next }
+  $0 ~ /^[A-Z][A-Z0-9_]*=/ {
+    key=$0; sub(/=.*/, "", key)
+    value=$0; sub(/^[^=]*=/, "", value)
+    seen[key]=1
+    if (key in allowed && key in source && (value == "" || value ~ /<[^>]+>|replace-with|change-me|TODO/)) {
+      print source[key]
+      print key > copied
+      next
+    }
+  }
+  { print }
+  END {
+    for (i=1; i<=count; i++) {
+      key=keys[i]
+      if (!(key in seen) && key in source) {
+        print source[key]
+        print key > copied
+      }
+    }
+  }
+' "$development_file" "$production_file" >"$temporary"
+
+chmod 600 "$temporary"
+mv "$temporary" "$production_file"
+temporary=
+
+if [ -s "$copied_keys" ]; then
+  echo "Copied shared values into $production_file:"
+  sort -u "$copied_keys"
+else
+  echo "No missing shared values in $production_file."
+fi
+echo 'Removed production build-role configuration; environment-bound placeholders were preserved.'

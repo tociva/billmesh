@@ -36,8 +36,12 @@ runtime_variables='BILLMESH_ENVIRONMENT DELEGATION_ISSUER DELEGATION_DISCOVERY_U
 runtime_secrets='DATABASE_URL BFF_CONSOLE_CLIENT_SECRET BFF_ADMIN_CLIENT_SECRET BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET RAZORPAY_PREVIOUS_WEBHOOK_SECRET'
 admin_variables='AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME'
 admin_secrets='CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
-allowed_keys="$ecr_variables $deployment_variables $deployment_secrets $runtime_variables $runtime_secrets $admin_variables $admin_secrets"
-required_keys='AWS_ACCOUNT_ID AWS_REGION AWS_BUILD_ROLE_ARN AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY KUBE_NAMESPACE API_HOSTNAME CHECKOUT_HOSTNAME KUBERNETES_ACCESS_HOSTNAME KUBECONFIG_BASE64 CLOUDFLARE_ACCESS_CLIENT_ID CLOUDFLARE_ACCESS_CLIENT_SECRET BILLMESH_ENVIRONMENT DATABASE_URL DELEGATION_ISSUER DELEGATION_DISCOVERY_URL DELEGATION_AUDIENCE CONSOLE_APP_ORIGIN ADMIN_APP_ORIGIN BFF_CONSOLE_ISSUER BFF_CONSOLE_CLIENT_ID BFF_CONSOLE_CLIENT_SECRET BFF_CONSOLE_AUDIENCE BFF_CONSOLE_REDIRECT_URI BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI BFF_CONSOLE_STANDALONE_LOGOUT_URI BFF_ADMIN_ISSUER BFF_ADMIN_CLIENT_ID BFF_ADMIN_CLIENT_SECRET BFF_ADMIN_AUDIENCE BFF_ADMIN_REDIRECT_URI BFF_ADMIN_POST_LOGOUT_REDIRECT_URI BFF_ADMIN_STANDALONE_LOGOUT_URI BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_BASE_URL RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
+allowed_keys="$deployment_variables $deployment_secrets $runtime_variables $runtime_secrets $admin_variables $admin_secrets"
+required_keys='AWS_ACCOUNT_ID AWS_REGION AWS_DEPLOY_ROLE_ARN ECR_REPOSITORY KUBE_NAMESPACE API_HOSTNAME CHECKOUT_HOSTNAME KUBERNETES_ACCESS_HOSTNAME KUBECONFIG_BASE64 CLOUDFLARE_ACCESS_CLIENT_ID CLOUDFLARE_ACCESS_CLIENT_SECRET BILLMESH_ENVIRONMENT DATABASE_URL DELEGATION_ISSUER DELEGATION_DISCOVERY_URL DELEGATION_AUDIENCE CONSOLE_APP_ORIGIN ADMIN_APP_ORIGIN BFF_CONSOLE_ISSUER BFF_CONSOLE_CLIENT_ID BFF_CONSOLE_CLIENT_SECRET BFF_CONSOLE_AUDIENCE BFF_CONSOLE_REDIRECT_URI BFF_CONSOLE_POST_LOGOUT_REDIRECT_URI BFF_CONSOLE_STANDALONE_LOGOUT_URI BFF_ADMIN_ISSUER BFF_ADMIN_CLIENT_ID BFF_ADMIN_CLIENT_SECRET BFF_ADMIN_AUDIENCE BFF_ADMIN_REDIRECT_URI BFF_ADMIN_POST_LOGOUT_REDIRECT_URI BFF_ADMIN_STANDALONE_LOGOUT_URI BFF_SESSION_ENCRYPTION_KEYS RAZORPAY_BASE_URL RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
+if [ "$environment" = development ]; then
+  allowed_keys="$ecr_variables $allowed_keys"
+  required_keys="AWS_BUILD_ROLE_ARN $required_keys"
+fi
 
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/billmesh-$environment-github-env.XXXXXX")
 cleanup() { rm -rf "$temporary_dir"; }
@@ -60,7 +64,9 @@ admin_secrets_file=$temporary_dir/$admin_secrets_name
 app_env_file=$temporary_dir/application.env
 kubeconfig_file=$temporary_dir/kubeconfig.yaml
 
-for generated_file in "$ecr_file" "$deployment_variables_file" "$deployment_secrets_file" "$runtime_variables_file" "$runtime_secrets_file" "$admin_variables_file" "$admin_secrets_file"; do
+generated_files="$deployment_variables_file $deployment_secrets_file $runtime_variables_file $runtime_secrets_file $admin_variables_file $admin_secrets_file"
+[ "$environment" = production ] || generated_files="$ecr_file $generated_files"
+for generated_file in $generated_files; do
   echo "# Generated from tmp/$environment.env; do not edit." >"$generated_file"
   chmod 600 "$generated_file"
 done
@@ -84,7 +90,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   [ -n "$value" ] || fail "$key is empty"
   case "$value" in *'<'*'>'*|*replace-with*|*change-me*|*TODO*) fail "$key still contains a placeholder" ;; esac
 
-  contains_key "$ecr_variables" "$key" && printf '%s=%s\n' "$key" "$value" >>"$ecr_file"
+  if [ "$environment" = development ] && contains_key "$ecr_variables" "$key"; then
+    printf '%s=%s\n' "$key" "$value" >>"$ecr_file"
+  fi
   contains_key "$deployment_variables" "$key" && printf '%s=%s\n' "$key" "$value" >>"$deployment_variables_file"
   contains_key "$deployment_secrets" "$key" && printf '%s=%s\n' "$key" "$value" >>"$deployment_secrets_file"
   contains_key "$runtime_variables" "$key" && printf '%s=%s\n' "$key" "$value" >>"$runtime_variables_file"
@@ -93,9 +101,9 @@ while IFS= read -r line || [ -n "$line" ]; do
   contains_key "$admin_secrets" "$key" && printf '%s=%s\n' "$key" "$value" >>"$admin_secrets_file"
 done <"$env_file"
 
-for key in $required_keys; do key_present "$key" || fail "$key is missing"; done
 [ "$(value_for BILLMESH_ENVIRONMENT)" = "$environment" ] || fail "BILLMESH_ENVIRONMENT must be $environment"
 [ "$(value_for KUBE_NAMESPACE)" = "billmesh-$environment" ] || fail "KUBE_NAMESPACE must be billmesh-$environment"
+for key in $required_keys; do key_present "$key" || fail "$key is missing"; done
 if [ "$environment" = production ]; then
   expected_api_hostname=api.billme.sh
   expected_checkout_hostname=checkout.billme.sh
@@ -152,12 +160,18 @@ grep -v '^#' "$runtime_secrets_file" >>"$app_env_file"
 
 [ ! -L "$output_dir" ] || fail "$output_dir must not be a symbolic link"
 mkdir -p "$output_dir"
-for output_name in "$ecr_name" "$deployment_variables_name" "$deployment_secrets_name" "$runtime_variables_name" "$runtime_secrets_name" "$admin_variables_name" "$admin_secrets_name"; do
+output_names="$deployment_variables_name $deployment_secrets_name $runtime_variables_name $runtime_secrets_name $admin_variables_name $admin_secrets_name"
+[ "$environment" = production ] || output_names="$ecr_name $output_names"
+for output_name in $output_names; do
   [ ! -L "$output_dir/$output_name" ] || fail "$output_dir/$output_name must not be a symbolic link"
   mv "$temporary_dir/$output_name" "$output_dir/$output_name"
 done
 
-echo "Generated ecr-build, $api_environment, and $admin_environment files in $output_dir."
+if [ "$environment" = production ]; then
+  echo "Generated $api_environment and $admin_environment files in $output_dir."
+else
+  echo "Generated ecr-build, $api_environment, and $admin_environment files in $output_dir."
+fi
 if [ "$mode" = check ] || [ "$mode" = generate ]; then
   echo "Validated $environment environment: $env_file"
   exit 0

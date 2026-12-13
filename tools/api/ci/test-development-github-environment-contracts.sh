@@ -5,6 +5,7 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
 uploader="$script_dir/upload-development-github-environment.sh"
 generic_uploader="$script_dir/upload-github-environment.sh"
+production_sync="$script_dir/sync-production-shared-values.sh"
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/billmesh-development-env-test.XXXXXX")
 cleanup() { rm -rf -- "$temporary_dir"; }
 trap cleanup EXIT HUP INT TERM
@@ -110,6 +111,7 @@ pass 'admin deployment URLs must match the API runtime origins'
 
 production_env=$temporary_dir/production.env
 sed \
+  -e '/^AWS_BUILD_ROLE_ARN=/d' \
   -e 's/billmesh-development/billmesh-production/g' \
   -e 's/BILLMESH_ENVIRONMENT=development/BILLMESH_ENVIRONMENT=production/' \
   -e 's/api-dev\.billme\.sh/api.billme.sh/g' \
@@ -131,7 +133,17 @@ for expected in \
   production-admin.secrets.env; do
   [ -f "$production_output/$expected" ] || fail "production output is missing $expected"
 done
+! [ -e "$production_output/ecr-build.vars.env" ] || fail 'production unexpectedly generated ecr-build configuration'
 pass 'production configuration uses isolated GitHub Environment files'
+
+production_with_build=$temporary_dir/production-with-build.env
+cp "$production_env" "$production_with_build"
+printf '%s\n' 'AWS_BUILD_ROLE_ARN=arn:aws:iam::123456789012:role/build' >>"$production_with_build"
+if "$generic_uploader" production --check "$production_with_build" "$temporary_dir/production-with-build-output" >"$temporary_dir/production-with-build.log" 2>&1; then
+  fail 'production source unexpectedly accepted build-role configuration'
+fi
+grep -Fq 'unexpected key: AWS_BUILD_ROLE_ARN' "$temporary_dir/production-with-build.log" || fail 'production build-role rejection did not produce a targeted error'
+pass 'production source rejects build-only configuration'
 
 if "$generic_uploader" development --check "$production_env" "$temporary_dir/mislabeled-output" >"$temporary_dir/mislabeled.log" 2>&1; then
   fail 'production source accepted as development'
@@ -139,11 +151,27 @@ fi
 grep -Fq 'BILLMESH_ENVIRONMENT must be development' "$temporary_dir/mislabeled.log" || fail 'environment mismatch did not produce a targeted error'
 pass 'environment labels cannot cross deployment boundaries'
 
+sync_target=$temporary_dir/production-sync.env
+sed \
+  -e 's/^AWS_ACCOUNT_ID=.*/AWS_ACCOUNT_ID=<to-be-filled>/' \
+  -e 's/^CLOUDFLARE_ACCOUNT_ID=.*/CLOUDFLARE_ACCOUNT_ID=<to-be-filled>/' \
+  -e 's#^DATABASE_URL=.*#DATABASE_URL=<to-be-filled>#' \
+  "$production_env" >"$sync_target"
+printf '%s\n' 'AWS_BUILD_ROLE_ARN=arn:aws:iam::123456789012:role/build' >>"$sync_target"
+chmod 600 "$sync_target"
+"$production_sync" "$valid_env" "$sync_target" >"$temporary_dir/production-sync.log"
+grep -Fq 'AWS_ACCOUNT_ID=123456789012' "$sync_target" || fail 'shared AWS account was not copied'
+grep -Fq 'CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef' "$sync_target" || fail 'shared Cloudflare account was not copied'
+grep -Fq 'DATABASE_URL=<to-be-filled>' "$sync_target" || fail 'environment-bound database value was copied'
+! grep -Fq 'AWS_BUILD_ROLE_ARN=' "$sync_target" || fail 'production build-role configuration was not removed'
+pass 'production reconciliation copies only allowlisted shared values'
+
 development_keys=$temporary_dir/development-template.keys
 production_keys=$temporary_dir/production-template.keys
-awk -F= '/^[A-Z][A-Z0-9_]*=/{print $1}' "$repo_root/deploy/env/development.env.example" | sort >"$development_keys"
+awk -F= '/^[A-Z][A-Z0-9_]*=/{print $1}' "$repo_root/deploy/env/development.env.example" | grep -v '^AWS_BUILD_ROLE_ARN$' | sort >"$development_keys"
 awk -F= '/^[A-Z][A-Z0-9_]*=/{print $1}' "$repo_root/deploy/env/production.env.example" | sort >"$production_keys"
-cmp -s "$development_keys" "$production_keys" || fail 'development and production templates have different active keys'
-pass 'development and production source templates share one schema'
+cmp -s "$development_keys" "$production_keys" || fail 'production template differs from development beyond build-only keys'
+! grep -Fq 'AWS_BUILD_ROLE_ARN=' "$repo_root/deploy/env/production.env.example" || fail 'production template contains build-role configuration'
+pass 'production template excludes only build-specific configuration'
 
 echo 'GitHub environment contract tests passed.'

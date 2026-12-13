@@ -9,13 +9,17 @@ namespaces, and GitHub Environments. Shared scripts require an explicit
   `deploy/env/<environment>.env.example` without overwriting an existing file.
 - `validate-environment.sh` validates the complete protected source without
   printing secret values.
-- `upload-github-environment.sh` splits the selected source into the shared
-  `ecr-build` configuration plus `billmesh-<environment>-api` and
-  `<environment>-admin` variables and secrets. `--generate` writes reviewable
-  key files; `--replace` is the explicit destructive synchronization mode.
-  Production upload and replacement deliberately leave the shared `ecr-build`
-  Environment unchanged.
+- `upload-github-environment.sh` splits the selected source into
+  `billmesh-<environment>-api` and `<environment>-admin` variables and secrets.
+  Development additionally generates and uploads the shared `ecr-build`
+  configuration. `--generate` writes reviewable key files; `--replace` is the
+  explicit destructive synchronization mode. Production upload and replacement
+  deliberately leave the shared `ecr-build` Environment unchanged.
 - `generate-github-environments.sh` is the generation-only entry point.
+- `sync-production-shared-values.sh` fills only shared infrastructure values
+  (AWS account/region, ECR repository, and Cloudflare account) from development
+  when production is missing them. It removes build-role configuration and
+  never copies environment-bound credentials or secrets.
 
 - `bootstrap-development-config.sh` discovers immutable GitHub IDs, prepares
   Terraform variables, imports matching values from the root `.env` when the
