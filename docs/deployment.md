@@ -219,18 +219,22 @@ production secrets.
 At this point the files may still contain placeholders. Final validation occurs
 after Kubernetes credentials and external application values are populated.
 
-## 6. Create GitHub Environments and protection rules
+## 6. Create empty GitHub Environments and protection rules
 
-Create the shared and environment-specific GitHub Environments:
+Create the shared build Environment and every environment-specific deployment
+Environment. These commands create empty containers; they do not upload any
+variables or secrets:
 
 ```sh
-for github_environment in \
-  ecr-build \
-  billmesh-development-api development-admin development-console \
-  billmesh-production-api production-admin production-console; do
-  gh api --method PUT \
-    "repos/tociva/billmesh/environments/${github_environment}"
-done
+gh api --method PUT repos/tociva/billmesh/environments/ecr-build
+
+gh api --method PUT repos/tociva/billmesh/environments/billmesh-development-api
+gh api --method PUT repos/tociva/billmesh/environments/development-admin
+gh api --method PUT repos/tociva/billmesh/environments/development-console
+
+gh api --method PUT repos/tociva/billmesh/environments/billmesh-production-api
+gh api --method PUT repos/tociva/billmesh/environments/production-admin
+gh api --method PUT repos/tociva/billmesh/environments/production-console
 ```
 
 In **GitHub → Settings → Environments**, configure:
@@ -240,60 +244,107 @@ In **GitHub → Settings → Environments**, configure:
 - no branch or tag that can bypass the intended `main` release flow;
 - only `ecr-build` as the image-publication trust target.
 
-Do not upload variables yet. API uploads require the restricted kubeconfig
-created in Stage 9.
+Stop after applying the protection rules. Do not upload variables or secrets
+yet. Stage 7 creates independent Cloudflare Access credentials, Stage 9 creates
+independent restricted kubeconfigs, and Stage 12 performs the first upload.
 
-## 7. Configure protected Kubernetes access tunnels
+## 7. Configure protected Kubernetes access and CI service tokens
 
 Each Kubernetes API must be reachable through its own Cloudflare Access
-hostname. The connector-side tunnel route should forward the hostname to the
-K3s API on TCP 6443. A representative connector configuration is:
+hostname. Keep development and production on independent tunnel connectors
+when they run on different VPS hosts.
+
+Configure the development connector:
 
 ```yaml
 ingress:
   - hostname: k8s-tociva-dev.tociva.com
     service: tcp://127.0.0.1:6443
-  - hostname: k8s-tociva-prod.tociva.com
-    service: tcp://replace-with-production-k3s-address:6443
   - service: http_status:404
 ```
 
-If development and production use independent VPS hosts or connectors, keep one
-Kubernetes route in each connector configuration instead of combining them.
+Configure the production connector:
 
-Create the DNS routes using the correct tunnel identifiers:
+```yaml
+ingress:
+  - hostname: k8s-tociva-prod.tociva.com
+    service: tcp://127.0.0.1:6443
+  - service: http_status:404
+```
+
+Create both DNS routes using their matching tunnel identifiers:
 
 ```sh
 export DEVELOPMENT_TUNNEL_ID=replace-with-development-tunnel-id
-export PRODUCTION_TUNNEL_ID=replace-with-production-tunnel-id
-
 cloudflared tunnel route dns "${DEVELOPMENT_TUNNEL_ID}" \
   k8s-tociva-dev.tociva.com
+
+export PRODUCTION_TUNNEL_ID=replace-with-production-tunnel-id
 cloudflared tunnel route dns "${PRODUCTION_TUNNEL_ID}" \
   k8s-tociva-prod.tociva.com
 ```
 
-Create Cloudflare Access applications for both hostnames. Permit approved
-interactive administrators and separate CI service tokens. Never expose TCP
-6443 without Access.
+Create one Cloudflare Access application for each hostname:
 
-For one environment at a time, authenticate and open the local proxy in
-Terminal 1:
+| Environment | Access application hostname | CI service token |
+| --- | --- | --- |
+| Development | `k8s-tociva-dev.tociva.com` | `billmesh-development-kubernetes-ci` |
+| Production | `k8s-tociva-prod.tociva.com` | `billmesh-production-kubernetes-ci` |
+
+In the Cloudflare dashboard, open **Zero Trust → Access controls → Service
+credentials → Service Tokens** and perform these steps independently for
+development and production:
+
+1. Select **Create Service Token**.
+2. Use the matching name from the table and choose a reviewed expiration.
+3. Add an `environment=development` or `environment=production` tag.
+4. Generate the token and immediately capture both its Client ID and Client
+   Secret.
+5. In the matching Access application's policy configuration, add a **Service
+   Auth** policy with an **Include → Service Token** rule that selects only that
+   environment's token.
+
+See Cloudflare's
+[service-token documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+for the current dashboard and rotation procedure. Keep a separate administrator
+policy for approved interactive users. Never reuse a token between environments
+and never expose TCP 6443 without Access.
+
+Cloudflare shows a service-token secret only when the token is created. Copy
+the development token directly into `tmp/development.env` using a trusted
+local editor:
+
+```text
+CLOUDFLARE_ACCESS_CLIENT_ID=<development-service-token-client-id>.access
+CLOUDFLARE_ACCESS_CLIENT_SECRET=<development-service-token-client-secret>
+```
+
+Copy the separate production token into `tmp/production.env`:
+
+```text
+CLOUDFLARE_ACCESS_CLIENT_ID=<production-service-token-client-id>.access
+CLOUDFLARE_ACCESS_CLIENT_SECRET=<production-service-token-client-secret>
+```
+
+Do not print, log, commit, or paste either secret into chat. The GitHub
+deployment workflows expose these values to `cloudflared` as
+`TUNNEL_SERVICE_TOKEN_ID` and `TUNNEL_SERVICE_TOKEN_SECRET`.
+
+### 7.1 Verify development administrator access
+
+In Terminal 1, authenticate and open the development proxy:
 
 ```sh
-export KUBERNETES_ACCESS_HOSTNAME=replace-with-selected-access-hostname
-cloudflared access login "https://${KUBERNETES_ACCESS_HOSTNAME}"
+cloudflared access login "https://k8s-tociva-dev.tociva.com"
 cloudflared access tcp \
-  --hostname "${KUBERNETES_ACCESS_HOSTNAME}" \
+  --hostname k8s-tociva-dev.tociva.com \
   --url 127.0.0.1:6443
 ```
 
-Do not run two local proxies on port 6443. In Terminal 2, select the matching
-administrator kubeconfig and verify the connection:
+In Terminal 2, use the development administrator kubeconfig:
 
 ```sh
-export KUBECONFIG=replace-with-selected-admin-kubeconfig
-
+export KUBECONFIG=replace-with-development-admin-kubeconfig
 nc -vz 127.0.0.1 6443
 kubectl config view --minify \
   -o jsonpath='{.clusters[0].cluster.server}{"\n"}'
@@ -304,33 +355,69 @@ kubectl --request-timeout=15s get --raw=/version
 kubectl get nodes -o wide
 ```
 
-The selected administrator kubeconfig must point to
-`https://127.0.0.1:6443`. An unauthenticated `401` or `403` from `curl` proves
-TLS forwarding works; authenticated `kubectl` must return the cluster version.
+Stop the development proxy before opening the production proxy on the same
+local port.
+
+### 7.2 Verify production administrator access
+
+In Terminal 1, authenticate and open the production proxy:
+
+```sh
+cloudflared access login "https://k8s-tociva-prod.tociva.com"
+cloudflared access tcp \
+  --hostname k8s-tociva-prod.tociva.com \
+  --url 127.0.0.1:6443
+```
+
+In Terminal 2, use the production administrator kubeconfig:
+
+```sh
+export KUBECONFIG=replace-with-production-admin-kubeconfig
+nc -vz 127.0.0.1 6443
+kubectl config view --minify \
+  -o jsonpath='{.clusters[0].cluster.server}{"\n"}'
+curl --noproxy '*' --insecure --verbose \
+  --connect-timeout 5 --max-time 15 \
+  https://127.0.0.1:6443/version
+kubectl --request-timeout=15s get --raw=/version
+kubectl get nodes -o wide
+```
+
+Both administrator kubeconfigs must point to `https://127.0.0.1:6443`. An
+unauthenticated `401` or `403` from `curl` proves TLS forwarding works;
+authenticated `kubectl` must return the matching cluster version.
 
 ## 8. Bootstrap Kubernetes on each VPS
 
 The repository assumes K3s/Kubernetes is already installed and hardened on each
-ARM64 VPS. Verify the selected cluster before creating Billmesh resources:
+ARM64 VPS. Keep the matching Access proxy active while operating on each
+cluster.
+
+### 8.1 Development cluster
+
+Select the development administrator kubeconfig, verify the cluster, and apply
+the development resources:
 
 ```sh
+export KUBECONFIG=replace-with-development-admin-kubeconfig
 kubectl cluster-info
 kubectl get nodes -o wide
-```
-
-With the matching administrator kubeconfig and Access proxy active, bootstrap
-development:
-
-```sh
 kubectl create namespace billmesh-development \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f deploy/environments/development/routing-services.yaml
 kubectl apply -f deploy/environments/development/deployer-rbac.yaml
 ```
 
-Repeat against the production cluster:
+### 8.2 Production cluster
+
+After stopping the development proxy and starting the production proxy, select
+the production administrator kubeconfig, verify the cluster, and apply the
+production resources:
 
 ```sh
+export KUBECONFIG=replace-with-production-admin-kubeconfig
+kubectl cluster-info
+kubectl get nodes -o wide
 kubectl create namespace billmesh-production \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f deploy/environments/production/routing-services.yaml
@@ -343,68 +430,125 @@ create, patch, or delete Services or NetworkPolicies.
 
 ## 9. Create restricted CI kubeconfigs
 
-Create one namespace-scoped kubeconfig per environment. Keep the matching
-administrator kubeconfig and Access proxy active while running these commands.
+Create one namespace-scoped kubeconfig per environment. Never derive one from
+the other.
 
-Set environment-specific parameters:
+### 9.1 Development restricted kubeconfig
 
-```sh
-environment=development # repeat later with production
-namespace="billmesh-${environment}"
-cluster="billmesh-${environment}"
-restricted_kubeconfig="$HOME/.kube/restricted-billmesh-${environment}.yaml"
-```
-
-Wait for the service-account token and create the restricted kubeconfig:
+Keep the development Access proxy active and select the development
+administrator kubeconfig:
 
 ```sh
+export KUBECONFIG=replace-with-development-admin-kubeconfig
+development_namespace=billmesh-development
+development_cluster=billmesh-development
+development_restricted_kubeconfig="$HOME/.kube/restricted-billmesh-development.yaml"
+
 until kubectl get secret billmesh-api-deployer-token \
-  --namespace "${namespace}" -o jsonpath='{.data.token}' | grep -q .; do
+  --namespace "${development_namespace}" \
+  -o jsonpath='{.data.token}' | grep -q .; do
   sleep 1
 done
 
-temporary_ca="${TMPDIR:-/tmp}/billmesh-${environment}-ca.crt"
+development_temporary_ca="${TMPDIR:-/tmp}/billmesh-development-ca.crt"
 kubectl config view --raw --minify \
   -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | \
-  openssl base64 -d -A >"${temporary_ca}"
+  openssl base64 -d -A >"${development_temporary_ca}"
 
-ci_token="$(kubectl get secret billmesh-api-deployer-token \
-  --namespace "${namespace}" \
+development_ci_token="$(kubectl get secret billmesh-api-deployer-token \
+  --namespace "${development_namespace}" \
   -o jsonpath='{.data.token}' | openssl base64 -d -A)"
 
-kubectl config set-cluster "${cluster}" \
+kubectl config set-cluster "${development_cluster}" \
   --server=https://127.0.0.1:6443 \
-  --certificate-authority="${temporary_ca}" \
+  --certificate-authority="${development_temporary_ca}" \
   --embed-certs=true \
-  --kubeconfig="${restricted_kubeconfig}"
+  --kubeconfig="${development_restricted_kubeconfig}"
 kubectl config set-credentials billmesh-api-deployer \
-  --token="${ci_token}" \
-  --kubeconfig="${restricted_kubeconfig}"
-unset ci_token
-kubectl config set-context "${cluster}" \
-  --cluster="${cluster}" \
+  --token="${development_ci_token}" \
+  --kubeconfig="${development_restricted_kubeconfig}"
+unset development_ci_token
+kubectl config set-context "${development_cluster}" \
+  --cluster="${development_cluster}" \
   --user=billmesh-api-deployer \
-  --namespace="${namespace}" \
-  --kubeconfig="${restricted_kubeconfig}"
-kubectl config use-context "${cluster}" \
-  --kubeconfig="${restricted_kubeconfig}"
-chmod 600 "${restricted_kubeconfig}"
-rm -f "${temporary_ca}"
+  --namespace="${development_namespace}" \
+  --kubeconfig="${development_restricted_kubeconfig}"
+kubectl config use-context "${development_cluster}" \
+  --kubeconfig="${development_restricted_kubeconfig}"
+chmod 600 "${development_restricted_kubeconfig}"
+rm -f "${development_temporary_ca}"
 ```
 
-Verify least-privilege access:
+Verify the development permissions:
 
 ```sh
-kubectl --kubeconfig "${restricted_kubeconfig}" \
-  get deployments --namespace "${namespace}"
-kubectl --kubeconfig "${restricted_kubeconfig}" \
-  auth can-i create deployments.apps --namespace "${namespace}"
-kubectl --kubeconfig "${restricted_kubeconfig}" \
-  auth can-i create services --namespace "${namespace}"
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-development.yaml" \
+  get deployments --namespace billmesh-development
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-development.yaml" \
+  auth can-i create deployments.apps --namespace billmesh-development
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-development.yaml" \
+  auth can-i create services --namespace billmesh-development
 ```
 
-The expected answers are `yes` for Deployments and `no` for Services. Repeat the
-entire section with `environment=production` against the production cluster.
+### 9.2 Production restricted kubeconfig
+
+Stop the development proxy, start the production proxy, and select the
+production administrator kubeconfig:
+
+```sh
+export KUBECONFIG=replace-with-production-admin-kubeconfig
+production_namespace=billmesh-production
+production_cluster=billmesh-production
+production_restricted_kubeconfig="$HOME/.kube/restricted-billmesh-production.yaml"
+
+until kubectl get secret billmesh-api-deployer-token \
+  --namespace "${production_namespace}" \
+  -o jsonpath='{.data.token}' | grep -q .; do
+  sleep 1
+done
+
+production_temporary_ca="${TMPDIR:-/tmp}/billmesh-production-ca.crt"
+kubectl config view --raw --minify \
+  -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | \
+  openssl base64 -d -A >"${production_temporary_ca}"
+
+production_ci_token="$(kubectl get secret billmesh-api-deployer-token \
+  --namespace "${production_namespace}" \
+  -o jsonpath='{.data.token}' | openssl base64 -d -A)"
+
+kubectl config set-cluster "${production_cluster}" \
+  --server=https://127.0.0.1:6443 \
+  --certificate-authority="${production_temporary_ca}" \
+  --embed-certs=true \
+  --kubeconfig="${production_restricted_kubeconfig}"
+kubectl config set-credentials billmesh-api-deployer \
+  --token="${production_ci_token}" \
+  --kubeconfig="${production_restricted_kubeconfig}"
+unset production_ci_token
+kubectl config set-context "${production_cluster}" \
+  --cluster="${production_cluster}" \
+  --user=billmesh-api-deployer \
+  --namespace="${production_namespace}" \
+  --kubeconfig="${production_restricted_kubeconfig}"
+kubectl config use-context "${production_cluster}" \
+  --kubeconfig="${production_restricted_kubeconfig}"
+chmod 600 "${production_restricted_kubeconfig}"
+rm -f "${production_temporary_ca}"
+```
+
+Verify the production permissions:
+
+```sh
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-production.yaml" \
+  get deployments --namespace billmesh-production
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-production.yaml" \
+  auth can-i create deployments.apps --namespace billmesh-production
+kubectl --kubeconfig "$HOME/.kube/restricted-billmesh-production.yaml" \
+  auth can-i create services --namespace billmesh-production
+```
+
+For both environments, the expected answers are `yes` for creating
+Deployments and `no` for creating Services.
 
 Encode the matching restricted kubeconfig into each protected local source.
 The development bootstrap can do this automatically when given its path:
@@ -427,9 +571,16 @@ openssl base64 -A \
   >"${TMPDIR:-/tmp}/billmesh-production-kubeconfig.base64"
 ```
 
-After copying the value locally into `tmp/production.env`, securely remove the
-temporary encoded file. Never commit, log, paste into chat, or share either
-kubeconfig or its encoded value.
+After copying the value locally into
+`KUBECONFIG_BASE64` in `tmp/production.env`, securely remove the temporary
+encoded file:
+
+```sh
+rm -f "${TMPDIR:-/tmp}/billmesh-production-kubeconfig.base64"
+```
+
+Never commit, log, paste into chat, or share either kubeconfig or its encoded
+value.
 
 ## 10. Configure public API and checkout routes
 
@@ -479,11 +630,19 @@ Billmesh ClusterIP Service.
 
 ## 11. Complete and validate environment sources
 
-Populate every remaining value in `tmp/development.env` and
-`tmp/production.env`. Environment-specific values include:
+Before completing the remaining settings, confirm that the credentials created
+in Stages 7 and 9 are present in the matching source:
+
+| Key | Development source | Production source |
+| --- | --- | --- |
+| `KUBECONFIG_BASE64` | Restricted development kubeconfig | Restricted production kubeconfig |
+| `CLOUDFLARE_ACCESS_CLIENT_ID` | Development CI service token | Production CI service token |
+| `CLOUDFLARE_ACCESS_CLIENT_SECRET` | Development CI service-token secret | Production CI service-token secret |
+
+Populate every other required value independently in `tmp/development.env`
+and `tmp/production.env`. Remaining environment-specific values include:
 
 - database URLs and optional private CA Secret references;
-- Cloudflare Access service tokens;
 - IdNest Console/Admin client IDs and secrets;
 - session-encryption keys;
 - Cloudflare Pages project names and scoped API tokens;
@@ -511,7 +670,7 @@ Validation enforces:
 - kubeconfig decoding and the loopback Kubernetes API address;
 - absence of placeholders and unexpected keys.
 
-Do not continue until both selected environment validations pass.
+Do not continue until both development and production validations pass.
 
 ## 12. Generate and upload GitHub configuration
 
@@ -607,19 +766,23 @@ The migration Job must complete before either Deployment changes. Helm restores
 the previous Kubernetes revision after a failed migration or rollout, but it
 does not reverse database migrations.
 
-After deployment, verify:
+After a development deployment, verify both development routes:
 
 ```sh
-export API_HOSTNAME=api-dev.billme.sh
-export CHECKOUT_HOSTNAME=checkout-dev.billme.sh
-
 curl --fail --silent --show-error \
-  "https://${API_HOSTNAME}/readyz"
+  https://api-dev.billme.sh/readyz
 curl --fail --silent --show-error \
-  "https://${CHECKOUT_HOSTNAME}/health.json"
+  https://checkout-dev.billme.sh/health.json
 ```
 
-Use `api.billme.sh` and `checkout.billme.sh` when verifying production.
+After a production deployment, verify both production routes:
+
+```sh
+curl --fail --silent --show-error \
+  https://api.billme.sh/readyz
+curl --fail --silent --show-error \
+  https://checkout.billme.sh/health.json
+```
 
 Never use an issued checkout token in a deployment or health check. Retain the
 workflow summary as deployment evidence.
@@ -676,31 +839,57 @@ rollback boundaries.
 ## 19. Troubleshoot Kubernetes Access
 
 A successful TCP connection proves only that the local proxy is listening. If
-TLS or `kubectl` times out, stop the proxy, authenticate again, and restart it
-with diagnostics:
+development TLS or `kubectl` times out, stop the proxy and restart the
+development connection with diagnostics:
 
 ```sh
-cloudflared access login "https://${KUBERNETES_ACCESS_HOSTNAME}"
+cloudflared access login "https://k8s-tociva-dev.tociva.com"
 cloudflared access tcp \
-  --hostname "${KUBERNETES_ACCESS_HOSTNAME}" \
+  --hostname k8s-tociva-dev.tociva.com \
   --url 127.0.0.1:6443 \
   --loglevel debug \
-  --logfile "${TMPDIR:-/tmp}/billmesh-k8s-access.log"
+  --logfile "${TMPDIR:-/tmp}/billmesh-development-k8s-access.log"
 ```
 
-Repeat the TLS and Kubernetes checks, then inspect the log:
+With the development administrator kubeconfig selected, inspect the
+development connection:
 
 ```sh
+export KUBECONFIG=replace-with-development-admin-kubeconfig
 curl --noproxy '*' --insecure --verbose \
   --connect-timeout 5 --max-time 15 \
   https://127.0.0.1:6443/version
 kubectl --request-timeout=15s get --raw=/version
-tail -n 100 "${TMPDIR:-/tmp}/billmesh-k8s-access.log"
+tail -n 100 "${TMPDIR:-/tmp}/billmesh-development-k8s-access.log"
 ```
 
-If TLS still fails, inspect the selected Access application, connector health,
-DNS route, and tunnel origin. Namespace existence is unrelated to Kubernetes
-API forwarding.
+If production TLS or `kubectl` times out, stop the development proxy and
+restart the production connection with diagnostics:
+
+```sh
+cloudflared access login "https://k8s-tociva-prod.tociva.com"
+cloudflared access tcp \
+  --hostname k8s-tociva-prod.tociva.com \
+  --url 127.0.0.1:6443 \
+  --loglevel debug \
+  --logfile "${TMPDIR:-/tmp}/billmesh-production-k8s-access.log"
+```
+
+With the production administrator kubeconfig selected, inspect the production
+connection:
+
+```sh
+export KUBECONFIG=replace-with-production-admin-kubeconfig
+curl --noproxy '*' --insecure --verbose \
+  --connect-timeout 5 --max-time 15 \
+  https://127.0.0.1:6443/version
+kubectl --request-timeout=15s get --raw=/version
+tail -n 100 "${TMPDIR:-/tmp}/billmesh-production-k8s-access.log"
+```
+
+If either environment still fails, inspect its Access application, connector
+health, DNS route, and tunnel origin. Namespace existence is unrelated to
+Kubernetes API forwarding.
 
 ## 20. Local deployment checks
 
