@@ -54,7 +54,8 @@ Install these tools on the operator workstation:
 
 Prepare the following external infrastructure for each environment:
 
-- an ARM64 VPS or node pool running the approved K3s/Kubernetes configuration;
+- an ARM64 VPS or node pool prepared with the
+  [VPS and K3s bootstrap runbook](vps-k3s-bootstrap.md);
 - a PostgreSQL database and role with runtime and migration permissions;
 - a Cloudflare Tunnel connector and Access policy;
 - IdNest Console and Admin clients;
@@ -65,6 +66,10 @@ Prepare the following external infrastructure for each environment:
 Development and production credentials, databases, kubeconfigs, IdNest clients,
 Cloudflare deployment credentials, and Razorpay credentials must remain
 independent.
+
+Complete the VPS and K3s bootstrap for development and production before
+continuing with this runbook. Do not configure a Kubernetes tunnel origin until
+its local API answers on `https://127.0.0.1:6443`.
 
 ## 3. Resolve the GitHub repository identity
 
@@ -389,9 +394,10 @@ authenticated `kubectl` must return the matching cluster version.
 
 ## 8. Bootstrap Kubernetes on each VPS
 
-The repository assumes K3s/Kubernetes is already installed and hardened on each
-ARM64 VPS. Keep the matching Access proxy active while operating on each
-cluster.
+Complete the
+[VPS and K3s bootstrap runbook](vps-k3s-bootstrap.md) for both environments
+before this stage. Keep the matching Access proxy active while operating on
+each cluster.
 
 ### 8.1 Development cluster
 
