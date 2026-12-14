@@ -20,7 +20,8 @@ func TestBillmeshBaselineFromFreshDatabase(t *testing.T) {
 	ctx := context.Background()
 	databaseURL := requireDatabaseURL(t)
 	databaseName := "billmesh_migration_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	temporaryURL := databaseURLWithName(t, databaseURL, databaseName)
+	const schema = "configured_test_schema"
+	temporaryURL := databaseURLWithNameAndSchema(t, databaseURL, databaseName, schema)
 	adminURL := databaseURLWithName(t, databaseURL, "postgres")
 
 	admin, err := pgxpool.New(ctx, adminURL)
@@ -46,13 +47,19 @@ func TestBillmeshBaselineFromFreshDatabase(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
 
+	var currentSchema string
+	require.NoError(t, pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&currentSchema))
+	require.Equal(t, schema, currentSchema)
 	requireMigrationVersion(t, ctx, pool, 1)
 	for _, table := range []string{"checkout_sessions", "credit_pack_purchases", "product_checkout_configurations"} {
 		var exists bool
 		require.NoError(t, pool.QueryRow(ctx,
-			`SELECT to_regclass('billmesh.'||$1) IS NOT NULL`, table).Scan(&exists))
+			`SELECT to_regclass($1) IS NOT NULL`, table).Scan(&exists))
 		require.True(t, exists, table)
 	}
+	var leakedIntoPublic bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('public.checkout_sessions') IS NOT NULL`).Scan(&leakedIntoPublic))
+	require.False(t, leakedIntoPublic)
 	for _, column := range []string{"provider_order_id", "provider_receipt", "checkout_confirmation_hash", "checkout_confirmed_at"} {
 		requireColumnAbsent(t, ctx, pool, "payments", column)
 	}
@@ -82,6 +89,16 @@ func databaseURLWithName(t *testing.T, rawURL, databaseName string) string {
 	return parsed.String()
 }
 
+func databaseURLWithNameAndSchema(t *testing.T, rawURL, databaseName, schema string) string {
+	t.Helper()
+	parsed, err := url.Parse(databaseURLWithName(t, rawURL, databaseName))
+	require.NoError(t, err)
+	query := parsed.Query()
+	query.Set("search_path", schema)
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
 func requireMigrationVersion(t *testing.T, ctx context.Context, pool *pgxpool.Pool, expected int64) {
 	t.Helper()
 	var version int64
@@ -95,7 +112,7 @@ func requireColumnPresent(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	var exists bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.columns
-		WHERE table_schema='billmesh' AND table_name=$1 AND column_name=$2
+		WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2
 	)`, table, column).Scan(&exists))
 	require.True(t, exists, table+"."+column)
 }
@@ -105,7 +122,7 @@ func requireColumnAbsent(t *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 	var exists bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM information_schema.columns
-		WHERE table_schema='billmesh' AND table_name=$1 AND column_name=$2
+		WHERE table_schema=current_schema() AND table_name=$1 AND column_name=$2
 	)`, table, column).Scan(&exists))
 	require.False(t, exists, table+"."+column)
 }

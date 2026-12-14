@@ -99,6 +99,7 @@ func TestLoadBuildsDatabaseURLFromComponents(t *testing.T) {
 	require.True(t, present)
 	require.Equal(t, "special/@ password", password)
 	require.Equal(t, "disable", parsed.Query().Get("sslmode"))
+	require.Equal(t, "billmesh_e2e", parsed.Query().Get("search_path"))
 }
 
 func TestLoadDatabaseURLTakesPrecedenceOverComponents(t *testing.T) {

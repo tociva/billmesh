@@ -79,7 +79,7 @@ func TestJOURNEYPRD001Through004CatalogueLifecycleAndSubscriptionSnapshots(t *te
 	var price, credits int64
 	var reports bool
 	if err := pool.QueryRow(context.Background(), `SELECT price_minor,included_credits,COALESCE((entitlements->>'reports')::boolean,false)
-		FROM billmesh.subscriptions WHERE id=$1`, firstSubscription).Scan(&price, &credits, &reports); err != nil {
+		FROM subscriptions WHERE id=$1`, firstSubscription).Scan(&price, &credits, &reports); err != nil {
 		t.Fatal(err)
 	}
 	if price != 0 || credits != 100 || !reports {
@@ -93,7 +93,7 @@ func TestJOURNEYPRD001Through004CatalogueLifecycleAndSubscriptionSnapshots(t *te
 	}, second)
 	secondSubscription := testkit.ActivatePaidSubscription(t, h, product.Slug, plan.ID, second)
 	if err := pool.QueryRow(context.Background(), `SELECT price_minor,included_credits,COALESCE((entitlements->>'reports')::boolean,false)
-		FROM billmesh.subscriptions WHERE id=$1`, secondSubscription).Scan(&price, &credits, &reports); err != nil {
+		FROM subscriptions WHERE id=$1`, secondSubscription).Scan(&price, &credits, &reports); err != nil {
 		t.Fatal(err)
 	}
 	if price != 2500 || credits != 250 || reports {

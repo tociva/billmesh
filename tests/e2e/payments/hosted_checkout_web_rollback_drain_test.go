@@ -60,8 +60,8 @@ func TestIssuedURLSurvivesUnifiedRuntimeRollback(t *testing.T) {
 	defer pool.Close()
 	var state string
 	var sessions int
-	if err := pool.QueryRow(context.Background(), `SELECT state,(SELECT count(*) FROM billmesh.checkout_sessions)
-		FROM billmesh.checkout_sessions WHERE credit_pack_purchase_id=$1`, evidence.PurchaseID).Scan(&state, &sessions); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT state,(SELECT count(*) FROM checkout_sessions)
+		FROM checkout_sessions WHERE credit_pack_purchase_id=$1`, evidence.PurchaseID).Scan(&state, &sessions); err != nil {
 		t.Fatal(err)
 	}
 	if state != "launched" || sessions != 1 {

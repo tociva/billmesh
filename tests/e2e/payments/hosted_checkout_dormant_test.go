@@ -46,10 +46,10 @@ func TestTEST007HostedCheckoutDormantProfile(t *testing.T) {
 	defer pool.Close()
 	var tableReady bool
 	var sessions int
-	if err := pool.QueryRow(context.Background(), `SELECT to_regclass('billmesh.checkout_sessions') IS NOT NULL`).Scan(&tableReady); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT to_regclass('checkout_sessions') IS NOT NULL`).Scan(&tableReady); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.checkout_sessions`).Scan(&sessions); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM checkout_sessions`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
 	if !tableReady || sessions != 0 {

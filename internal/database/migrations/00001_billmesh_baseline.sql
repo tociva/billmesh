@@ -23,14 +23,14 @@ SET row_security = off;
 -- Name: billmesh; Type: SCHEMA; Schema: -; Owner: -
 --
 
-CREATE SCHEMA billmesh;
+CREATE SCHEMA {{schema}};
 
 
 --
 -- Name: btree_gist; Type: EXTENSION; Schema: -; Owner: -
 --
 
-CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA billmesh;
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA {{schema}};
 
 
 --
@@ -44,7 +44,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 -- Name: payment_status; Type: TYPE; Schema: billmesh; Owner: -
 --
 
-CREATE TYPE billmesh.payment_status AS ENUM (
+CREATE TYPE {{schema}}.payment_status AS ENUM (
     'created',
     'authorized',
     'captured',
@@ -57,7 +57,7 @@ CREATE TYPE billmesh.payment_status AS ENUM (
 -- Name: reservation_status; Type: TYPE; Schema: billmesh; Owner: -
 --
 
-CREATE TYPE billmesh.reservation_status AS ENUM (
+CREATE TYPE {{schema}}.reservation_status AS ENUM (
     'reserved',
     'settled',
     'released',
@@ -69,7 +69,7 @@ CREATE TYPE billmesh.reservation_status AS ENUM (
 -- Name: subscription_status; Type: TYPE; Schema: billmesh; Owner: -
 --
 
-CREATE TYPE billmesh.subscription_status AS ENUM (
+CREATE TYPE {{schema}}.subscription_status AS ENUM (
     'pending',
     'active',
     'past_due',
@@ -83,7 +83,7 @@ CREATE TYPE billmesh.subscription_status AS ENUM (
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.audit_delegation_client_profile() RETURNS trigger
+CREATE FUNCTION {{schema}}.audit_delegation_client_profile() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
@@ -111,7 +111,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.bump_billing_state_revision() RETURNS trigger
+CREATE FUNCTION {{schema}}.bump_billing_state_revision() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -135,7 +135,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.bump_catalogue_revision() RETURNS trigger
+CREATE FUNCTION {{schema}}.bump_catalogue_revision() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -161,9 +161,9 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.configure_product_delegation(p_product_id uuid, p_environment text, p_authorizer_client_id text, p_actors jsonb, p_enabled boolean, p_expected_version bigint) RETURNS bigint
+CREATE FUNCTION {{schema}}.configure_product_delegation(p_product_id uuid, p_environment text, p_authorizer_client_id text, p_actors jsonb, p_enabled boolean, p_expected_version bigint) RETURNS bigint
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'billmesh', 'pg_catalog'
+    SET search_path TO {{schema}}, 'pg_catalog'
     AS $_$
 DECLARE
   product_slug text;
@@ -341,9 +341,9 @@ $_$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.disable_product_delegation(p_product_id uuid) RETURNS void
+CREATE FUNCTION {{schema}}.disable_product_delegation(p_product_id uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'billmesh', 'pg_catalog'
+    SET search_path TO {{schema}}, 'pg_catalog'
     AS $$
 DECLARE
   product_slug text;
@@ -409,7 +409,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.maintain_delegation_client_profile_revision() RETURNS trigger
+CREATE FUNCTION {{schema}}.maintain_delegation_client_profile_revision() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
@@ -428,7 +428,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.prevent_audit_log_mutation() RETURNS trigger
+CREATE FUNCTION {{schema}}.prevent_audit_log_mutation() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
@@ -443,7 +443,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.prevent_credit_ledger_mutation() RETURNS trigger
+CREATE FUNCTION {{schema}}.prevent_credit_ledger_mutation() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
@@ -458,7 +458,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.prevent_finalized_invoice_mutation() RETURNS trigger
+CREATE FUNCTION {{schema}}.prevent_finalized_invoice_mutation() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
@@ -476,7 +476,7 @@ $$;
 --
 
 -- +goose StatementBegin
-CREATE FUNCTION billmesh.validate_checkout_session_financial_snapshot() RETURNS trigger
+CREATE FUNCTION {{schema}}.validate_checkout_session_financial_snapshot() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -526,7 +526,7 @@ SET default_table_access_method = heap;
 -- Name: account_links; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.account_links (
+CREATE TABLE {{schema}}.account_links (
     account_id uuid NOT NULL,
     application text NOT NULL,
     organization_id text NOT NULL,
@@ -539,7 +539,7 @@ CREATE TABLE billmesh.account_links (
 -- Name: account_ownership_transfers; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.account_ownership_transfers (
+CREATE TABLE {{schema}}.account_ownership_transfers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
@@ -567,7 +567,7 @@ CREATE TABLE billmesh.account_ownership_transfers (
 -- Name: application_installations; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.application_installations (
+CREATE TABLE {{schema}}.application_installations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     application text NOT NULL,
@@ -583,7 +583,7 @@ CREATE TABLE billmesh.application_installations (
 -- Name: audit_log; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.audit_log (
+CREATE TABLE {{schema}}.audit_log (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     actor_subject text NOT NULL,
     actor_type text NOT NULL,
@@ -604,7 +604,7 @@ CREATE TABLE billmesh.audit_log (
 -- Name: billing_account_ownership_history; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.billing_account_ownership_history (
+CREATE TABLE {{schema}}.billing_account_ownership_history (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
@@ -620,7 +620,7 @@ CREATE TABLE billmesh.billing_account_ownership_history (
 -- Name: billing_accounts; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.billing_accounts (
+CREATE TABLE {{schema}}.billing_accounts (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
     external_ref text,
@@ -634,7 +634,7 @@ CREATE TABLE billmesh.billing_accounts (
 -- Name: billing_customers; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.billing_customers (
+CREATE TABLE {{schema}}.billing_customers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     issuer text NOT NULL,
     external_subject text NOT NULL,
@@ -648,7 +648,7 @@ CREATE TABLE billmesh.billing_customers (
 -- Name: billing_state_revisions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.billing_state_revisions (
+CREATE TABLE {{schema}}.billing_state_revisions (
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
     revision bigint DEFAULT 1 NOT NULL,
@@ -661,7 +661,7 @@ CREATE TABLE billmesh.billing_state_revisions (
 -- Name: browser_login_transactions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.browser_login_transactions (
+CREATE TABLE {{schema}}.browser_login_transactions (
     id_digest bytea NOT NULL,
     payload bytea NOT NULL,
     expires_at timestamp with time zone NOT NULL
@@ -672,7 +672,7 @@ CREATE TABLE billmesh.browser_login_transactions (
 -- Name: browser_logout_transactions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.browser_logout_transactions (
+CREATE TABLE {{schema}}.browser_logout_transactions (
     id_digest bytea NOT NULL,
     payload bytea NOT NULL,
     expires_at timestamp with time zone NOT NULL
@@ -683,7 +683,7 @@ CREATE TABLE billmesh.browser_logout_transactions (
 -- Name: browser_sessions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.browser_sessions (
+CREATE TABLE {{schema}}.browser_sessions (
     id_digest bytea NOT NULL,
     payload bytea NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -700,7 +700,7 @@ CREATE TABLE billmesh.browser_sessions (
 -- Name: catalogue_revisions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.catalogue_revisions (
+CREATE TABLE {{schema}}.catalogue_revisions (
     product_id uuid NOT NULL,
     revision bigint DEFAULT 1 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -712,7 +712,7 @@ CREATE TABLE billmesh.catalogue_revisions (
 -- Name: checkout_sessions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.checkout_sessions (
+CREATE TABLE {{schema}}.checkout_sessions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     purpose text NOT NULL,
     subscription_transition_id uuid,
@@ -781,7 +781,7 @@ CREATE TABLE billmesh.checkout_sessions (
 -- Name: credit_grants; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.credit_grants (
+CREATE TABLE {{schema}}.credit_grants (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     wallet_id uuid NOT NULL,
     source text NOT NULL,
@@ -799,7 +799,7 @@ CREATE TABLE billmesh.credit_grants (
 -- Name: credit_ledger; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.credit_ledger (
+CREATE TABLE {{schema}}.credit_ledger (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     wallet_id uuid NOT NULL,
     grant_id uuid,
@@ -817,7 +817,7 @@ CREATE TABLE billmesh.credit_ledger (
 -- Name: credit_notes; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.credit_notes (
+CREATE TABLE {{schema}}.credit_notes (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     invoice_id uuid NOT NULL,
     refund_id uuid NOT NULL,
@@ -833,7 +833,7 @@ CREATE TABLE billmesh.credit_notes (
 -- Name: credit_pack_purchases; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.credit_pack_purchases (
+CREATE TABLE {{schema}}.credit_pack_purchases (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
@@ -870,7 +870,7 @@ CREATE TABLE billmesh.credit_pack_purchases (
 -- Name: credit_packs; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.credit_packs (
+CREATE TABLE {{schema}}.credit_packs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     product_id uuid NOT NULL,
     slug text NOT NULL,
@@ -893,7 +893,7 @@ CREATE TABLE billmesh.credit_packs (
 -- Name: delegation_client_profile_events; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.delegation_client_profile_events (
+CREATE TABLE {{schema}}.delegation_client_profile_events (
     id bigint NOT NULL,
     authorizer_client_id text NOT NULL,
     actor_client_id text NOT NULL,
@@ -910,8 +910,8 @@ CREATE TABLE billmesh.delegation_client_profile_events (
 -- Name: delegation_client_profile_events_id_seq; Type: SEQUENCE; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE billmesh.delegation_client_profile_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME billmesh.delegation_client_profile_events_id_seq
+ALTER TABLE {{schema}}.delegation_client_profile_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME {{schema}}.delegation_client_profile_events_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -924,7 +924,7 @@ ALTER TABLE billmesh.delegation_client_profile_events ALTER COLUMN id ADD GENERA
 -- Name: delegation_client_profiles; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.delegation_client_profiles (
+CREATE TABLE {{schema}}.delegation_client_profiles (
     authorizer_client_id text NOT NULL,
     actor_client_id text NOT NULL,
     scope text NOT NULL,
@@ -952,7 +952,7 @@ CREATE TABLE billmesh.delegation_client_profiles (
 -- Name: invoice_lines; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.invoice_lines (
+CREATE TABLE {{schema}}.invoice_lines (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     invoice_id uuid NOT NULL,
     description text NOT NULL,
@@ -972,7 +972,7 @@ CREATE TABLE billmesh.invoice_lines (
 -- Name: invoices; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.invoices (
+CREATE TABLE {{schema}}.invoices (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     subscription_id uuid,
@@ -1002,7 +1002,7 @@ CREATE TABLE billmesh.invoices (
 -- Name: outbox_events; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.outbox_events (
+CREATE TABLE {{schema}}.outbox_events (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     aggregate_type text NOT NULL,
     aggregate_id uuid NOT NULL,
@@ -1022,8 +1022,8 @@ CREATE TABLE billmesh.outbox_events (
 -- Name: outbox_events_sequence_seq; Type: SEQUENCE; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE billmesh.outbox_events ALTER COLUMN sequence ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME billmesh.outbox_events_sequence_seq
+ALTER TABLE {{schema}}.outbox_events ALTER COLUMN sequence ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME {{schema}}.outbox_events_sequence_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1036,12 +1036,12 @@ ALTER TABLE billmesh.outbox_events ALTER COLUMN sequence ADD GENERATED ALWAYS AS
 -- Name: payments; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.payments (
+CREATE TABLE {{schema}}.payments (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     provider text NOT NULL,
     provider_payment_id text,
-    status billmesh.payment_status NOT NULL,
+    status {{schema}}.payment_status NOT NULL,
     amount_minor bigint NOT NULL,
     currency character(3) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1084,7 +1084,7 @@ CREATE TABLE billmesh.payments (
 -- Name: plans; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.plans (
+CREATE TABLE {{schema}}.plans (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     product_id uuid NOT NULL,
     slug text NOT NULL,
@@ -1119,7 +1119,7 @@ CREATE TABLE billmesh.plans (
 -- Name: product_checkout_configurations; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.product_checkout_configurations (
+CREATE TABLE {{schema}}.product_checkout_configurations (
     product_id uuid NOT NULL,
     environment text NOT NULL,
     base_url text NOT NULL,
@@ -1138,7 +1138,7 @@ CREATE TABLE billmesh.product_checkout_configurations (
 -- Name: product_delegation_actors; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.product_delegation_actors (
+CREATE TABLE {{schema}}.product_delegation_actors (
     product_id uuid NOT NULL,
     environment text NOT NULL,
     actor_client_id text NOT NULL,
@@ -1156,7 +1156,7 @@ CREATE TABLE billmesh.product_delegation_actors (
 -- Name: product_delegation_configuration_events; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.product_delegation_configuration_events (
+CREATE TABLE {{schema}}.product_delegation_configuration_events (
     id bigint NOT NULL,
     product_id uuid NOT NULL,
     environment text NOT NULL,
@@ -1173,8 +1173,8 @@ CREATE TABLE billmesh.product_delegation_configuration_events (
 -- Name: product_delegation_configuration_events_id_seq; Type: SEQUENCE; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE billmesh.product_delegation_configuration_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME billmesh.product_delegation_configuration_events_id_seq
+ALTER TABLE {{schema}}.product_delegation_configuration_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME {{schema}}.product_delegation_configuration_events_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1187,7 +1187,7 @@ ALTER TABLE billmesh.product_delegation_configuration_events ALTER COLUMN id ADD
 -- Name: product_delegation_configurations; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.product_delegation_configurations (
+CREATE TABLE {{schema}}.product_delegation_configurations (
     product_id uuid NOT NULL,
     environment text NOT NULL,
     authorizer_client_id text NOT NULL,
@@ -1205,7 +1205,7 @@ CREATE TABLE billmesh.product_delegation_configurations (
 -- Name: products; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.products (
+CREATE TABLE {{schema}}.products (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     slug text NOT NULL,
     name text NOT NULL,
@@ -1230,7 +1230,7 @@ CREATE TABLE billmesh.products (
 -- Name: provider_events; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.provider_events (
+CREATE TABLE {{schema}}.provider_events (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     provider text NOT NULL,
     provider_event_id text NOT NULL,
@@ -1260,7 +1260,7 @@ CREATE TABLE billmesh.provider_events (
 -- Name: provider_reconciliation_checkpoints; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.provider_reconciliation_checkpoints (
+CREATE TABLE {{schema}}.provider_reconciliation_checkpoints (
     provider text NOT NULL,
     provider_environment text NOT NULL,
     last_inventory_at timestamp with time zone,
@@ -1277,7 +1277,7 @@ CREATE TABLE billmesh.provider_reconciliation_checkpoints (
 -- Name: reconciliation_attempts; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.reconciliation_attempts (
+CREATE TABLE {{schema}}.reconciliation_attempts (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     payment_id uuid NOT NULL,
     outcome text NOT NULL,
@@ -1294,7 +1294,7 @@ CREATE TABLE billmesh.reconciliation_attempts (
 -- Name: reconciliation_issues; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.reconciliation_issues (
+CREATE TABLE {{schema}}.reconciliation_issues (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     provider text NOT NULL,
     provider_environment text NOT NULL,
@@ -1328,7 +1328,7 @@ CREATE TABLE billmesh.reconciliation_issues (
 -- Name: refunds; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.refunds (
+CREATE TABLE {{schema}}.refunds (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     payment_id uuid NOT NULL,
     provider_refund_id text NOT NULL,
@@ -1344,7 +1344,7 @@ CREATE TABLE billmesh.refunds (
 -- Name: reservation_allocations; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.reservation_allocations (
+CREATE TABLE {{schema}}.reservation_allocations (
     reservation_id uuid NOT NULL,
     grant_id uuid NOT NULL,
     amount bigint NOT NULL,
@@ -1356,14 +1356,14 @@ CREATE TABLE billmesh.reservation_allocations (
 -- Name: reservations; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.reservations (
+CREATE TABLE {{schema}}.reservations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     wallet_id uuid NOT NULL,
     execution_id text NOT NULL,
     operation_seq integer NOT NULL,
     requested bigint NOT NULL,
     settled bigint,
-    status billmesh.reservation_status DEFAULT 'reserved'::billmesh.reservation_status NOT NULL,
+    status {{schema}}.reservation_status DEFAULT 'reserved'::{{schema}}.reservation_status NOT NULL,
     expires_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -1377,10 +1377,10 @@ CREATE TABLE billmesh.reservations (
 -- Name: subscription_history; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.subscription_history (
+CREATE TABLE {{schema}}.subscription_history (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     subscription_id uuid NOT NULL,
-    status billmesh.subscription_status NOT NULL,
+    status {{schema}}.subscription_status NOT NULL,
     plan_id uuid NOT NULL,
     effective_at timestamp with time zone DEFAULT now() NOT NULL,
     operation_ref text NOT NULL,
@@ -1392,7 +1392,7 @@ CREATE TABLE billmesh.subscription_history (
 -- Name: subscription_transitions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.subscription_transitions (
+CREATE TABLE {{schema}}.subscription_transitions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
@@ -1443,11 +1443,11 @@ CREATE TABLE billmesh.subscription_transitions (
 -- Name: subscriptions; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.subscriptions (
+CREATE TABLE {{schema}}.subscriptions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     plan_id uuid NOT NULL,
-    status billmesh.subscription_status NOT NULL,
+    status {{schema}}.subscription_status NOT NULL,
     current_period_start timestamp with time zone,
     current_period_end timestamp with time zone,
     cancel_at_period_end boolean DEFAULT false NOT NULL,
@@ -1486,7 +1486,7 @@ CREATE TABLE billmesh.subscriptions (
 -- Name: threshold_notifications; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.threshold_notifications (
+CREATE TABLE {{schema}}.threshold_notifications (
     wallet_id uuid NOT NULL,
     period_key text NOT NULL,
     threshold integer NOT NULL,
@@ -1500,7 +1500,7 @@ CREATE TABLE billmesh.threshold_notifications (
 -- Name: usage_events; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.usage_events (
+CREATE TABLE {{schema}}.usage_events (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     wallet_id uuid NOT NULL,
     reservation_id uuid,
@@ -1521,7 +1521,7 @@ CREATE TABLE billmesh.usage_events (
 -- Name: wallets; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.wallets (
+CREATE TABLE {{schema}}.wallets (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     product_id uuid NOT NULL,
@@ -1537,7 +1537,7 @@ CREATE TABLE billmesh.wallets (
 -- Name: webhook_deliveries; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.webhook_deliveries (
+CREATE TABLE {{schema}}.webhook_deliveries (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     event_id uuid NOT NULL,
     target_url text NOT NULL,
@@ -1555,7 +1555,7 @@ CREATE TABLE billmesh.webhook_deliveries (
 -- Name: webhook_endpoints; Type: TABLE; Schema: billmesh; Owner: -
 --
 
-CREATE TABLE billmesh.webhook_endpoints (
+CREATE TABLE {{schema}}.webhook_endpoints (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     account_id uuid NOT NULL,
     application text NOT NULL,
@@ -1576,7 +1576,7 @@ CREATE TABLE billmesh.webhook_endpoints (
 -- Name: account_links account_links_account_id_application_organization_id_enviro_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_links
+ALTER TABLE ONLY {{schema}}.account_links
     ADD CONSTRAINT account_links_account_id_application_organization_id_enviro_key UNIQUE (account_id, application, organization_id, environment);
 
 
@@ -1584,7 +1584,7 @@ ALTER TABLE ONLY billmesh.account_links
 -- Name: account_links account_links_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_links
+ALTER TABLE ONLY {{schema}}.account_links
     ADD CONSTRAINT account_links_pkey PRIMARY KEY (application, organization_id, environment);
 
 
@@ -1592,7 +1592,7 @@ ALTER TABLE ONLY billmesh.account_links
 -- Name: account_ownership_transfers account_ownership_transfers_account_id_product_id_idempoten_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
     ADD CONSTRAINT account_ownership_transfers_account_id_product_id_idempoten_key UNIQUE (account_id, product_id, idempotency_key);
 
 
@@ -1600,7 +1600,7 @@ ALTER TABLE ONLY billmesh.account_ownership_transfers
 -- Name: account_ownership_transfers account_ownership_transfers_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
     ADD CONSTRAINT account_ownership_transfers_pkey PRIMARY KEY (id);
 
 
@@ -1608,7 +1608,7 @@ ALTER TABLE ONLY billmesh.account_ownership_transfers
 -- Name: application_installations application_installations_account_id_application_organizati_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.application_installations
+ALTER TABLE ONLY {{schema}}.application_installations
     ADD CONSTRAINT application_installations_account_id_application_organizati_key UNIQUE (account_id, application, organization_id);
 
 
@@ -1616,7 +1616,7 @@ ALTER TABLE ONLY billmesh.application_installations
 -- Name: application_installations application_installations_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.application_installations
+ALTER TABLE ONLY {{schema}}.application_installations
     ADD CONSTRAINT application_installations_pkey PRIMARY KEY (id);
 
 
@@ -1624,7 +1624,7 @@ ALTER TABLE ONLY billmesh.application_installations
 -- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.audit_log
+ALTER TABLE ONLY {{schema}}.audit_log
     ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
 
 
@@ -1632,7 +1632,7 @@ ALTER TABLE ONLY billmesh.audit_log
 -- Name: billing_account_ownership_history billing_account_ownership_history_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
     ADD CONSTRAINT billing_account_ownership_history_pkey PRIMARY KEY (id);
 
 
@@ -1640,7 +1640,7 @@ ALTER TABLE ONLY billmesh.billing_account_ownership_history
 -- Name: billing_account_ownership_history billing_account_ownership_history_transfer_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
     ADD CONSTRAINT billing_account_ownership_history_transfer_id_key UNIQUE (transfer_id);
 
 
@@ -1648,7 +1648,7 @@ ALTER TABLE ONLY billmesh.billing_account_ownership_history
 -- Name: billing_accounts billing_accounts_external_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_accounts
+ALTER TABLE ONLY {{schema}}.billing_accounts
     ADD CONSTRAINT billing_accounts_external_ref_key UNIQUE (external_ref);
 
 
@@ -1656,7 +1656,7 @@ ALTER TABLE ONLY billmesh.billing_accounts
 -- Name: billing_accounts billing_accounts_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_accounts
+ALTER TABLE ONLY {{schema}}.billing_accounts
     ADD CONSTRAINT billing_accounts_pkey PRIMARY KEY (id);
 
 
@@ -1664,7 +1664,7 @@ ALTER TABLE ONLY billmesh.billing_accounts
 -- Name: billing_customers billing_customers_authority_subject_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_customers
+ALTER TABLE ONLY {{schema}}.billing_customers
     ADD CONSTRAINT billing_customers_authority_subject_key UNIQUE (issuer, authorizer_client_id, external_subject);
 
 
@@ -1672,7 +1672,7 @@ ALTER TABLE ONLY billmesh.billing_customers
 -- Name: billing_customers billing_customers_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_customers
+ALTER TABLE ONLY {{schema}}.billing_customers
     ADD CONSTRAINT billing_customers_pkey PRIMARY KEY (id);
 
 
@@ -1680,7 +1680,7 @@ ALTER TABLE ONLY billmesh.billing_customers
 -- Name: billing_state_revisions billing_state_revisions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_state_revisions
+ALTER TABLE ONLY {{schema}}.billing_state_revisions
     ADD CONSTRAINT billing_state_revisions_pkey PRIMARY KEY (account_id, product_id);
 
 
@@ -1688,7 +1688,7 @@ ALTER TABLE ONLY billmesh.billing_state_revisions
 -- Name: browser_login_transactions browser_login_transactions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.browser_login_transactions
+ALTER TABLE ONLY {{schema}}.browser_login_transactions
     ADD CONSTRAINT browser_login_transactions_pkey PRIMARY KEY (id_digest);
 
 
@@ -1696,7 +1696,7 @@ ALTER TABLE ONLY billmesh.browser_login_transactions
 -- Name: browser_logout_transactions browser_logout_transactions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.browser_logout_transactions
+ALTER TABLE ONLY {{schema}}.browser_logout_transactions
     ADD CONSTRAINT browser_logout_transactions_pkey PRIMARY KEY (id_digest);
 
 
@@ -1704,7 +1704,7 @@ ALTER TABLE ONLY billmesh.browser_logout_transactions
 -- Name: browser_sessions browser_sessions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.browser_sessions
+ALTER TABLE ONLY {{schema}}.browser_sessions
     ADD CONSTRAINT browser_sessions_pkey PRIMARY KEY (id_digest);
 
 
@@ -1712,7 +1712,7 @@ ALTER TABLE ONLY billmesh.browser_sessions
 -- Name: catalogue_revisions catalogue_revisions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.catalogue_revisions
+ALTER TABLE ONLY {{schema}}.catalogue_revisions
     ADD CONSTRAINT catalogue_revisions_pkey PRIMARY KEY (product_id);
 
 
@@ -1720,7 +1720,7 @@ ALTER TABLE ONLY billmesh.catalogue_revisions
 -- Name: checkout_sessions checkout_sessions_payment_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
+ALTER TABLE ONLY {{schema}}.checkout_sessions
     ADD CONSTRAINT checkout_sessions_payment_id_key UNIQUE (payment_id);
 
 
@@ -1728,7 +1728,7 @@ ALTER TABLE ONLY billmesh.checkout_sessions
 -- Name: checkout_sessions checkout_sessions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
+ALTER TABLE ONLY {{schema}}.checkout_sessions
     ADD CONSTRAINT checkout_sessions_pkey PRIMARY KEY (id);
 
 
@@ -1736,7 +1736,7 @@ ALTER TABLE ONLY billmesh.checkout_sessions
 -- Name: credit_grants credit_grants_operation_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_grants
+ALTER TABLE ONLY {{schema}}.credit_grants
     ADD CONSTRAINT credit_grants_operation_ref_key UNIQUE (operation_ref);
 
 
@@ -1744,7 +1744,7 @@ ALTER TABLE ONLY billmesh.credit_grants
 -- Name: credit_grants credit_grants_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_grants
+ALTER TABLE ONLY {{schema}}.credit_grants
     ADD CONSTRAINT credit_grants_pkey PRIMARY KEY (id);
 
 
@@ -1752,7 +1752,7 @@ ALTER TABLE ONLY billmesh.credit_grants
 -- Name: credit_ledger credit_ledger_operation_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_ledger
+ALTER TABLE ONLY {{schema}}.credit_ledger
     ADD CONSTRAINT credit_ledger_operation_ref_key UNIQUE (operation_ref);
 
 
@@ -1760,7 +1760,7 @@ ALTER TABLE ONLY billmesh.credit_ledger
 -- Name: credit_ledger credit_ledger_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_ledger
+ALTER TABLE ONLY {{schema}}.credit_ledger
     ADD CONSTRAINT credit_ledger_pkey PRIMARY KEY (id);
 
 
@@ -1768,7 +1768,7 @@ ALTER TABLE ONLY billmesh.credit_ledger
 -- Name: credit_notes credit_notes_credit_note_number_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_notes
+ALTER TABLE ONLY {{schema}}.credit_notes
     ADD CONSTRAINT credit_notes_credit_note_number_key UNIQUE (credit_note_number);
 
 
@@ -1776,7 +1776,7 @@ ALTER TABLE ONLY billmesh.credit_notes
 -- Name: credit_notes credit_notes_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_notes
+ALTER TABLE ONLY {{schema}}.credit_notes
     ADD CONSTRAINT credit_notes_pkey PRIMARY KEY (id);
 
 
@@ -1784,7 +1784,7 @@ ALTER TABLE ONLY billmesh.credit_notes
 -- Name: credit_notes credit_notes_refund_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_notes
+ALTER TABLE ONLY {{schema}}.credit_notes
     ADD CONSTRAINT credit_notes_refund_id_key UNIQUE (refund_id);
 
 
@@ -1792,7 +1792,7 @@ ALTER TABLE ONLY billmesh.credit_notes
 -- Name: credit_pack_purchases credit_pack_purchases_idempotency_unique; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
     ADD CONSTRAINT credit_pack_purchases_idempotency_unique UNIQUE (application, environment, account_id, product_id, idempotency_key);
 
 
@@ -1800,7 +1800,7 @@ ALTER TABLE ONLY billmesh.credit_pack_purchases
 -- Name: credit_pack_purchases credit_pack_purchases_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
     ADD CONSTRAINT credit_pack_purchases_pkey PRIMARY KEY (id);
 
 
@@ -1808,7 +1808,7 @@ ALTER TABLE ONLY billmesh.credit_pack_purchases
 -- Name: credit_pack_purchases credit_pack_purchases_subject_unique; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
     ADD CONSTRAINT credit_pack_purchases_subject_unique UNIQUE (id, account_id, product_id);
 
 
@@ -1816,7 +1816,7 @@ ALTER TABLE ONLY billmesh.credit_pack_purchases
 -- Name: credit_packs credit_packs_hosted_subject_unique; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_packs
+ALTER TABLE ONLY {{schema}}.credit_packs
     ADD CONSTRAINT credit_packs_hosted_subject_unique UNIQUE (id, product_id);
 
 
@@ -1824,7 +1824,7 @@ ALTER TABLE ONLY billmesh.credit_packs
 -- Name: credit_packs credit_packs_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_packs
+ALTER TABLE ONLY {{schema}}.credit_packs
     ADD CONSTRAINT credit_packs_pkey PRIMARY KEY (id);
 
 
@@ -1832,7 +1832,7 @@ ALTER TABLE ONLY billmesh.credit_packs
 -- Name: credit_packs credit_packs_product_id_slug_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_packs
+ALTER TABLE ONLY {{schema}}.credit_packs
     ADD CONSTRAINT credit_packs_product_id_slug_key UNIQUE (product_id, slug);
 
 
@@ -1840,7 +1840,7 @@ ALTER TABLE ONLY billmesh.credit_packs
 -- Name: delegation_client_profile_events delegation_client_profile_events_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.delegation_client_profile_events
+ALTER TABLE ONLY {{schema}}.delegation_client_profile_events
     ADD CONSTRAINT delegation_client_profile_events_pkey PRIMARY KEY (id);
 
 
@@ -1848,7 +1848,7 @@ ALTER TABLE ONLY billmesh.delegation_client_profile_events
 -- Name: delegation_client_profiles delegation_client_profiles_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.delegation_client_profiles
+ALTER TABLE ONLY {{schema}}.delegation_client_profiles
     ADD CONSTRAINT delegation_client_profiles_pkey PRIMARY KEY (authorizer_client_id, actor_client_id);
 
 
@@ -1856,7 +1856,7 @@ ALTER TABLE ONLY billmesh.delegation_client_profiles
 -- Name: invoice_lines invoice_lines_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoice_lines
+ALTER TABLE ONLY {{schema}}.invoice_lines
     ADD CONSTRAINT invoice_lines_pkey PRIMARY KEY (id);
 
 
@@ -1864,7 +1864,7 @@ ALTER TABLE ONLY billmesh.invoice_lines
 -- Name: invoices invoices_billing_operation_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
+ALTER TABLE ONLY {{schema}}.invoices
     ADD CONSTRAINT invoices_billing_operation_ref_key UNIQUE (billing_operation_ref);
 
 
@@ -1872,7 +1872,7 @@ ALTER TABLE ONLY billmesh.invoices
 -- Name: invoices invoices_invoice_number_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
+ALTER TABLE ONLY {{schema}}.invoices
     ADD CONSTRAINT invoices_invoice_number_key UNIQUE (invoice_number);
 
 
@@ -1880,7 +1880,7 @@ ALTER TABLE ONLY billmesh.invoices
 -- Name: invoices invoices_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
+ALTER TABLE ONLY {{schema}}.invoices
     ADD CONSTRAINT invoices_pkey PRIMARY KEY (id);
 
 
@@ -1888,7 +1888,7 @@ ALTER TABLE ONLY billmesh.invoices
 -- Name: outbox_events outbox_events_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.outbox_events
+ALTER TABLE ONLY {{schema}}.outbox_events
     ADD CONSTRAINT outbox_events_pkey PRIMARY KEY (id);
 
 
@@ -1896,7 +1896,7 @@ ALTER TABLE ONLY billmesh.outbox_events
 -- Name: payments payments_hosted_identity_unique; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
+ALTER TABLE ONLY {{schema}}.payments
     ADD CONSTRAINT payments_hosted_identity_unique UNIQUE (id, account_id, provider, provider_environment, provider_merchant_account, purpose, checkout_contract);
 
 
@@ -1904,7 +1904,7 @@ ALTER TABLE ONLY billmesh.payments
 -- Name: payments payments_operation_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
+ALTER TABLE ONLY {{schema}}.payments
     ADD CONSTRAINT payments_operation_ref_key UNIQUE (operation_ref);
 
 
@@ -1912,7 +1912,7 @@ ALTER TABLE ONLY billmesh.payments
 -- Name: payments payments_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
+ALTER TABLE ONLY {{schema}}.payments
     ADD CONSTRAINT payments_pkey PRIMARY KEY (id);
 
 
@@ -1920,7 +1920,7 @@ ALTER TABLE ONLY billmesh.payments
 -- Name: payments payments_provider_provider_payment_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
+ALTER TABLE ONLY {{schema}}.payments
     ADD CONSTRAINT payments_provider_provider_payment_id_key UNIQUE (provider, provider_payment_id);
 
 
@@ -1928,7 +1928,7 @@ ALTER TABLE ONLY billmesh.payments
 -- Name: plans plans_family_interval_effective_excl; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.plans
+ALTER TABLE ONLY {{schema}}.plans
     ADD CONSTRAINT plans_family_interval_effective_excl EXCLUDE USING gist (product_id WITH =, plan_family_id WITH =, billing_interval WITH =, tstzrange(effective_from, effective_to, '[)'::text) WITH &&) WHERE ((active AND selectable));
 
 
@@ -1936,7 +1936,7 @@ ALTER TABLE ONLY billmesh.plans
 -- Name: plans plans_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.plans
+ALTER TABLE ONLY {{schema}}.plans
     ADD CONSTRAINT plans_pkey PRIMARY KEY (id);
 
 
@@ -1944,7 +1944,7 @@ ALTER TABLE ONLY billmesh.plans
 -- Name: plans plans_product_id_slug_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.plans
+ALTER TABLE ONLY {{schema}}.plans
     ADD CONSTRAINT plans_product_id_slug_key UNIQUE (product_id, slug);
 
 
@@ -1952,7 +1952,7 @@ ALTER TABLE ONLY billmesh.plans
 -- Name: product_checkout_configurations product_checkout_configurations_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_checkout_configurations
+ALTER TABLE ONLY {{schema}}.product_checkout_configurations
     ADD CONSTRAINT product_checkout_configurations_pkey PRIMARY KEY (product_id, environment);
 
 
@@ -1960,7 +1960,7 @@ ALTER TABLE ONLY billmesh.product_checkout_configurations
 -- Name: product_delegation_actors product_delegation_actors_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_delegation_actors
+ALTER TABLE ONLY {{schema}}.product_delegation_actors
     ADD CONSTRAINT product_delegation_actors_pkey PRIMARY KEY (product_id, environment, actor_client_id);
 
 
@@ -1968,7 +1968,7 @@ ALTER TABLE ONLY billmesh.product_delegation_actors
 -- Name: product_delegation_configuration_events product_delegation_configuration_events_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_delegation_configuration_events
+ALTER TABLE ONLY {{schema}}.product_delegation_configuration_events
     ADD CONSTRAINT product_delegation_configuration_events_pkey PRIMARY KEY (id);
 
 
@@ -1976,7 +1976,7 @@ ALTER TABLE ONLY billmesh.product_delegation_configuration_events
 -- Name: product_delegation_configurations product_delegation_configurations_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_delegation_configurations
+ALTER TABLE ONLY {{schema}}.product_delegation_configurations
     ADD CONSTRAINT product_delegation_configurations_pkey PRIMARY KEY (product_id, environment);
 
 
@@ -1984,7 +1984,7 @@ ALTER TABLE ONLY billmesh.product_delegation_configurations
 -- Name: products products_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.products
+ALTER TABLE ONLY {{schema}}.products
     ADD CONSTRAINT products_pkey PRIMARY KEY (id);
 
 
@@ -1992,7 +1992,7 @@ ALTER TABLE ONLY billmesh.products
 -- Name: products products_slug_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.products
+ALTER TABLE ONLY {{schema}}.products
     ADD CONSTRAINT products_slug_key UNIQUE (slug);
 
 
@@ -2000,7 +2000,7 @@ ALTER TABLE ONLY billmesh.products
 -- Name: provider_events provider_events_delivery_identity_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.provider_events
+ALTER TABLE ONLY {{schema}}.provider_events
     ADD CONSTRAINT provider_events_delivery_identity_key UNIQUE (provider, provider_environment, provider_merchant_account, provider_event_id);
 
 
@@ -2008,7 +2008,7 @@ ALTER TABLE ONLY billmesh.provider_events
 -- Name: provider_events provider_events_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.provider_events
+ALTER TABLE ONLY {{schema}}.provider_events
     ADD CONSTRAINT provider_events_pkey PRIMARY KEY (id);
 
 
@@ -2016,7 +2016,7 @@ ALTER TABLE ONLY billmesh.provider_events
 -- Name: provider_reconciliation_checkpoints provider_reconciliation_checkpoints_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.provider_reconciliation_checkpoints
+ALTER TABLE ONLY {{schema}}.provider_reconciliation_checkpoints
     ADD CONSTRAINT provider_reconciliation_checkpoints_pkey PRIMARY KEY (provider, provider_environment, provider_merchant_account);
 
 
@@ -2024,7 +2024,7 @@ ALTER TABLE ONLY billmesh.provider_reconciliation_checkpoints
 -- Name: reconciliation_attempts reconciliation_attempts_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reconciliation_attempts
+ALTER TABLE ONLY {{schema}}.reconciliation_attempts
     ADD CONSTRAINT reconciliation_attempts_pkey PRIMARY KEY (id);
 
 
@@ -2032,7 +2032,7 @@ ALTER TABLE ONLY billmesh.reconciliation_attempts
 -- Name: reconciliation_issues reconciliation_issues_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reconciliation_issues
+ALTER TABLE ONLY {{schema}}.reconciliation_issues
     ADD CONSTRAINT reconciliation_issues_pkey PRIMARY KEY (id);
 
 
@@ -2040,7 +2040,7 @@ ALTER TABLE ONLY billmesh.reconciliation_issues
 -- Name: refunds refunds_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.refunds
+ALTER TABLE ONLY {{schema}}.refunds
     ADD CONSTRAINT refunds_pkey PRIMARY KEY (id);
 
 
@@ -2048,7 +2048,7 @@ ALTER TABLE ONLY billmesh.refunds
 -- Name: refunds refunds_provider_refund_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.refunds
+ALTER TABLE ONLY {{schema}}.refunds
     ADD CONSTRAINT refunds_provider_refund_id_key UNIQUE (provider_refund_id);
 
 
@@ -2056,7 +2056,7 @@ ALTER TABLE ONLY billmesh.refunds
 -- Name: reservation_allocations reservation_allocations_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservation_allocations
+ALTER TABLE ONLY {{schema}}.reservation_allocations
     ADD CONSTRAINT reservation_allocations_pkey PRIMARY KEY (reservation_id, grant_id);
 
 
@@ -2064,7 +2064,7 @@ ALTER TABLE ONLY billmesh.reservation_allocations
 -- Name: reservations reservations_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservations
+ALTER TABLE ONLY {{schema}}.reservations
     ADD CONSTRAINT reservations_pkey PRIMARY KEY (id);
 
 
@@ -2072,7 +2072,7 @@ ALTER TABLE ONLY billmesh.reservations
 -- Name: reservations reservations_wallet_id_execution_id_operation_seq_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservations
+ALTER TABLE ONLY {{schema}}.reservations
     ADD CONSTRAINT reservations_wallet_id_execution_id_operation_seq_key UNIQUE (wallet_id, execution_id, operation_seq);
 
 
@@ -2080,7 +2080,7 @@ ALTER TABLE ONLY billmesh.reservations
 -- Name: subscription_history subscription_history_operation_ref_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_history
+ALTER TABLE ONLY {{schema}}.subscription_history
     ADD CONSTRAINT subscription_history_operation_ref_key UNIQUE (operation_ref);
 
 
@@ -2088,7 +2088,7 @@ ALTER TABLE ONLY billmesh.subscription_history
 -- Name: subscription_history subscription_history_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_history
+ALTER TABLE ONLY {{schema}}.subscription_history
     ADD CONSTRAINT subscription_history_pkey PRIMARY KEY (id);
 
 
@@ -2096,7 +2096,7 @@ ALTER TABLE ONLY billmesh.subscription_history
 -- Name: subscription_transitions subscription_transitions_account_id_product_id_idempotency__key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
+ALTER TABLE ONLY {{schema}}.subscription_transitions
     ADD CONSTRAINT subscription_transitions_account_id_product_id_idempotency__key UNIQUE (account_id, product_id, idempotency_key);
 
 
@@ -2104,7 +2104,7 @@ ALTER TABLE ONLY billmesh.subscription_transitions
 -- Name: subscription_transitions subscription_transitions_hosted_subject_unique; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
+ALTER TABLE ONLY {{schema}}.subscription_transitions
     ADD CONSTRAINT subscription_transitions_hosted_subject_unique UNIQUE (id, account_id, product_id);
 
 
@@ -2112,7 +2112,7 @@ ALTER TABLE ONLY billmesh.subscription_transitions
 -- Name: subscription_transitions subscription_transitions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
+ALTER TABLE ONLY {{schema}}.subscription_transitions
     ADD CONSTRAINT subscription_transitions_pkey PRIMARY KEY (id);
 
 
@@ -2120,7 +2120,7 @@ ALTER TABLE ONLY billmesh.subscription_transitions
 -- Name: subscriptions subscriptions_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscriptions
+ALTER TABLE ONLY {{schema}}.subscriptions
     ADD CONSTRAINT subscriptions_pkey PRIMARY KEY (id);
 
 
@@ -2128,7 +2128,7 @@ ALTER TABLE ONLY billmesh.subscriptions
 -- Name: threshold_notifications threshold_notifications_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.threshold_notifications
+ALTER TABLE ONLY {{schema}}.threshold_notifications
     ADD CONSTRAINT threshold_notifications_pkey PRIMARY KEY (wallet_id, period_key, threshold);
 
 
@@ -2136,7 +2136,7 @@ ALTER TABLE ONLY billmesh.threshold_notifications
 -- Name: usage_events usage_events_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.usage_events
+ALTER TABLE ONLY {{schema}}.usage_events
     ADD CONSTRAINT usage_events_pkey PRIMARY KEY (id);
 
 
@@ -2144,7 +2144,7 @@ ALTER TABLE ONLY billmesh.usage_events
 -- Name: usage_events usage_events_wallet_external_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.usage_events
+ALTER TABLE ONLY {{schema}}.usage_events
     ADD CONSTRAINT usage_events_wallet_external_id_key UNIQUE (wallet_id, external_id);
 
 
@@ -2152,7 +2152,7 @@ ALTER TABLE ONLY billmesh.usage_events
 -- Name: wallets wallets_account_id_product_id_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.wallets
+ALTER TABLE ONLY {{schema}}.wallets
     ADD CONSTRAINT wallets_account_id_product_id_key UNIQUE (account_id, product_id);
 
 
@@ -2160,7 +2160,7 @@ ALTER TABLE ONLY billmesh.wallets
 -- Name: wallets wallets_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.wallets
+ALTER TABLE ONLY {{schema}}.wallets
     ADD CONSTRAINT wallets_pkey PRIMARY KEY (id);
 
 
@@ -2168,7 +2168,7 @@ ALTER TABLE ONLY billmesh.wallets
 -- Name: webhook_deliveries webhook_deliveries_event_id_target_url_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_deliveries
+ALTER TABLE ONLY {{schema}}.webhook_deliveries
     ADD CONSTRAINT webhook_deliveries_event_id_target_url_key UNIQUE (event_id, target_url);
 
 
@@ -2176,7 +2176,7 @@ ALTER TABLE ONLY billmesh.webhook_deliveries
 -- Name: webhook_deliveries webhook_deliveries_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_deliveries
+ALTER TABLE ONLY {{schema}}.webhook_deliveries
     ADD CONSTRAINT webhook_deliveries_pkey PRIMARY KEY (id);
 
 
@@ -2184,7 +2184,7 @@ ALTER TABLE ONLY billmesh.webhook_deliveries
 -- Name: webhook_endpoints webhook_endpoints_account_id_application_key; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_endpoints
+ALTER TABLE ONLY {{schema}}.webhook_endpoints
     ADD CONSTRAINT webhook_endpoints_account_id_application_key UNIQUE (account_id, application);
 
 
@@ -2192,7 +2192,7 @@ ALTER TABLE ONLY billmesh.webhook_endpoints
 -- Name: webhook_endpoints webhook_endpoints_pkey; Type: CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_endpoints
+ALTER TABLE ONLY {{schema}}.webhook_endpoints
     ADD CONSTRAINT webhook_endpoints_pkey PRIMARY KEY (id);
 
 
@@ -2200,987 +2200,987 @@ ALTER TABLE ONLY billmesh.webhook_endpoints
 -- Name: account_ownership_transfers_one_open_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX account_ownership_transfers_one_open_idx ON billmesh.account_ownership_transfers USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['authorized'::text, 'requires_paid_transition'::text]));
+CREATE UNIQUE INDEX account_ownership_transfers_one_open_idx ON {{schema}}.account_ownership_transfers USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['authorized'::text, 'requires_paid_transition'::text]));
 
 
 --
 -- Name: audit_log_actor_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX audit_log_actor_idx ON billmesh.audit_log USING btree (actor_subject, created_at DESC);
+CREATE INDEX audit_log_actor_idx ON {{schema}}.audit_log USING btree (actor_subject, created_at DESC);
 
 
 --
 -- Name: audit_log_resource_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX audit_log_resource_idx ON billmesh.audit_log USING btree (resource_type, resource_id, created_at DESC);
+CREATE INDEX audit_log_resource_idx ON {{schema}}.audit_log USING btree (resource_type, resource_id, created_at DESC);
 
 
 --
 -- Name: billing_accounts_customer_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX billing_accounts_customer_idx ON billmesh.billing_accounts USING btree (customer_id);
+CREATE INDEX billing_accounts_customer_idx ON {{schema}}.billing_accounts USING btree (customer_id);
 
 
 --
 -- Name: browser_login_transactions_expiry_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX browser_login_transactions_expiry_idx ON billmesh.browser_login_transactions USING btree (expires_at);
+CREATE INDEX browser_login_transactions_expiry_idx ON {{schema}}.browser_login_transactions USING btree (expires_at);
 
 
 --
 -- Name: browser_logout_transactions_expiry_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX browser_logout_transactions_expiry_idx ON billmesh.browser_logout_transactions USING btree (expires_at);
+CREATE INDEX browser_logout_transactions_expiry_idx ON {{schema}}.browser_logout_transactions USING btree (expires_at);
 
 
 --
 -- Name: browser_sessions_expiry_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX browser_sessions_expiry_idx ON billmesh.browser_sessions USING btree (absolute_expires_at, idle_expires_at);
+CREATE INDEX browser_sessions_expiry_idx ON {{schema}}.browser_sessions USING btree (absolute_expires_at, idle_expires_at);
 
 
 --
 -- Name: checkout_sessions_active_credit_purchase_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX checkout_sessions_active_credit_purchase_idx ON billmesh.checkout_sessions USING btree (credit_pack_purchase_id) WHERE ((credit_pack_purchase_id IS NOT NULL) AND (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text, 'processing'::text])));
+CREATE UNIQUE INDEX checkout_sessions_active_credit_purchase_idx ON {{schema}}.checkout_sessions USING btree (credit_pack_purchase_id) WHERE ((credit_pack_purchase_id IS NOT NULL) AND (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text, 'processing'::text])));
 
 
 --
 -- Name: checkout_sessions_active_transition_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX checkout_sessions_active_transition_idx ON billmesh.checkout_sessions USING btree (subscription_transition_id) WHERE ((subscription_transition_id IS NOT NULL) AND (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text, 'processing'::text])));
+CREATE UNIQUE INDEX checkout_sessions_active_transition_idx ON {{schema}}.checkout_sessions USING btree (subscription_transition_id) WHERE ((subscription_transition_id IS NOT NULL) AND (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text, 'processing'::text])));
 
 
 --
 -- Name: checkout_sessions_credit_purchase_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_credit_purchase_idx ON billmesh.checkout_sessions USING btree (credit_pack_purchase_id, created_at DESC) WHERE (credit_pack_purchase_id IS NOT NULL);
+CREATE INDEX checkout_sessions_credit_purchase_idx ON {{schema}}.checkout_sessions USING btree (credit_pack_purchase_id, created_at DESC) WHERE (credit_pack_purchase_id IS NOT NULL);
 
 
 --
 -- Name: checkout_sessions_expiry_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_expiry_idx ON billmesh.checkout_sessions USING btree (expires_at, id) WHERE (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text]));
+CREATE INDEX checkout_sessions_expiry_idx ON {{schema}}.checkout_sessions USING btree (expires_at, id) WHERE (state = ANY (ARRAY['open'::text, 'launched'::text, 'abandoned'::text]));
 
 
 --
 -- Name: checkout_sessions_idempotency_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX checkout_sessions_idempotency_idx ON billmesh.checkout_sessions USING btree (application, environment, account_id, product_id, purpose, operation, COALESCE(subscription_transition_id, credit_pack_purchase_id), idempotency_key);
+CREATE UNIQUE INDEX checkout_sessions_idempotency_idx ON {{schema}}.checkout_sessions USING btree (application, environment, account_id, product_id, purpose, operation, COALESCE(subscription_transition_id, credit_pack_purchase_id), idempotency_key);
 
 
 --
 -- Name: checkout_sessions_processing_deadline_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_processing_deadline_idx ON billmesh.checkout_sessions USING btree (processing_deadline_at, id) WHERE (state = 'processing'::text);
+CREATE INDEX checkout_sessions_processing_deadline_idx ON {{schema}}.checkout_sessions USING btree (processing_deadline_at, id) WHERE (state = 'processing'::text);
 
 
 --
 -- Name: checkout_sessions_provider_support_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_provider_support_idx ON billmesh.checkout_sessions USING btree (provider, provider_environment, provider_merchant_account, payment_id);
+CREATE INDEX checkout_sessions_provider_support_idx ON {{schema}}.checkout_sessions USING btree (provider, provider_environment, provider_merchant_account, payment_id);
 
 
 --
 -- Name: checkout_sessions_state_metrics_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_state_metrics_idx ON billmesh.checkout_sessions USING btree (state, updated_at, id);
+CREATE INDEX checkout_sessions_state_metrics_idx ON {{schema}}.checkout_sessions USING btree (state, updated_at, id);
 
 
 --
 -- Name: checkout_sessions_token_hash_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX checkout_sessions_token_hash_idx ON billmesh.checkout_sessions USING btree (token_hash);
+CREATE UNIQUE INDEX checkout_sessions_token_hash_idx ON {{schema}}.checkout_sessions USING btree (token_hash);
 
 
 --
 -- Name: checkout_sessions_transition_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX checkout_sessions_transition_idx ON billmesh.checkout_sessions USING btree (subscription_transition_id, created_at DESC) WHERE (subscription_transition_id IS NOT NULL);
+CREATE INDEX checkout_sessions_transition_idx ON {{schema}}.checkout_sessions USING btree (subscription_transition_id, created_at DESC) WHERE (subscription_transition_id IS NOT NULL);
 
 
 --
 -- Name: credit_pack_purchases_account_product_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX credit_pack_purchases_account_product_idx ON billmesh.credit_pack_purchases USING btree (account_id, product_id, created_at DESC);
+CREATE INDEX credit_pack_purchases_account_product_idx ON {{schema}}.credit_pack_purchases USING btree (account_id, product_id, created_at DESC);
 
 
 --
 -- Name: credit_pack_purchases_state_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX credit_pack_purchases_state_idx ON billmesh.credit_pack_purchases USING btree (status, updated_at, id);
+CREATE INDEX credit_pack_purchases_state_idx ON {{schema}}.credit_pack_purchases USING btree (status, updated_at, id);
 
 
 --
 -- Name: delegation_client_profiles_enabled_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX delegation_client_profiles_enabled_idx ON billmesh.delegation_client_profiles USING btree (authorizer_client_id, actor_client_id) WHERE enabled;
+CREATE INDEX delegation_client_profiles_enabled_idx ON {{schema}}.delegation_client_profiles USING btree (authorizer_client_id, actor_client_id) WHERE enabled;
 
 
 --
 -- Name: outbox_sequence_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX outbox_sequence_idx ON billmesh.outbox_events USING btree (sequence);
+CREATE INDEX outbox_sequence_idx ON {{schema}}.outbox_events USING btree (sequence);
 
 
 --
 -- Name: payments_finance_reconciliation_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX payments_finance_reconciliation_idx ON billmesh.payments USING btree (provider, provider_environment, provider_merchant_account, COALESCE(finance_reconciled_at, updated_at, created_at), id) WHERE (status = ANY (ARRAY['captured'::billmesh.payment_status, 'refunded'::billmesh.payment_status]));
+CREATE INDEX payments_finance_reconciliation_idx ON {{schema}}.payments USING btree (provider, provider_environment, provider_merchant_account, COALESCE(finance_reconciled_at, updated_at, created_at), id) WHERE (status = ANY (ARRAY['captured'::{{schema}}.payment_status, 'refunded'::{{schema}}.payment_status]));
 
 
 --
 -- Name: payments_provider_idempotency_reference_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX payments_provider_idempotency_reference_idx ON billmesh.payments USING btree (provider, provider_environment, provider_merchant_account, provider_idempotency_reference) WHERE (provider_idempotency_reference IS NOT NULL);
+CREATE UNIQUE INDEX payments_provider_idempotency_reference_idx ON {{schema}}.payments USING btree (provider, provider_environment, provider_merchant_account, provider_idempotency_reference) WHERE (provider_idempotency_reference IS NOT NULL);
 
 
 --
 -- Name: payments_provider_object_identity_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX payments_provider_object_identity_idx ON billmesh.payments USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
+CREATE UNIQUE INDEX payments_provider_object_identity_idx ON {{schema}}.payments USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
 
 
 --
 -- Name: payments_provider_object_lookup_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX payments_provider_object_lookup_idx ON billmesh.payments USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
+CREATE INDEX payments_provider_object_lookup_idx ON {{schema}}.payments USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
 
 
 --
 -- Name: payments_provider_payment_lookup_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX payments_provider_payment_lookup_idx ON billmesh.payments USING btree (provider, provider_environment, provider_merchant_account, provider_payment_id) WHERE (provider_payment_id IS NOT NULL);
+CREATE INDEX payments_provider_payment_lookup_idx ON {{schema}}.payments USING btree (provider, provider_environment, provider_merchant_account, provider_payment_id) WHERE (provider_payment_id IS NOT NULL);
 
 
 --
 -- Name: payments_reconciliation_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX payments_reconciliation_idx ON billmesh.payments USING btree (COALESCE(reconciliation_next_attempt_at, last_reconciled_at, created_at), id) WHERE ((provider_object_id IS NOT NULL) AND (status = ANY (ARRAY['created'::billmesh.payment_status, 'authorized'::billmesh.payment_status])) AND (reconciliation_outcome IS DISTINCT FROM 'attention_required'::text));
+CREATE INDEX payments_reconciliation_idx ON {{schema}}.payments USING btree (COALESCE(reconciliation_next_attempt_at, last_reconciled_at, created_at), id) WHERE ((provider_object_id IS NOT NULL) AND (status = ANY (ARRAY['created'::{{schema}}.payment_status, 'authorized'::{{schema}}.payment_status])) AND (reconciliation_outcome IS DISTINCT FROM 'attention_required'::text));
 
 
 --
 -- Name: payments_request_id_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX payments_request_id_idx ON billmesh.payments USING btree (request_id) WHERE (request_id IS NOT NULL);
+CREATE INDEX payments_request_id_idx ON {{schema}}.payments USING btree (request_id) WHERE (request_id IS NOT NULL);
 
 
 --
 -- Name: payments_transition_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX payments_transition_idx ON billmesh.payments USING btree (transition_id) WHERE (transition_id IS NOT NULL);
+CREATE UNIQUE INDEX payments_transition_idx ON {{schema}}.payments USING btree (transition_id) WHERE (transition_id IS NOT NULL);
 
 
 --
 -- Name: plans_catalogue_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX plans_catalogue_idx ON billmesh.plans USING btree (product_id, active, selectable, effective_from, effective_to);
+CREATE INDEX plans_catalogue_idx ON {{schema}}.plans USING btree (product_id, active, selectable, effective_from, effective_to);
 
 
 --
 -- Name: plans_one_default_per_product_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX plans_one_default_per_product_idx ON billmesh.plans USING btree (product_id) WHERE (default_for_product AND active);
+CREATE UNIQUE INDEX plans_one_default_per_product_idx ON {{schema}}.plans USING btree (product_id) WHERE (default_for_product AND active);
 
 
 --
 -- Name: plans_product_active_price_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX plans_product_active_price_idx ON billmesh.plans USING btree (product_id, active, price_minor, slug);
+CREATE INDEX plans_product_active_price_idx ON {{schema}}.plans USING btree (product_id, active, price_minor, slug);
 
 
 --
 -- Name: product_delegation_actors_client_environment_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX product_delegation_actors_client_environment_idx ON billmesh.product_delegation_actors USING btree (actor_client_id, environment);
+CREATE UNIQUE INDEX product_delegation_actors_client_environment_idx ON {{schema}}.product_delegation_actors USING btree (actor_client_id, environment);
 
 
 --
 -- Name: product_delegation_configurations_authorizer_environment_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX product_delegation_configurations_authorizer_environment_idx ON billmesh.product_delegation_configurations USING btree (authorizer_client_id, environment);
+CREATE UNIQUE INDEX product_delegation_configurations_authorizer_environment_idx ON {{schema}}.product_delegation_configurations USING btree (authorizer_client_id, environment);
 
 
 --
 -- Name: products_active_slug_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX products_active_slug_idx ON billmesh.products USING btree (active, slug);
+CREATE INDEX products_active_slug_idx ON {{schema}}.products USING btree (active, slug);
 
 
 --
 -- Name: provider_events_billmesh_payment_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_billmesh_payment_idx ON billmesh.provider_events USING btree (billmesh_payment_id) WHERE (billmesh_payment_id IS NOT NULL);
+CREATE INDEX provider_events_billmesh_payment_idx ON {{schema}}.provider_events USING btree (billmesh_payment_id) WHERE (billmesh_payment_id IS NOT NULL);
 
 
 --
 -- Name: provider_events_delivery_received_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_delivery_received_idx ON billmesh.provider_events USING btree (provider, provider_environment, provider_merchant_account, received_at DESC);
+CREATE INDEX provider_events_delivery_received_idx ON {{schema}}.provider_events USING btree (provider, provider_environment, provider_merchant_account, received_at DESC);
 
 
 --
 -- Name: provider_events_object_ref_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_object_ref_idx ON billmesh.provider_events USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
+CREATE INDEX provider_events_object_ref_idx ON {{schema}}.provider_events USING btree (provider, provider_environment, provider_merchant_account, provider_object_id) WHERE (provider_object_id IS NOT NULL);
 
 
 --
 -- Name: provider_events_payment_ref_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_payment_ref_idx ON billmesh.provider_events USING btree (provider, provider_payment_id) WHERE (provider_payment_id IS NOT NULL);
+CREATE INDEX provider_events_payment_ref_idx ON {{schema}}.provider_events USING btree (provider, provider_payment_id) WHERE (provider_payment_id IS NOT NULL);
 
 
 --
 -- Name: provider_events_refund_ref_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_refund_ref_idx ON billmesh.provider_events USING btree (provider, provider_refund_id) WHERE (provider_refund_id IS NOT NULL);
+CREATE INDEX provider_events_refund_ref_idx ON {{schema}}.provider_events USING btree (provider, provider_refund_id) WHERE (provider_refund_id IS NOT NULL);
 
 
 --
 -- Name: provider_events_request_id_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX provider_events_request_id_idx ON billmesh.provider_events USING btree (request_id) WHERE (request_id IS NOT NULL);
+CREATE INDEX provider_events_request_id_idx ON {{schema}}.provider_events USING btree (request_id) WHERE (request_id IS NOT NULL);
 
 
 --
 -- Name: reconciliation_attempts_payment_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX reconciliation_attempts_payment_idx ON billmesh.reconciliation_attempts USING btree (payment_id, attempted_at DESC);
+CREATE INDEX reconciliation_attempts_payment_idx ON {{schema}}.reconciliation_attempts USING btree (payment_id, attempted_at DESC);
 
 
 --
 -- Name: reconciliation_issues_identity_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX reconciliation_issues_identity_idx ON billmesh.reconciliation_issues USING btree (provider, provider_environment, provider_merchant_account, issue_type, COALESCE(payment_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(provider_object_id, ''::text), COALESCE(provider_payment_id, ''::text), COALESCE(provider_refund_id, ''::text)) WHERE (status <> 'resolved'::text);
+CREATE UNIQUE INDEX reconciliation_issues_identity_idx ON {{schema}}.reconciliation_issues USING btree (provider, provider_environment, provider_merchant_account, issue_type, COALESCE(payment_id, '00000000-0000-0000-0000-000000000000'::uuid), COALESCE(provider_object_id, ''::text), COALESCE(provider_payment_id, ''::text), COALESCE(provider_refund_id, ''::text)) WHERE (status <> 'resolved'::text);
 
 
 --
 -- Name: reconciliation_issues_status_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX reconciliation_issues_status_idx ON billmesh.reconciliation_issues USING btree (status, last_detected_at DESC, id);
+CREATE INDEX reconciliation_issues_status_idx ON {{schema}}.reconciliation_issues USING btree (status, last_detected_at DESC, id);
 
 
 --
 -- Name: subscription_transitions_current_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX subscription_transitions_current_idx ON billmesh.subscription_transitions USING btree (account_id, product_id, created_at DESC);
+CREATE INDEX subscription_transitions_current_idx ON {{schema}}.subscription_transitions USING btree (account_id, product_id, created_at DESC);
 
 
 --
 -- Name: subscription_transitions_one_pending_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX subscription_transitions_one_pending_idx ON billmesh.subscription_transitions USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['requires_payment'::text, 'processing'::text]));
+CREATE UNIQUE INDEX subscription_transitions_one_pending_idx ON {{schema}}.subscription_transitions USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['requires_payment'::text, 'processing'::text]));
 
 
 --
 -- Name: subscriptions_account_status_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX subscriptions_account_status_idx ON billmesh.subscriptions USING btree (account_id, status);
+CREATE INDEX subscriptions_account_status_idx ON {{schema}}.subscriptions USING btree (account_id, status);
 
 
 --
 -- Name: subscriptions_one_current_product_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE UNIQUE INDEX subscriptions_one_current_product_idx ON billmesh.subscriptions USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['pending'::billmesh.subscription_status, 'active'::billmesh.subscription_status, 'past_due'::billmesh.subscription_status]));
+CREATE UNIQUE INDEX subscriptions_one_current_product_idx ON {{schema}}.subscriptions USING btree (account_id, product_id) WHERE (status = ANY (ARRAY['pending'::{{schema}}.subscription_status, 'active'::{{schema}}.subscription_status, 'past_due'::{{schema}}.subscription_status]));
 
 
 --
 -- Name: usage_events_filter_idx; Type: INDEX; Schema: billmesh; Owner: -
 --
 
-CREATE INDEX usage_events_filter_idx ON billmesh.usage_events USING btree (wallet_id, meter, occurred_at);
+CREATE INDEX usage_events_filter_idx ON {{schema}}.usage_events USING btree (wallet_id, meter, occurred_at);
 
 
 --
 -- Name: audit_log audit_log_prevent_update_delete; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER audit_log_prevent_update_delete BEFORE DELETE OR UPDATE ON billmesh.audit_log FOR EACH ROW EXECUTE FUNCTION billmesh.prevent_audit_log_mutation();
+CREATE TRIGGER audit_log_prevent_update_delete BEFORE DELETE OR UPDATE ON {{schema}}.audit_log FOR EACH ROW EXECUTE FUNCTION {{schema}}.prevent_audit_log_mutation();
 
 
 --
 -- Name: checkout_sessions checkout_sessions_financial_snapshot_trigger; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER checkout_sessions_financial_snapshot_trigger BEFORE INSERT OR UPDATE OF subscription_transition_id, credit_pack_purchase_id, payment_id, amount_minor, currency, expires_at ON billmesh.checkout_sessions FOR EACH ROW EXECUTE FUNCTION billmesh.validate_checkout_session_financial_snapshot();
+CREATE TRIGGER checkout_sessions_financial_snapshot_trigger BEFORE INSERT OR UPDATE OF subscription_transition_id, credit_pack_purchase_id, payment_id, amount_minor, currency, expires_at ON {{schema}}.checkout_sessions FOR EACH ROW EXECUTE FUNCTION {{schema}}.validate_checkout_session_financial_snapshot();
 
 
 --
 -- Name: credit_ledger credit_ledger_prevent_update_delete; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER credit_ledger_prevent_update_delete BEFORE DELETE OR UPDATE ON billmesh.credit_ledger FOR EACH ROW EXECUTE FUNCTION billmesh.prevent_credit_ledger_mutation();
+CREATE TRIGGER credit_ledger_prevent_update_delete BEFORE DELETE OR UPDATE ON {{schema}}.credit_ledger FOR EACH ROW EXECUTE FUNCTION {{schema}}.prevent_credit_ledger_mutation();
 
 
 --
 -- Name: credit_packs credit_packs_bump_catalogue_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER credit_packs_bump_catalogue_revision AFTER INSERT OR DELETE OR UPDATE ON billmesh.credit_packs FOR EACH ROW EXECUTE FUNCTION billmesh.bump_catalogue_revision();
+CREATE TRIGGER credit_packs_bump_catalogue_revision AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.credit_packs FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_catalogue_revision();
 
 
 --
 -- Name: delegation_client_profiles delegation_client_profile_audit; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER delegation_client_profile_audit AFTER INSERT OR DELETE OR UPDATE ON billmesh.delegation_client_profiles FOR EACH ROW EXECUTE FUNCTION billmesh.audit_delegation_client_profile();
+CREATE TRIGGER delegation_client_profile_audit AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.delegation_client_profiles FOR EACH ROW EXECUTE FUNCTION {{schema}}.audit_delegation_client_profile();
 
 
 --
 -- Name: delegation_client_profiles delegation_client_profile_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER delegation_client_profile_revision BEFORE UPDATE ON billmesh.delegation_client_profiles FOR EACH ROW EXECUTE FUNCTION billmesh.maintain_delegation_client_profile_revision();
+CREATE TRIGGER delegation_client_profile_revision BEFORE UPDATE ON {{schema}}.delegation_client_profiles FOR EACH ROW EXECUTE FUNCTION {{schema}}.maintain_delegation_client_profile_revision();
 
 
 --
 -- Name: invoices invoices_prevent_finalized_update; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER invoices_prevent_finalized_update BEFORE DELETE OR UPDATE ON billmesh.invoices FOR EACH ROW EXECUTE FUNCTION billmesh.prevent_finalized_invoice_mutation();
+CREATE TRIGGER invoices_prevent_finalized_update BEFORE DELETE OR UPDATE ON {{schema}}.invoices FOR EACH ROW EXECUTE FUNCTION {{schema}}.prevent_finalized_invoice_mutation();
 
 
 --
 -- Name: plans plans_bump_catalogue_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER plans_bump_catalogue_revision AFTER INSERT OR DELETE OR UPDATE ON billmesh.plans FOR EACH ROW EXECUTE FUNCTION billmesh.bump_catalogue_revision();
+CREATE TRIGGER plans_bump_catalogue_revision AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.plans FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_catalogue_revision();
 
 
 --
 -- Name: products products_bump_catalogue_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER products_bump_catalogue_revision AFTER INSERT OR UPDATE ON billmesh.products FOR EACH ROW EXECUTE FUNCTION billmesh.bump_catalogue_revision();
+CREATE TRIGGER products_bump_catalogue_revision AFTER INSERT OR UPDATE ON {{schema}}.products FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_catalogue_revision();
 
 
 --
 -- Name: subscriptions subscriptions_bump_billing_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER subscriptions_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON billmesh.subscriptions FOR EACH ROW EXECUTE FUNCTION billmesh.bump_billing_state_revision();
+CREATE TRIGGER subscriptions_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.subscriptions FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_billing_state_revision();
 
 
 --
 -- Name: subscription_transitions transitions_bump_billing_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER transitions_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON billmesh.subscription_transitions FOR EACH ROW EXECUTE FUNCTION billmesh.bump_billing_state_revision();
+CREATE TRIGGER transitions_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.subscription_transitions FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_billing_state_revision();
 
 
 --
 -- Name: wallets wallets_bump_billing_revision; Type: TRIGGER; Schema: billmesh; Owner: -
 --
 
-CREATE TRIGGER wallets_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON billmesh.wallets FOR EACH ROW EXECUTE FUNCTION billmesh.bump_billing_state_revision();
+CREATE TRIGGER wallets_bump_billing_revision AFTER INSERT OR DELETE OR UPDATE ON {{schema}}.wallets FOR EACH ROW EXECUTE FUNCTION {{schema}}.bump_billing_state_revision();
 
 
 --
 -- Name: account_links account_links_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_links
-    ADD CONSTRAINT account_links_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.account_links
+    ADD CONSTRAINT account_links_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
 -- Name: account_ownership_transfers account_ownership_transfers_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
-    ADD CONSTRAINT account_ownership_transfers_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
+    ADD CONSTRAINT account_ownership_transfers_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
 -- Name: account_ownership_transfers account_ownership_transfers_current_customer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
-    ADD CONSTRAINT account_ownership_transfers_current_customer_id_fkey FOREIGN KEY (current_customer_id) REFERENCES billmesh.billing_customers(id);
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
+    ADD CONSTRAINT account_ownership_transfers_current_customer_id_fkey FOREIGN KEY (current_customer_id) REFERENCES {{schema}}.billing_customers(id);
 
 
 --
 -- Name: account_ownership_transfers account_ownership_transfers_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
-    ADD CONSTRAINT account_ownership_transfers_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
+    ADD CONSTRAINT account_ownership_transfers_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: account_ownership_transfers account_ownership_transfers_proposed_customer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.account_ownership_transfers
-    ADD CONSTRAINT account_ownership_transfers_proposed_customer_id_fkey FOREIGN KEY (proposed_customer_id) REFERENCES billmesh.billing_customers(id);
+ALTER TABLE ONLY {{schema}}.account_ownership_transfers
+    ADD CONSTRAINT account_ownership_transfers_proposed_customer_id_fkey FOREIGN KEY (proposed_customer_id) REFERENCES {{schema}}.billing_customers(id);
 
 
 --
 -- Name: application_installations application_installations_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.application_installations
-    ADD CONSTRAINT application_installations_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.application_installations
+    ADD CONSTRAINT application_installations_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
 -- Name: audit_log audit_log_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.audit_log
-    ADD CONSTRAINT audit_log_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.audit_log
+    ADD CONSTRAINT audit_log_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: billing_account_ownership_history billing_account_ownership_history_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
-    ADD CONSTRAINT billing_account_ownership_history_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
+    ADD CONSTRAINT billing_account_ownership_history_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
 -- Name: billing_account_ownership_history billing_account_ownership_history_new_customer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
-    ADD CONSTRAINT billing_account_ownership_history_new_customer_id_fkey FOREIGN KEY (new_customer_id) REFERENCES billmesh.billing_customers(id);
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
+    ADD CONSTRAINT billing_account_ownership_history_new_customer_id_fkey FOREIGN KEY (new_customer_id) REFERENCES {{schema}}.billing_customers(id);
 
 
 --
 -- Name: billing_account_ownership_history billing_account_ownership_history_previous_customer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
-    ADD CONSTRAINT billing_account_ownership_history_previous_customer_id_fkey FOREIGN KEY (previous_customer_id) REFERENCES billmesh.billing_customers(id);
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
+    ADD CONSTRAINT billing_account_ownership_history_previous_customer_id_fkey FOREIGN KEY (previous_customer_id) REFERENCES {{schema}}.billing_customers(id);
 
 
 --
 -- Name: billing_account_ownership_history billing_account_ownership_history_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
-    ADD CONSTRAINT billing_account_ownership_history_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
+    ADD CONSTRAINT billing_account_ownership_history_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: billing_account_ownership_history billing_account_ownership_history_transfer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_account_ownership_history
-    ADD CONSTRAINT billing_account_ownership_history_transfer_id_fkey FOREIGN KEY (transfer_id) REFERENCES billmesh.account_ownership_transfers(id);
+ALTER TABLE ONLY {{schema}}.billing_account_ownership_history
+    ADD CONSTRAINT billing_account_ownership_history_transfer_id_fkey FOREIGN KEY (transfer_id) REFERENCES {{schema}}.account_ownership_transfers(id);
 
 
 --
 -- Name: billing_accounts billing_accounts_customer_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_accounts
-    ADD CONSTRAINT billing_accounts_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES billmesh.billing_customers(id);
+ALTER TABLE ONLY {{schema}}.billing_accounts
+    ADD CONSTRAINT billing_accounts_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES {{schema}}.billing_customers(id);
 
 
 --
 -- Name: billing_state_revisions billing_state_revisions_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_state_revisions
-    ADD CONSTRAINT billing_state_revisions_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.billing_state_revisions
+    ADD CONSTRAINT billing_state_revisions_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
 -- Name: billing_state_revisions billing_state_revisions_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.billing_state_revisions
-    ADD CONSTRAINT billing_state_revisions_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.billing_state_revisions
+    ADD CONSTRAINT billing_state_revisions_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: catalogue_revisions catalogue_revisions_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.catalogue_revisions
-    ADD CONSTRAINT catalogue_revisions_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.catalogue_revisions
+    ADD CONSTRAINT catalogue_revisions_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: checkout_sessions checkout_sessions_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
-    ADD CONSTRAINT checkout_sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.checkout_sessions
+    ADD CONSTRAINT checkout_sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: checkout_sessions checkout_sessions_credit_purchase_fk; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
-    ADD CONSTRAINT checkout_sessions_credit_purchase_fk FOREIGN KEY (credit_pack_purchase_id, account_id, product_id) REFERENCES billmesh.credit_pack_purchases(id, account_id, product_id);
+ALTER TABLE ONLY {{schema}}.checkout_sessions
+    ADD CONSTRAINT checkout_sessions_credit_purchase_fk FOREIGN KEY (credit_pack_purchase_id, account_id, product_id) REFERENCES {{schema}}.credit_pack_purchases(id, account_id, product_id);
 
 
 --
 -- Name: checkout_sessions checkout_sessions_payment_pin_fk; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
-    ADD CONSTRAINT checkout_sessions_payment_pin_fk FOREIGN KEY (payment_id, account_id, provider, provider_environment, provider_merchant_account, purpose, checkout_contract) REFERENCES billmesh.payments(id, account_id, provider, provider_environment, provider_merchant_account, purpose, checkout_contract);
+ALTER TABLE ONLY {{schema}}.checkout_sessions
+    ADD CONSTRAINT checkout_sessions_payment_pin_fk FOREIGN KEY (payment_id, account_id, provider, provider_environment, provider_merchant_account, purpose, checkout_contract) REFERENCES {{schema}}.payments(id, account_id, provider, provider_environment, provider_merchant_account, purpose, checkout_contract);
 
 
 --
 -- Name: checkout_sessions checkout_sessions_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
-    ADD CONSTRAINT checkout_sessions_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.checkout_sessions
+    ADD CONSTRAINT checkout_sessions_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: checkout_sessions checkout_sessions_transition_fk; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.checkout_sessions
-    ADD CONSTRAINT checkout_sessions_transition_fk FOREIGN KEY (subscription_transition_id, account_id, product_id) REFERENCES billmesh.subscription_transitions(id, account_id, product_id);
+ALTER TABLE ONLY {{schema}}.checkout_sessions
+    ADD CONSTRAINT checkout_sessions_transition_fk FOREIGN KEY (subscription_transition_id, account_id, product_id) REFERENCES {{schema}}.subscription_transitions(id, account_id, product_id);
 
 
 --
 -- Name: credit_grants credit_grants_wallet_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_grants
-    ADD CONSTRAINT credit_grants_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES billmesh.wallets(id);
+ALTER TABLE ONLY {{schema}}.credit_grants
+    ADD CONSTRAINT credit_grants_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES {{schema}}.wallets(id);
 
 
 --
 -- Name: credit_ledger credit_ledger_grant_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_ledger
-    ADD CONSTRAINT credit_ledger_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES billmesh.credit_grants(id);
+ALTER TABLE ONLY {{schema}}.credit_ledger
+    ADD CONSTRAINT credit_ledger_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES {{schema}}.credit_grants(id);
 
 
 --
 -- Name: credit_ledger credit_ledger_reservation_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_ledger
-    ADD CONSTRAINT credit_ledger_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES billmesh.reservations(id);
+ALTER TABLE ONLY {{schema}}.credit_ledger
+    ADD CONSTRAINT credit_ledger_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES {{schema}}.reservations(id);
 
 
 --
 -- Name: credit_ledger credit_ledger_wallet_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_ledger
-    ADD CONSTRAINT credit_ledger_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES billmesh.wallets(id);
+ALTER TABLE ONLY {{schema}}.credit_ledger
+    ADD CONSTRAINT credit_ledger_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES {{schema}}.wallets(id);
 
 
 --
 -- Name: credit_notes credit_notes_invoice_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_notes
-    ADD CONSTRAINT credit_notes_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES billmesh.invoices(id);
+ALTER TABLE ONLY {{schema}}.credit_notes
+    ADD CONSTRAINT credit_notes_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES {{schema}}.invoices(id);
 
 
 --
 -- Name: credit_notes credit_notes_refund_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_notes
-    ADD CONSTRAINT credit_notes_refund_id_fkey FOREIGN KEY (refund_id) REFERENCES billmesh.refunds(id);
+ALTER TABLE ONLY {{schema}}.credit_notes
+    ADD CONSTRAINT credit_notes_refund_id_fkey FOREIGN KEY (refund_id) REFERENCES {{schema}}.refunds(id);
 
 
 --
 -- Name: credit_pack_purchases credit_pack_purchases_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
-    ADD CONSTRAINT credit_pack_purchases_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
+    ADD CONSTRAINT credit_pack_purchases_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: credit_pack_purchases credit_pack_purchases_pack_product_fk; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
-    ADD CONSTRAINT credit_pack_purchases_pack_product_fk FOREIGN KEY (credit_pack_id, product_id) REFERENCES billmesh.credit_packs(id, product_id);
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
+    ADD CONSTRAINT credit_pack_purchases_pack_product_fk FOREIGN KEY (credit_pack_id, product_id) REFERENCES {{schema}}.credit_packs(id, product_id);
 
 
 --
 -- Name: credit_pack_purchases credit_pack_purchases_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_pack_purchases
-    ADD CONSTRAINT credit_pack_purchases_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.credit_pack_purchases
+    ADD CONSTRAINT credit_pack_purchases_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: credit_packs credit_packs_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.credit_packs
-    ADD CONSTRAINT credit_packs_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.credit_packs
+    ADD CONSTRAINT credit_packs_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: invoice_lines invoice_lines_invoice_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoice_lines
-    ADD CONSTRAINT invoice_lines_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES billmesh.invoices(id) ON DELETE RESTRICT;
+ALTER TABLE ONLY {{schema}}.invoice_lines
+    ADD CONSTRAINT invoice_lines_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES {{schema}}.invoices(id) ON DELETE RESTRICT;
 
 
 --
 -- Name: invoices invoices_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
-    ADD CONSTRAINT invoices_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.invoices
+    ADD CONSTRAINT invoices_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: invoices invoices_payment_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
-    ADD CONSTRAINT invoices_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES billmesh.payments(id);
+ALTER TABLE ONLY {{schema}}.invoices
+    ADD CONSTRAINT invoices_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES {{schema}}.payments(id);
 
 
 --
 -- Name: invoices invoices_subscription_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.invoices
-    ADD CONSTRAINT invoices_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES billmesh.subscriptions(id);
+ALTER TABLE ONLY {{schema}}.invoices
+    ADD CONSTRAINT invoices_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES {{schema}}.subscriptions(id);
 
 
 --
 -- Name: outbox_events outbox_events_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.outbox_events
-    ADD CONSTRAINT outbox_events_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.outbox_events
+    ADD CONSTRAINT outbox_events_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: outbox_events outbox_events_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.outbox_events
-    ADD CONSTRAINT outbox_events_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.outbox_events
+    ADD CONSTRAINT outbox_events_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: payments payments_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
-    ADD CONSTRAINT payments_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.payments
+    ADD CONSTRAINT payments_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: payments payments_credit_pack_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
-    ADD CONSTRAINT payments_credit_pack_id_fkey FOREIGN KEY (credit_pack_id) REFERENCES billmesh.credit_packs(id);
+ALTER TABLE ONLY {{schema}}.payments
+    ADD CONSTRAINT payments_credit_pack_id_fkey FOREIGN KEY (credit_pack_id) REFERENCES {{schema}}.credit_packs(id);
 
 
 --
 -- Name: payments payments_transition_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.payments
-    ADD CONSTRAINT payments_transition_id_fkey FOREIGN KEY (transition_id) REFERENCES billmesh.subscription_transitions(id);
+ALTER TABLE ONLY {{schema}}.payments
+    ADD CONSTRAINT payments_transition_id_fkey FOREIGN KEY (transition_id) REFERENCES {{schema}}.subscription_transitions(id);
 
 
 --
 -- Name: plans plans_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.plans
-    ADD CONSTRAINT plans_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.plans
+    ADD CONSTRAINT plans_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: product_checkout_configurations product_checkout_configurations_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_checkout_configurations
-    ADD CONSTRAINT product_checkout_configurations_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.product_checkout_configurations
+    ADD CONSTRAINT product_checkout_configurations_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: product_delegation_actors product_delegation_actors_product_id_environment_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_delegation_actors
-    ADD CONSTRAINT product_delegation_actors_product_id_environment_fkey FOREIGN KEY (product_id, environment) REFERENCES billmesh.product_delegation_configurations(product_id, environment) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.product_delegation_actors
+    ADD CONSTRAINT product_delegation_actors_product_id_environment_fkey FOREIGN KEY (product_id, environment) REFERENCES {{schema}}.product_delegation_configurations(product_id, environment) ON DELETE CASCADE;
 
 
 --
 -- Name: product_delegation_configurations product_delegation_configurations_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.product_delegation_configurations
-    ADD CONSTRAINT product_delegation_configurations_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.product_delegation_configurations
+    ADD CONSTRAINT product_delegation_configurations_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id) ON DELETE CASCADE;
 
 
 --
 -- Name: provider_events provider_events_billmesh_payment_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.provider_events
-    ADD CONSTRAINT provider_events_billmesh_payment_id_fkey FOREIGN KEY (billmesh_payment_id) REFERENCES billmesh.payments(id);
+ALTER TABLE ONLY {{schema}}.provider_events
+    ADD CONSTRAINT provider_events_billmesh_payment_id_fkey FOREIGN KEY (billmesh_payment_id) REFERENCES {{schema}}.payments(id);
 
 
 --
 -- Name: reconciliation_attempts reconciliation_attempts_payment_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reconciliation_attempts
-    ADD CONSTRAINT reconciliation_attempts_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES billmesh.payments(id);
+ALTER TABLE ONLY {{schema}}.reconciliation_attempts
+    ADD CONSTRAINT reconciliation_attempts_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES {{schema}}.payments(id);
 
 
 --
 -- Name: reconciliation_issues reconciliation_issues_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reconciliation_issues
-    ADD CONSTRAINT reconciliation_issues_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.reconciliation_issues
+    ADD CONSTRAINT reconciliation_issues_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: reconciliation_issues reconciliation_issues_payment_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reconciliation_issues
-    ADD CONSTRAINT reconciliation_issues_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES billmesh.payments(id);
+ALTER TABLE ONLY {{schema}}.reconciliation_issues
+    ADD CONSTRAINT reconciliation_issues_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES {{schema}}.payments(id);
 
 
 --
 -- Name: refunds refunds_payment_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.refunds
-    ADD CONSTRAINT refunds_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES billmesh.payments(id);
+ALTER TABLE ONLY {{schema}}.refunds
+    ADD CONSTRAINT refunds_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES {{schema}}.payments(id);
 
 
 --
 -- Name: reservation_allocations reservation_allocations_grant_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservation_allocations
-    ADD CONSTRAINT reservation_allocations_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES billmesh.credit_grants(id);
+ALTER TABLE ONLY {{schema}}.reservation_allocations
+    ADD CONSTRAINT reservation_allocations_grant_id_fkey FOREIGN KEY (grant_id) REFERENCES {{schema}}.credit_grants(id);
 
 
 --
 -- Name: reservation_allocations reservation_allocations_reservation_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservation_allocations
-    ADD CONSTRAINT reservation_allocations_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES billmesh.reservations(id);
+ALTER TABLE ONLY {{schema}}.reservation_allocations
+    ADD CONSTRAINT reservation_allocations_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES {{schema}}.reservations(id);
 
 
 --
 -- Name: reservations reservations_wallet_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.reservations
-    ADD CONSTRAINT reservations_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES billmesh.wallets(id);
+ALTER TABLE ONLY {{schema}}.reservations
+    ADD CONSTRAINT reservations_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES {{schema}}.wallets(id);
 
 
 --
 -- Name: subscription_history subscription_history_plan_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_history
-    ADD CONSTRAINT subscription_history_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES billmesh.plans(id);
+ALTER TABLE ONLY {{schema}}.subscription_history
+    ADD CONSTRAINT subscription_history_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES {{schema}}.plans(id);
 
 
 --
 -- Name: subscription_history subscription_history_subscription_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_history
-    ADD CONSTRAINT subscription_history_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES billmesh.subscriptions(id);
+ALTER TABLE ONLY {{schema}}.subscription_history
+    ADD CONSTRAINT subscription_history_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES {{schema}}.subscriptions(id);
 
 
 --
 -- Name: subscription_transitions subscription_transitions_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
-    ADD CONSTRAINT subscription_transitions_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.subscription_transitions
+    ADD CONSTRAINT subscription_transitions_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: subscription_transitions subscription_transitions_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
-    ADD CONSTRAINT subscription_transitions_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.subscription_transitions
+    ADD CONSTRAINT subscription_transitions_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: subscription_transitions subscription_transitions_subscription_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
-    ADD CONSTRAINT subscription_transitions_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES billmesh.subscriptions(id);
+ALTER TABLE ONLY {{schema}}.subscription_transitions
+    ADD CONSTRAINT subscription_transitions_subscription_id_fkey FOREIGN KEY (subscription_id) REFERENCES {{schema}}.subscriptions(id);
 
 
 --
 -- Name: subscription_transitions subscription_transitions_target_plan_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscription_transitions
-    ADD CONSTRAINT subscription_transitions_target_plan_id_fkey FOREIGN KEY (target_plan_id) REFERENCES billmesh.plans(id);
+ALTER TABLE ONLY {{schema}}.subscription_transitions
+    ADD CONSTRAINT subscription_transitions_target_plan_id_fkey FOREIGN KEY (target_plan_id) REFERENCES {{schema}}.plans(id);
 
 
 --
 -- Name: subscriptions subscriptions_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscriptions
-    ADD CONSTRAINT subscriptions_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.subscriptions
+    ADD CONSTRAINT subscriptions_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: subscriptions subscriptions_plan_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscriptions
-    ADD CONSTRAINT subscriptions_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES billmesh.plans(id);
+ALTER TABLE ONLY {{schema}}.subscriptions
+    ADD CONSTRAINT subscriptions_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES {{schema}}.plans(id);
 
 
 --
 -- Name: subscriptions subscriptions_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.subscriptions
-    ADD CONSTRAINT subscriptions_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.subscriptions
+    ADD CONSTRAINT subscriptions_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: threshold_notifications threshold_notifications_event_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.threshold_notifications
-    ADD CONSTRAINT threshold_notifications_event_id_fkey FOREIGN KEY (event_id) REFERENCES billmesh.outbox_events(id);
+ALTER TABLE ONLY {{schema}}.threshold_notifications
+    ADD CONSTRAINT threshold_notifications_event_id_fkey FOREIGN KEY (event_id) REFERENCES {{schema}}.outbox_events(id);
 
 
 --
 -- Name: threshold_notifications threshold_notifications_wallet_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.threshold_notifications
-    ADD CONSTRAINT threshold_notifications_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES billmesh.wallets(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.threshold_notifications
+    ADD CONSTRAINT threshold_notifications_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES {{schema}}.wallets(id) ON DELETE CASCADE;
 
 
 --
 -- Name: usage_events usage_events_reservation_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.usage_events
-    ADD CONSTRAINT usage_events_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES billmesh.reservations(id);
+ALTER TABLE ONLY {{schema}}.usage_events
+    ADD CONSTRAINT usage_events_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES {{schema}}.reservations(id);
 
 
 --
 -- Name: usage_events usage_events_wallet_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.usage_events
-    ADD CONSTRAINT usage_events_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES billmesh.wallets(id);
+ALTER TABLE ONLY {{schema}}.usage_events
+    ADD CONSTRAINT usage_events_wallet_id_fkey FOREIGN KEY (wallet_id) REFERENCES {{schema}}.wallets(id);
 
 
 --
 -- Name: wallets wallets_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.wallets
-    ADD CONSTRAINT wallets_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id);
+ALTER TABLE ONLY {{schema}}.wallets
+    ADD CONSTRAINT wallets_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id);
 
 
 --
 -- Name: wallets wallets_product_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.wallets
-    ADD CONSTRAINT wallets_product_id_fkey FOREIGN KEY (product_id) REFERENCES billmesh.products(id);
+ALTER TABLE ONLY {{schema}}.wallets
+    ADD CONSTRAINT wallets_product_id_fkey FOREIGN KEY (product_id) REFERENCES {{schema}}.products(id);
 
 
 --
 -- Name: webhook_deliveries webhook_deliveries_endpoint_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_deliveries
-    ADD CONSTRAINT webhook_deliveries_endpoint_id_fkey FOREIGN KEY (endpoint_id) REFERENCES billmesh.webhook_endpoints(id);
+ALTER TABLE ONLY {{schema}}.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_endpoint_id_fkey FOREIGN KEY (endpoint_id) REFERENCES {{schema}}.webhook_endpoints(id);
 
 
 --
 -- Name: webhook_deliveries webhook_deliveries_event_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_deliveries
-    ADD CONSTRAINT webhook_deliveries_event_id_fkey FOREIGN KEY (event_id) REFERENCES billmesh.outbox_events(id);
+ALTER TABLE ONLY {{schema}}.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_event_id_fkey FOREIGN KEY (event_id) REFERENCES {{schema}}.outbox_events(id);
 
 
 --
 -- Name: webhook_endpoints webhook_endpoints_account_id_fkey; Type: FK CONSTRAINT; Schema: billmesh; Owner: -
 --
 
-ALTER TABLE ONLY billmesh.webhook_endpoints
-    ADD CONSTRAINT webhook_endpoints_account_id_fkey FOREIGN KEY (account_id) REFERENCES billmesh.billing_accounts(id) ON DELETE CASCADE;
+ALTER TABLE ONLY {{schema}}.webhook_endpoints
+    ADD CONSTRAINT webhook_endpoints_account_id_fkey FOREIGN KEY (account_id) REFERENCES {{schema}}.billing_accounts(id) ON DELETE CASCADE;
 
 
 --
@@ -3188,5 +3188,5 @@ ALTER TABLE ONLY billmesh.webhook_endpoints
 --
 
 -- +goose Down
-DROP SCHEMA IF EXISTS billmesh CASCADE;
+DROP SCHEMA IF EXISTS {{schema}} CASCADE;
 

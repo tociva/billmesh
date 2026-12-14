@@ -60,7 +60,7 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 	var amount int64
 	var currency string
 	if err := pool.QueryRow(context.Background(), `SELECT p.id::text,p.amount_minor,p.currency
-		FROM billmesh.payments p JOIN billmesh.checkout_sessions cs ON cs.payment_id=p.id
+		FROM payments p JOIN checkout_sessions cs ON cs.payment_id=p.id
 		WHERE cs.credit_pack_purchase_id=$1`, evidence.PurchaseID).Scan(&paymentID, &amount, &currency); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 	addEmissionPauseProviderPayment(t, h, map[string]any{
 		"id": providerPaymentID, "order_id": launch.Config.OrderID, "status": "captured", "amount": amount, "currency": currency,
 	})
-	if _, err := pool.Exec(context.Background(), `UPDATE billmesh.payments SET created_at=now()-interval '1 hour',
+	if _, err := pool.Exec(context.Background(), `UPDATE payments SET created_at=now()-interval '1 hour',
 		last_reconciled_at=now()-interval '1 hour',reconciliation_next_attempt_at=now(),reconciliation_outcome=NULL WHERE id=$1`, paymentID); err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +76,8 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 		var paymentStatus, outcome, storedProviderPayment, purchaseStatus, sessionState string
 		err := pool.QueryRow(context.Background(), `SELECT p.status,COALESCE(p.reconciliation_outcome,''),
 			COALESCE(p.provider_payment_id,''),cp.status,cs.state
-			FROM billmesh.payments p JOIN billmesh.checkout_sessions cs ON cs.payment_id=p.id
-			JOIN billmesh.credit_pack_purchases cp ON cp.id=cs.credit_pack_purchase_id WHERE p.id=$1`, paymentID).
+			FROM payments p JOIN checkout_sessions cs ON cs.payment_id=p.id
+			JOIN credit_pack_purchases cp ON cp.id=cs.credit_pack_purchase_id WHERE p.id=$1`, paymentID).
 			Scan(&paymentStatus, &outcome, &storedProviderPayment, &purchaseStatus, &sessionState)
 		return err == nil && paymentStatus == "captured" && outcome == "recovered" && storedProviderPayment == providerPaymentID &&
 			purchaseStatus == "completed" && sessionState == "completed"
@@ -104,13 +104,13 @@ func TestEmissionPauseDrainsExistingHostedCheckout(t *testing.T) {
 		var paymentStatus string
 		var refundCount int
 		return pool.QueryRow(context.Background(), `SELECT p.status,
-			(SELECT count(*) FROM billmesh.refunds r WHERE r.payment_id=p.id AND r.provider_refund_id=$2)
-			FROM billmesh.payments p WHERE p.id=$1`, paymentID, refundID).Scan(&paymentStatus, &refundCount) == nil &&
+			(SELECT count(*) FROM refunds r WHERE r.payment_id=p.id AND r.provider_refund_id=$2)
+			FROM payments p WHERE p.id=$1`, paymentID, refundID).Scan(&paymentStatus, &refundCount) == nil &&
 			paymentStatus == "refunded" && refundCount == 1
 	})
 
 	var sessions int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.checkout_sessions`).Scan(&sessions); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM checkout_sessions`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
 	if sessions != 1 {

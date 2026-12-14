@@ -39,10 +39,10 @@ func TestCATSEC001Through006CatalogueClientProfileMatrixAndNoSideEffects(t *test
 	}
 	defer pool.Close()
 	var auditsBefore, successfulUpdatesBefore int64
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.audit_log WHERE resource_type='product' AND action='product.update.denied'`).Scan(&auditsBefore); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE resource_type='product' AND action='product.update.denied'`).Scan(&auditsBefore); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.audit_log WHERE resource_type='product' AND action='product.update' AND resource_id=$1`, product.ID).Scan(&successfulUpdatesBefore); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE resource_type='product' AND action='product.update' AND resource_id=$1`, product.ID).Scan(&successfulUpdatesBefore); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,14 +69,14 @@ func TestCATSEC001Through006CatalogueClientProfileMatrixAndNoSideEffects(t *test
 		t.Fatalf("CATSEC-005: denied requests changed product: before=%+v after=%+v", product, current)
 	}
 	var auditsAfter int64
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.audit_log WHERE resource_type='product' AND action='product.update.denied'`).Scan(&auditsAfter); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE resource_type='product' AND action='product.update.denied'`).Scan(&auditsAfter); err != nil {
 		t.Fatal(err)
 	}
 	if auditsAfter-auditsBefore != int64(len(roles)) {
 		t.Fatalf("CATSEC-006: want %d denied audits, got %d", len(roles), auditsAfter-auditsBefore)
 	}
 	var successfulUpdatesAfter int64
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM billmesh.audit_log WHERE resource_type='product' AND action='product.update' AND resource_id=$1`, product.ID).Scan(&successfulUpdatesAfter); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE resource_type='product' AND action='product.update' AND resource_id=$1`, product.ID).Scan(&successfulUpdatesAfter); err != nil {
 		t.Fatal(err)
 	}
 	if successfulUpdatesAfter != successfulUpdatesBefore {
@@ -169,6 +169,7 @@ func TestCATSEC019CatalogueRejectsMassAssignmentDuplicateKeysAndUnsupportedMedia
 
 func TestCATSEC021CatalogueErrorsDoNotLeakDatabaseDetails(t *testing.T) {
 	h := testkit.NewHTTP(t)
+	schemaPrefix := strings.ToLower(testkit.DatabaseSchema(t)) + "."
 	admin := h.IssueToken(t, testkit.Unique("catalogue-errors"), "daybook", testkit.AllPermissions(), nil)
 	product := testkit.Decode[securityProduct](t, h.RequireStatus(t, http.StatusCreated, http.MethodPost, "/v1/admin/products", map[string]any{
 		"slug": testkit.Unique("redacted-product"), "name": "Redacted Product",
@@ -188,7 +189,7 @@ func TestCATSEC021CatalogueErrorsDoNotLeakDatabaseDetails(t *testing.T) {
 			t.Fatalf("expected redacted client error for %s %s, got %d: %s", request.method, request.path, status, raw)
 		}
 		message := strings.ToLower(string(raw))
-		for _, leaked := range []string{"postgres", "sqlstate", "duplicate key", "violates foreign key", "billmesh."} {
+		for _, leaked := range []string{"postgres", "sqlstate", "duplicate key", "violates foreign key", schemaPrefix} {
 			if strings.Contains(message, leaked) {
 				t.Fatalf("CATSEC-021 leaked %q in response: %s", leaked, raw)
 			}

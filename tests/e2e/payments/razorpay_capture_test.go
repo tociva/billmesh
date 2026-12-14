@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tociva/billmesh/tests/testkit"
 )
@@ -222,22 +223,22 @@ func assertUnfulfilledPaymentState(t *testing.T, pool *pgxpool.Pool, paymentID, 
 }
 
 func walletOwnerCondition(_, accountID string) string {
-	return fmt.Sprintf("EXISTS(SELECT 1 FROM billmesh.wallets w WHERE w.id=NEW.wallet_id AND w.account_id='%s'::uuid)", accountID)
+	return fmt.Sprintf("EXISTS(SELECT 1 FROM wallets w WHERE w.id=NEW.wallet_id AND w.account_id='%s'::uuid)", accountID)
 }
 
 func installCaptureFailureTrigger(t *testing.T, pool *pgxpool.Pool, table, action, condition string) {
 	t.Helper()
 	removeCaptureFailureTrigger(t, pool, table)
 	statement := fmt.Sprintf(`
-		CREATE FUNCTION billmesh.test_capture_failure() RETURNS trigger
-		LANGUAGE plpgsql SECURITY DEFINER SET search_path=billmesh,pg_temp AS $body$
+		CREATE FUNCTION test_capture_failure() RETURNS trigger
+		LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $body$
 		BEGIN
 		  IF %s THEN RAISE EXCEPTION 'injected capture failure'; END IF;
 		  RETURN NEW;
 		END;
 		$body$;
-		CREATE TRIGGER test_capture_failure BEFORE %s ON billmesh.%s
-		FOR EACH ROW EXECUTE FUNCTION billmesh.test_capture_failure();`, condition, action, table)
+		CREATE TRIGGER test_capture_failure BEFORE %s ON %s
+		FOR EACH ROW EXECUTE FUNCTION test_capture_failure();`, condition, action, pgx.Identifier{table}.Sanitize())
 	if _, err := pool.Exec(context.Background(), statement); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +247,7 @@ func installCaptureFailureTrigger(t *testing.T, pool *pgxpool.Pool, table, actio
 
 func removeCaptureFailureTrigger(t *testing.T, pool *pgxpool.Pool, table string) {
 	t.Helper()
-	statement := fmt.Sprintf(`DROP TRIGGER IF EXISTS test_capture_failure ON billmesh.%s; DROP FUNCTION IF EXISTS billmesh.test_capture_failure();`, table)
+	statement := fmt.Sprintf(`DROP TRIGGER IF EXISTS test_capture_failure ON %s; DROP FUNCTION IF EXISTS test_capture_failure();`, pgx.Identifier{table}.Sanitize())
 	if _, err := pool.Exec(context.Background(), statement); err != nil {
 		t.Fatal(err)
 	}

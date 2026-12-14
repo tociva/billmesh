@@ -64,7 +64,7 @@ func TestPhaseOnePaidTransitionUsesOneTimeOrderWithoutRecurringMandate(t *testin
 	}
 	var recurringProviderColumns int
 	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM information_schema.columns
-		WHERE table_schema='billmesh' AND column_name IN ('provider_customer_id','provider_subscription_id','provider_mandate_id')`).Scan(&recurringProviderColumns); err != nil {
+		WHERE table_schema=current_schema() AND column_name IN ('provider_customer_id','provider_subscription_id','provider_mandate_id')`).Scan(&recurringProviderColumns); err != nil {
 		t.Fatal(err)
 	}
 	if recurringProviderColumns != 0 {

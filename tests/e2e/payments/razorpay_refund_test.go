@@ -261,7 +261,7 @@ func TestRazorpayRefundCommitsAccountingStateAndRollsBackEveryStep(t *testing.T)
 			return fmt.Sprintf("NEW.id='%s'::uuid AND NEW.status='refunded'", f.order.PaymentID)
 		}},
 		{name: "credit note", table: "credit_notes", action: "INSERT", condition: func(f capturedRefundFixture, _ string) string {
-			return fmt.Sprintf("EXISTS(SELECT 1 FROM billmesh.invoices i WHERE i.id=NEW.invoice_id AND i.payment_id='%s'::uuid)", f.order.PaymentID)
+			return fmt.Sprintf("EXISTS(SELECT 1 FROM invoices i WHERE i.id=NEW.invoice_id AND i.payment_id='%s'::uuid)", f.order.PaymentID)
 		}},
 		{name: "billing revision", table: "billing_state_revisions", action: "UPDATE", condition: func(f capturedRefundFixture, _ string) string {
 			return fmt.Sprintf("NEW.account_id='%s'::uuid AND NEW.product_id='%s'::uuid", f.accountID, f.productID)

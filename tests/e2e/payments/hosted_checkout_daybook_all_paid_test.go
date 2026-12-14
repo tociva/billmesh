@@ -89,7 +89,7 @@ func assertAllPaidSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	rows, err := pool.Query(context.Background(), `SELECT application,environment,purpose,state FROM billmesh.checkout_sessions ORDER BY purpose`)
+	rows, err := pool.Query(context.Background(), `SELECT application,environment,purpose,state FROM checkout_sessions ORDER BY purpose`)
 	if err != nil {
 		t.Fatal(err)
 	}

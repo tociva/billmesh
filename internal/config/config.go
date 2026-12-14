@@ -143,6 +143,7 @@ func LoadDatabaseURL() (string, error) {
 	}
 	query := databaseURL.Query()
 	query.Set("sslmode", sslMode)
+	query.Set("search_path", os.Getenv("DB_NAME"))
 	databaseURL.RawQuery = query.Encode()
 	return validateDatabaseURL(databaseURL.String(), "DATABASE_URL")
 }

@@ -33,7 +33,7 @@ func TestHostedCheckoutFreshSchemaRejectsUnpinnedPayments(t *testing.T) {
 
 	for _, table := range []string{"checkout_sessions", "credit_pack_purchases"} {
 		var exists bool
-		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass('billmesh.'||$1) IS NOT NULL`, table).Scan(&exists))
+		require.NoError(t, pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&exists))
 		require.True(t, exists, table)
 	}
 

@@ -683,7 +683,7 @@ func TestPRD021AndPLAN032SuccessfulCatalogueMutationsAreAudited(t *testing.T) {
 		var actor string
 		var hasAfter bool
 		err := pool.QueryRow(context.Background(), `SELECT count(*),COALESCE(max(actor_subject),''),bool_or(after_state IS NOT NULL)
-			FROM billmesh.audit_log WHERE action=$1 AND resource_type=$2 AND resource_id=$3`, expectation.action, expectation.resourceType, expectation.resourceID).
+			FROM audit_log WHERE action=$1 AND resource_type=$2 AND resource_id=$3`, expectation.action, expectation.resourceType, expectation.resourceID).
 			Scan(&count, &actor, &hasAfter)
 		if err != nil {
 			t.Fatal(err)

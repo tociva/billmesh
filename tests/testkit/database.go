@@ -2,6 +2,7 @@ package testkit
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -23,6 +24,23 @@ func Database(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+func DatabaseSchema(t *testing.T) string {
+	t.Helper()
+	raw := os.Getenv("DATABASE_URL")
+	if raw == "" {
+		t.Fatal("DATABASE_URL is required")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse DATABASE_URL: %v", err)
+	}
+	values := parsed.Query()["search_path"]
+	if len(values) != 1 || values[0] == "" {
+		t.Fatal("DATABASE_URL search_path must contain exactly one schema name")
+	}
+	return values[0]
 }
 
 func Truncate(t *testing.T, pool *pgxpool.Pool) {

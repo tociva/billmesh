@@ -61,7 +61,7 @@ func TestSeedHostedCheckoutBeforeEmissionPause(t *testing.T) {
 	var state string
 	var providerObjectID *string
 	if err := pool.QueryRow(context.Background(), `SELECT cs.state,p.provider_object_id
-		FROM billmesh.checkout_sessions cs JOIN billmesh.payments p ON p.id=cs.payment_id
+		FROM checkout_sessions cs JOIN payments p ON p.id=cs.payment_id
 		WHERE cs.credit_pack_purchase_id=$1`, created.ID).Scan(&state, &providerObjectID); err != nil {
 		t.Fatal(err)
 	}

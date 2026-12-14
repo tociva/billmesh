@@ -1,13 +1,20 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -16,10 +23,60 @@ import (
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
-const (
-	databaseSchema      = "billmesh"
-	migrationSearchPath = databaseSchema + ",public"
-)
+const schemaPlaceholder = "{{schema}}"
+
+var schemaNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+
+type schemaMigrationFS struct {
+	fs.FS
+	quotedSchema string
+}
+
+type renderedMigrationFile struct {
+	*bytes.Reader
+	info fs.FileInfo
+}
+
+func (f *renderedMigrationFile) Close() error               { return nil }
+func (f *renderedMigrationFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+
+type renderedMigrationFileInfo struct {
+	fs.FileInfo
+	size int64
+}
+
+func (i renderedMigrationFileInfo) Size() int64 { return i.size }
+
+func (m schemaMigrationFS) Open(name string) (fs.File, error) {
+	file, err := m.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if filepath.Ext(name) != ".sql" {
+		return file, nil
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	rendered := bytes.ReplaceAll(raw, []byte(schemaPlaceholder), []byte(m.quotedSchema))
+	if bytes.Contains(rendered, []byte(schemaPlaceholder)) {
+		return nil, fmt.Errorf("migration %q contains an unresolved schema placeholder", name)
+	}
+	return &renderedMigrationFile{
+		Reader: bytes.NewReader(rendered),
+		info:   renderedMigrationFileInfo{FileInfo: info, size: int64(len(rendered))},
+	}, nil
+}
 
 func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	cfg, err := poolConfig(databaseURL)
@@ -46,24 +103,33 @@ func configurePoolLimits(cfg *pgxpool.Config) {
 }
 
 func poolConfig(databaseURL string) (*pgxpool.Config, error) {
+	schema, err := schemaFromDatabaseURL(databaseURL)
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = databaseSchema
+	cfg.ConnConfig.RuntimeParams["search_path"] = quoteSchema(schema)
 	return cfg, nil
 }
 
 func Migrate(ctx context.Context, databaseURL, command string) error {
+	schema, err := schemaFromDatabaseURL(databaseURL)
+	if err != nil {
+		return fmt.Errorf("configure database schema: %w", err)
+	}
+	quotedSchema := quoteSchema(schema)
 	sub, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
 		return err
 	}
-	goose.SetBaseFS(sub)
-	// Keep migration history in public for compatibility with databases created
-	// before the application objects moved into the dedicated schema.
+	goose.SetBaseFS(schemaMigrationFS{FS: sub, quotedSchema: quotedSchema})
+	// The version table must be available before the baseline creates the
+	// configured application schema.
 	goose.SetTableName("public.goose_db_version")
-	migrationURL, err := withSearchPath(databaseURL, migrationSearchPath)
+	migrationURL, err := withSearchPath(databaseURL, quotedSchema+",public")
 	if err != nil {
 		return fmt.Errorf("configure migration database URL: %w", err)
 	}
@@ -82,6 +148,26 @@ func Migrate(ctx context.Context, databaseURL, command string) error {
 	default:
 		return fmt.Errorf("unsupported migration command %q", command)
 	}
+}
+
+func schemaFromDatabaseURL(databaseURL string) (string, error) {
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		return "", fmt.Errorf("parse database URL: %w", err)
+	}
+	values, ok := parsed.Query()["search_path"]
+	if !ok || len(values) != 1 || values[0] == "" {
+		return "", errors.New("DATABASE_URL search_path must contain exactly one schema name")
+	}
+	schema := values[0]
+	if strings.TrimSpace(schema) != schema || !schemaNamePattern.MatchString(schema) {
+		return "", errors.New("DATABASE_URL search_path must be a valid PostgreSQL schema name")
+	}
+	return schema, nil
+}
+
+func quoteSchema(schema string) string {
+	return pgx.Identifier{schema}.Sanitize()
 }
 
 func withSearchPath(databaseURL, searchPath string) (string, error) {

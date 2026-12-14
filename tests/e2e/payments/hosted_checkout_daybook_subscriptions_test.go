@@ -95,7 +95,7 @@ func assertDaybookSubscriptionOnlySession(t *testing.T) {
 	var count int
 	var application, environment, purpose, state string
 	err = pool.QueryRow(context.Background(), `SELECT count(*) OVER(),application,environment,purpose,state
-		FROM billmesh.checkout_sessions`).Scan(&count, &application, &environment, &purpose, &state)
+		FROM checkout_sessions`).Scan(&count, &application, &environment, &purpose, &state)
 	if err != nil {
 		t.Fatal(err)
 	}
