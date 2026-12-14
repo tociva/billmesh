@@ -203,18 +203,18 @@ never copies AWS values, deployment roles, database credentials, kubeconfigs,
 Access service tokens, IdNest credentials, session keys, Cloudflare API tokens,
 or Razorpay credentials. Production AWS values come from Terraform outputs.
 
-Import AWS outputs:
+Bootstrap each environment after its Terraform stack has been applied:
 
 ```sh
-KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-dev.tociva.com \
-  ./tools/api/ci/bootstrap-development-config.sh
-
+./tools/api/ci/bootstrap-development-config.sh
 ./tools/api/ci/bootstrap-production-config.sh
 ```
 
-The development bootstrap can be rerun after its restricted kubeconfig exists.
-The production bootstrap imports only deploy-only Terraform outputs. Neither
-script invents external production secrets.
+The development bootstrap uses `k8s-tociva-dev.tociva.com` by default and can
+be rerun after its restricted kubeconfig exists. The production bootstrap
+imports only deploy-role Terraform outputs; it preserves the separately set
+`k8s-tociva-prod.tociva.com` routing value. Neither script invents external
+production secrets.
 
 At this point the files may still contain placeholders. Final validation occurs
 after Kubernetes credentials and external application values are populated.
