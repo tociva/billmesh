@@ -27,7 +27,7 @@ existing digest from the shared ECR repository.
 | Hosted checkout | `https://checkout-dev.billme.sh` | `https://checkout.billme.sh` |
 | Admin application | `https://admin-dev.billme.sh` | `https://admin.billme.sh` |
 | Console application | `https://console-dev.billme.sh` | `https://console.billme.sh` |
-| Kubernetes Access hostname | `k8s-tociva-dev.tociva.com` | Set `KUBERNETES_ACCESS_HOSTNAME` in `tmp/production.env` |
+| Kubernetes Access hostname | `k8s-tociva-dev.tociva.com` | `k8s-tociva-prod.tociva.com` |
 | Razorpay mode | Test | Live |
 
 The shared `ecr-build` GitHub Environment is used only for image publication.
@@ -188,6 +188,10 @@ Create both ignored sources without overwriting an existing file:
 ./tools/api/ci/create-environment-env.sh production
 ```
 
+Set `KUBERNETES_ACCESS_HOSTNAME=k8s-tociva-prod.tociva.com` in
+`tmp/production.env`. The production bootstrap does not invent or overwrite
+external routing values.
+
 Reconcile values that are genuinely shared by both environments:
 
 ```sh
@@ -249,7 +253,7 @@ K3s API on TCP 6443. A representative connector configuration is:
 ingress:
   - hostname: k8s-tociva-dev.tociva.com
     service: tcp://127.0.0.1:6443
-  - hostname: replace-with-production-kubernetes-access-hostname
+  - hostname: k8s-tociva-prod.tociva.com
     service: tcp://replace-with-production-k3s-address:6443
   - service: http_status:404
 ```
@@ -262,12 +266,11 @@ Create the DNS routes using the correct tunnel identifiers:
 ```sh
 export DEVELOPMENT_TUNNEL_ID=replace-with-development-tunnel-id
 export PRODUCTION_TUNNEL_ID=replace-with-production-tunnel-id
-export PRODUCTION_KUBERNETES_ACCESS_HOSTNAME=replace-with-production-access-hostname
 
 cloudflared tunnel route dns "${DEVELOPMENT_TUNNEL_ID}" \
   k8s-tociva-dev.tociva.com
 cloudflared tunnel route dns "${PRODUCTION_TUNNEL_ID}" \
-  "${PRODUCTION_KUBERNETES_ACCESS_HOSTNAME}"
+  k8s-tociva-prod.tociva.com
 ```
 
 Create Cloudflare Access applications for both hostnames. Permit approved
