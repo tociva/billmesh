@@ -8,10 +8,9 @@ main=$terraform_dir/main.tf
 outputs=$terraform_dir/outputs.tf
 versions=$terraform_dir/versions.tf
 tfvars=$terraform_dir/terraform.tfvars.example
-backend=$terraform_dir/backend.hcl.example
 bootstrap=$root/tools/api/ci/bootstrap-production-config.sh
 
-for file in "$main" "$outputs" "$versions" "$tfvars" "$backend" "$bootstrap"; do
+for file in "$main" "$outputs" "$versions" "$tfvars" "$bootstrap"; do
   [ -f "$file" ] || fail "missing file: $file"
 done
 
@@ -29,8 +28,7 @@ require_text "$main" '"ecr:GetAuthorizationToken"'
 require_text "$main" '"ecr:BatchGetImage"'
 require_text "$main" '"ecr:DescribeImageScanFindings"'
 require_text "$outputs" 'output "aws_deploy_role_arn"'
-require_text "$versions" 'backend "s3" {}'
-require_text "$bootstrap" 'set_env_value AWS_DEPLOY_ROLE_ARN "$aws_deploy_role_arn"'
+forbid_text "$versions" 'backend "'
 [ "$(grep -c '^resource "' "$main")" -eq 2 ] || fail 'production Terraform must own exactly two resources'
 
 for forbidden in \
@@ -68,5 +66,12 @@ require_text "$temporary_dir/production.env" 'AWS_ACCOUNT_ID=123456789012'
 require_text "$temporary_dir/production.env" 'AWS_DEPLOY_ROLE_ARN=arn:aws:iam::123456789012:role/billmesh-api-production-deploy'
 require_text "$temporary_dir/production.env" 'DATABASE_URL=<to-be-filled>'
 forbid_text "$temporary_dir/production.env" 'AWS_BUILD_ROLE_ARN='
+
+duplicate_env=$temporary_dir/production-duplicate.env
+cp "$temporary_dir/production.env" "$duplicate_env"
+printf '%s\n' 'AWS_ACCOUNT_ID=123456789012' >>"$duplicate_env"
+if PATH="$temporary_dir/bin:$PATH" "$bootstrap" "$duplicate_env" "$temporary_dir/terraform" >/dev/null 2>&1; then
+  fail 'bootstrap accepted duplicate AWS configuration'
+fi
 
 echo 'Production Terraform contracts passed.'

@@ -159,12 +159,12 @@ sed \
   "$production_env" >"$sync_target"
 printf '%s\n' 'AWS_BUILD_ROLE_ARN=arn:aws:iam::123456789012:role/build' >>"$sync_target"
 chmod 600 "$sync_target"
-"$production_sync" "$valid_env" "$sync_target" >"$temporary_dir/production-sync.log"
-grep -Fq 'AWS_ACCOUNT_ID=123456789012' "$sync_target" || fail 'shared AWS account was not copied'
+(cd "$temporary_dir" && "$production_sync" "$valid_env" "$sync_target") >"$temporary_dir/production-sync.log"
+grep -Fq 'AWS_ACCOUNT_ID=<to-be-filled>' "$sync_target" || fail 'Terraform-owned AWS account was copied from development'
 grep -Fq 'CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef' "$sync_target" || fail 'shared Cloudflare account was not copied'
 grep -Fq 'DATABASE_URL=<to-be-filled>' "$sync_target" || fail 'environment-bound database value was copied'
 ! grep -Fq 'AWS_BUILD_ROLE_ARN=' "$sync_target" || fail 'production build-role configuration was not removed'
-pass 'production reconciliation copies only allowlisted shared values'
+pass 'production reconciliation copies only externally shared values'
 
 development_keys=$temporary_dir/development-template.keys
 production_keys=$temporary_dir/production-template.keys

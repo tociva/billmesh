@@ -137,8 +137,9 @@ terraform output
 cd -
 ```
 
-Keep populated variables and state out of Git. Move development state to an
-approved encrypted remote backend before relying on it operationally.
+Keep populated variables and state out of Git. The repository currently uses
+ignored local state; migrate both environments together when an approved
+encrypted remote backend is available.
 
 ### 4.2 Production deployment-only infrastructure
 
@@ -151,23 +152,23 @@ repository. It owns only:
 The role trusts only `billmesh-production-api` and has ECR read/scan
 permissions. It has no image-publish actions.
 
-Prepare the independent production backend and variables:
+Prepare the production variables:
 
 ```sh
 cd tools/api/infrastructure/aws-production
 test -f terraform.tfvars || cp terraform.tfvars.example terraform.tfvars
-test -f backend.hcl || cp backend.hcl.example backend.hcl
 ```
 
-Configure `backend.hcl` with an existing production state bucket. The bucket
-must use encryption, versioning, public-access blocking, state locking, and
-tightly scoped operator access. Production must not share development state.
+The repository currently uses ignored local Terraform state for both stacks.
+Protect each state file and never copy or share state between environments.
+When an approved remote backend is introduced, migrate both stacks together
+with separate state keys and locking.
 
 Review and apply:
 
 ```sh
 terraform fmt -check -recursive
-terraform init -backend-config=backend.hcl
+terraform init
 terraform validate
 terraform plan
 terraform apply
@@ -193,10 +194,10 @@ Reconcile values that are genuinely shared by both environments:
 ./tools/api/ci/sync-production-shared-values.sh
 ```
 
-This copies only the AWS account, AWS region, ECR repository, and Cloudflare
-account when production is missing them. It never copies deployment roles,
-database credentials, kubeconfigs, Access service tokens, IdNest credentials,
-session keys, Cloudflare API tokens, or Razorpay credentials.
+This copies only the Cloudflare account ID when production is missing it. It
+never copies AWS values, deployment roles, database credentials, kubeconfigs,
+Access service tokens, IdNest credentials, session keys, Cloudflare API tokens,
+or Razorpay credentials. Production AWS values come from Terraform outputs.
 
 Import AWS outputs:
 

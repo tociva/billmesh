@@ -14,20 +14,18 @@ It does not own or create:
 ## Configure
 
 ```sh
-cp terraform.tfvars.example terraform.tfvars
-cp backend.hcl.example backend.hcl
+test -f terraform.tfvars || cp terraform.tfvars.example terraform.tfvars
 ```
 
-Replace the GitHub numeric IDs in `terraform.tfvars`. Configure `backend.hcl`
-for the independent production state. The state bucket must already exist and
-have versioning, encryption, public-access blocking, and tightly scoped operator
-access enabled.
+Replace the GitHub numeric IDs in `terraform.tfvars`. Like the current
+development stack, this stack uses ignored local Terraform state. Keep the
+state file protected and do not commit or copy it between environments.
 
 ## Validate and apply
 
 ```sh
 terraform fmt -check
-terraform init -backend-config=backend.hcl
+terraform init
 terraform validate
 terraform plan
 terraform apply
@@ -48,3 +46,7 @@ outputs into the ignored production source:
 Validation will continue to reject any unrelated production placeholders until
 the Kubernetes, database, IdNest, Cloudflare, and Razorpay configuration is
 complete.
+
+When remote state is introduced, migrate development and production together
+to the approved backend convention, using separate state keys and locking. Do
+not add a production-only backend placeholder to this stack.

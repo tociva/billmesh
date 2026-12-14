@@ -16,10 +16,10 @@ namespaces, and GitHub Environments. Shared scripts require an explicit
   explicit destructive synchronization mode. Production upload and replacement
   deliberately leave the shared `ecr-build` Environment unchanged.
 - `generate-github-environments.sh` is the generation-only entry point.
-- `sync-production-shared-values.sh` fills only shared infrastructure values
-  (AWS account/region, ECR repository, and Cloudflare account) from development
-  when production is missing them. It removes build-role configuration and
-  never copies environment-bound credentials or secrets.
+- `sync-production-shared-values.sh` fills the shared Cloudflare account ID
+  from development when production is missing it. It removes build-role
+  configuration and never copies AWS values, environment-bound credentials, or
+  secrets. Production AWS values come from Terraform outputs.
 - `bootstrap-production-config.sh` imports the applied deploy-only production
   Terraform outputs into `tmp/production.env` without touching unrelated
   production configuration.

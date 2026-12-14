@@ -9,6 +9,5 @@
 *.tfstate
 *.tfstate.*
 tools/api/infrastructure/aws-development/terraform.tfvars
-tools/api/infrastructure/aws-production/backend.hcl
 tools/api/infrastructure/aws-production/terraform.tfvars
 .DS_Store

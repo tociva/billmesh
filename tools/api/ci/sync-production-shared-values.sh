@@ -1,14 +1,26 @@
 #!/bin/sh
 set -eu
+umask 077
 
 fail() { echo "Production shared-value sync failed: $*" >&2; exit 1; }
 [ "$#" -le 2 ] || fail 'usage: sync-production-shared-values.sh [DEVELOPMENT_ENV [PRODUCTION_ENV]]'
 
-development_file=${1:-tmp/development.env}
-production_file=${2:-tmp/production.env}
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$script_dir/../../.." && pwd)
+development_file=${1:-$repo_root/tmp/development.env}
+production_file=${2:-$repo_root/tmp/production.env}
 for file in "$development_file" "$production_file"; do
   [ -f "$file" ] && [ ! -L "$file" ] || fail "$file must be a regular file"
 done
+[ ! "$development_file" -ef "$production_file" ] || fail 'development and production files must be different'
+
+value_for() {
+  awk -v wanted="$2" 'index($0,wanted "=")==1 {print substr($0,index($0,"=")+1); exit}' "$1"
+}
+[ "$(value_for "$development_file" BILLMESH_ENVIRONMENT)" = development ] ||
+  fail "$development_file is not a development environment file"
+[ "$(value_for "$production_file" BILLMESH_ENVIRONMENT)" = production ] ||
+  fail "$production_file is not a production environment file"
 
 temporary=$(mktemp "${production_file}.XXXXXX")
 copied_keys=$(mktemp "${TMPDIR:-/tmp}/billmesh-production-shared-keys.XXXXXX")
@@ -18,7 +30,10 @@ trap cleanup EXIT HUP INT TERM
 # These values identify shared infrastructure. Environment-bound roles,
 # credentials, databases, kubeconfigs, clients, keys, and provider secrets must
 # remain independent even when development currently has populated values.
-shared_keys='AWS_ACCOUNT_ID AWS_REGION ECR_REPOSITORY CLOUDFLARE_ACCOUNT_ID'
+# AWS account, region, role, and ECR values come from production Terraform via
+# bootstrap-production-config.sh. Cloudflare account ownership is external to
+# that stack and is the only value copied from development here.
+shared_keys='CLOUDFLARE_ACCOUNT_ID'
 
 awk -v shared="$shared_keys" -v copied="$copied_keys" '
   BEGIN {
@@ -66,4 +81,4 @@ if [ -s "$copied_keys" ]; then
 else
   echo "No missing shared values in $production_file."
 fi
-echo 'Removed production build-role configuration; environment-bound placeholders were preserved.'
+echo 'Removed production build-role configuration; AWS and environment-bound values were preserved.'
