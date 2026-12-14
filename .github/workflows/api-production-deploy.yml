@@ -1,0 +1,32 @@
+name: Deploy API to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published API version without the api-v prefix, for example 0.4.0
+        required: true
+        type: string
+      confirm:
+        description: Type DEPLOY PRODUCTION
+        required: true
+        type: string
+      reason:
+        description: Change or deployment reference
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    name: Deploy API to production
+    uses: ./.github/workflows/api-deploy.yml
+    with:
+      target_environment: production
+      version: ${{ inputs.version }}
+      confirm: ${{ inputs.confirm }}
+      reason: ${{ inputs.reason }}
+    secrets: inherit

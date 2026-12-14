@@ -757,16 +757,18 @@ Only `ecr-build` may publish images. Building never changes Kubernetes.
 
 ## 15. Deploy development or production
 
-Run **Deploy API image** from `main` with:
+Run **Deploy API to development** or **Deploy API to production** from `main`.
+The selected workflow fixes the target environment, so it cannot be changed at
+dispatch time. Supply:
 
-- `target_environment`: `development` or `production`;
 - `version`: the version without the `api-v` prefix;
 - `confirm`: `DEPLOY` for development or `DEPLOY PRODUCTION` for production;
 - `reason`: a short change or incident reference.
 
-The workflow verifies the release tag and digest, checks the ECR scan, opens the
-selected authenticated Kubernetes tunnel, synchronizes runtime and image-pull
-Secrets, and performs an atomic Helm upgrade.
+Both entry-point workflows call the shared `api-deploy.yml` workflow, which
+verifies the release tag and digest, checks the ECR scan, opens the selected
+authenticated Kubernetes tunnel, synchronizes runtime and image-pull Secrets,
+and performs an atomic Helm upgrade.
 
 The migration Job must complete before either Deployment changes. Helm restores
 the previous Kubernetes revision after a failed migration or rollout, but it

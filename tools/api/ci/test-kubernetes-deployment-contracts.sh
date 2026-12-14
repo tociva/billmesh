@@ -6,7 +6,9 @@ command -v helm >/dev/null 2>&1 || fail 'helm is required'
 
 root=$(CDPATH= cd -- "$(dirname "$0")/../../.." && pwd)
 chart=$root/deploy/charts/billmesh-api
-workflow=$root/.github/workflows/api-development-deploy.yml
+workflow=$root/.github/workflows/api-deploy.yml
+development_workflow=$root/.github/workflows/api-development-deploy.yml
+production_workflow=$root/.github/workflows/api-production-deploy.yml
 rollback_workflow=$root/.github/workflows/api-development-rollback.yml
 admin_workflow=$root/.github/workflows/deploy-admin-development.yml
 console_workflow=$root/.github/workflows/deploy-console-development.yml
@@ -55,9 +57,15 @@ done
 
 ! grep -Fq "'create services'" "$workflow" || fail 'deployment workflow must not require Service creation'
 ! grep -Fq "'patch services'" "$workflow" || fail 'deployment workflow must not require Service mutation'
+grep -Fq 'uses: ./.github/workflows/api-deploy.yml' "$development_workflow" || fail 'development deployment must call the reusable deployment workflow'
+grep -Fq 'target_environment: development' "$development_workflow" || fail 'development deployment must hard-code its target environment'
+grep -Fq 'description: Type DEPLOY' "$development_workflow" || fail 'development deployment must request the development confirmation phrase'
+grep -Fq 'uses: ./.github/workflows/api-deploy.yml' "$production_workflow" || fail 'production deployment must call the reusable deployment workflow'
+grep -Fq 'target_environment: production' "$production_workflow" || fail 'production deployment must hard-code its target environment'
+grep -Fq 'description: Type DEPLOY PRODUCTION' "$production_workflow" || fail 'production deployment must request the production confirmation phrase'
 grep -Fq 'environment: billmesh-${{ inputs.target_environment }}-api' "$workflow" || fail 'deployment workflow must select the protected environment dynamically'
 grep -Fq 'deploy/environments/${TARGET_ENVIRONMENT}/api.values.yaml' "$workflow" || fail 'deployment workflow must select environment Helm values dynamically'
-grep -Fq "expected_confirm='DEPLOY PRODUCTION'" "$workflow" || fail 'production deployment requires a distinct confirmation phrase'
+grep -Fq "expected_confirm='DEPLOY PRODUCTION'" "$workflow" || fail 'reusable deployment workflow must enforce the production confirmation phrase'
 grep -Fq 'environment: billmesh-${{ inputs.target_environment }}-api' "$rollback_workflow" || fail 'rollback workflow must select the protected environment dynamically'
 grep -Fq "expected_confirm='ROLLBACK PRODUCTION'" "$rollback_workflow" || fail 'production rollback requires a distinct confirmation phrase'
 grep -Fq 'environment: ${{ inputs.target_environment }}-admin' "$admin_workflow" || fail 'admin workflow must select the protected environment dynamically'
