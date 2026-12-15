@@ -1,0 +1,90 @@
+name: Deploy admin to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Development-tested tag to deploy (for example, web-admin-0.6.0)
+        required: true
+        type: string
+      confirm:
+        description: Type DEPLOY PRODUCTION
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate admin release tag
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.release.outputs.revision }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Check out release history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate production confirmation and release tag
+        id: release
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "${CONFIRM}" == 'DEPLOY PRODUCTION' ]] || {
+            echo 'Production confirmation must be exactly DEPLOY PRODUCTION.' >&2
+            exit 1
+          }
+          [[ "${RELEASE_TAG}" =~ ^web-admin-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo 'Release tag must match web-admin-X.Y.Z.' >&2
+            exit 1
+          }
+
+          git fetch --force origin "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          git cat-file -e "refs/tags/${RELEASE_TAG}^{tag}" || {
+            echo "Release tag ${RELEASE_TAG} must be an annotated tag." >&2
+            exit 1
+          }
+
+          revision=$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")
+          git merge-base --is-ancestor "${revision}" origin/main || {
+            echo "Release tag ${RELEASE_TAG} is not reachable from main." >&2
+            exit 1
+          }
+
+          manifest_path="${RUNNER_TEMP}/admin-package.json"
+          git show "${revision}:web/apps/admin/package.json" > "${manifest_path}"
+          manifest_version=$(node -e "const manifest = require(process.argv[1]); process.stdout.write(manifest.version);" "${manifest_path}")
+          tag_version=${RELEASE_TAG#web-admin-}
+          [[ "${manifest_version}" == "${tag_version}" ]] || {
+            echo "Tag version ${tag_version} does not match admin package version ${manifest_version}." >&2
+            exit 1
+          }
+
+          {
+            echo "revision=${revision}"
+            echo "tag=${RELEASE_TAG}"
+            echo "version=${tag_version}"
+          } >> "${GITHUB_OUTPUT}"
+
+  deploy:
+    name: Deploy admin to production
+    needs: validate
+    if: ${{ github.ref == 'refs/heads/main' && needs.validate.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/admin-deploy.yml
+    with:
+      target_environment: production
+      revision: ${{ needs.validate.outputs.revision }}
+      release_tag: ${{ needs.validate.outputs.tag }}
+    secrets: inherit

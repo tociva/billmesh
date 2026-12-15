@@ -797,12 +797,30 @@ workflow summary as deployment evidence.
 
 ## 16. Deploy Admin and Console
 
-Run **Deploy admin to Cloudflare Pages** or **Deploy console to Cloudflare
-Pages** with the same `target_environment` choice. The workflows select
-`<environment>-admin` and `<environment>-console`, respectively.
+Run **Deploy admin to development** from `main` to create an Admin release. Pick
+the semantic-version increment for `web/apps/admin/package.json`; `patch` is the
+default. The workflow validates the source, commits the version change, deploys
+that immutable revision with the `development-admin` configuration, and creates
+an annotated `web-admin-<version>` tag only after the live development smoke
+test succeeds. A failed development deployment therefore cannot produce a tag
+that is eligible for production.
 
-Frontend releases remain independent of the API image. Verify their public URLs
-after each deployment.
+Run **Deploy admin to production** from `main` to promote an existing Admin
+release. Enter the complete `web-admin-<version>` tag and the confirmation
+phrase `DEPLOY PRODUCTION`. The workflow rejects malformed, lightweight, or
+non-`main` tags and verifies that the tag version matches the Admin package
+version before rebuilding the tagged revision with the `production-admin`
+configuration. The production workflow never changes the version or Git
+history.
+
+The reusable Admin deployment workflow renders `/config/config.json` from the
+selected GitHub Environment before building, so the development and production
+deployments use their own Auth, API, public URL, Cloudflare project, account,
+and token values.
+
+The Console workflow continues to use its `target_environment` choice. Frontend
+releases remain independent of the API image. Verify their public URLs after
+each deployment and retain each workflow summary as deployment evidence.
 
 ## 17. Roll back
 

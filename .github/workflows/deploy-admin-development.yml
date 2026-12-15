@@ -1,20 +1,15 @@
-name: Deploy admin to Cloudflare Pages
+name: Deploy admin to development
 
 on:
   workflow_dispatch:
     inputs:
-      target_environment:
-        description: Protected environment to deploy
-        required: true
-        default: development
-        type: choice
-        options: [development, production]
       release_type:
         description: Semantic version increment for the admin release
         required: true
-        default: minor
+        default: patch
         type: choice
         options:
+          - patch
           - minor
           - major
 
@@ -96,140 +91,78 @@ jobs:
           const releaseType = process.env.RELEASE_TYPE;
           const manifest = JSON.parse(fs.readFileSync(path, 'utf8'));
           const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(manifest.version);
-          if (!match || !['minor', 'major'].includes(releaseType)) {
+          if (!match || !['patch', 'minor', 'major'].includes(releaseType)) {
             throw new Error('Admin version or release type is invalid.');
           }
           const current = match.slice(1).map(Number);
           const next = releaseType === 'major'
             ? [current[0] + 1, 0, 0]
-            : [current[0], current[1] + 1, 0];
+            : releaseType === 'minor'
+              ? [current[0], current[1] + 1, 0]
+              : [current[0], current[1], current[2] + 1];
           manifest.version = next.join('.');
           fs.writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${manifest.version}\ntag=admin-v${manifest.version}\n`);
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${manifest.version}\ntag=web-admin-${manifest.version}\n`,
+          );
           NODE
-      - name: Commit and tag release atomically
+
+      - name: Commit release candidate
         id: commit
-        env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add apps/admin/package.json
-          git commit -m "chore(release): ${RELEASE_TAG} [skip ci]"
-          git tag --annotate "${RELEASE_TAG}" --message "${RELEASE_TAG}"
-          git push --atomic origin HEAD:main "${RELEASE_TAG}"
+          git commit -m "chore(release): ${{ steps.version.outputs.tag }} [skip ci]"
+          git push origin HEAD:main
           echo "revision=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
   deploy:
-    name: Deploy admin
+    name: Deploy admin to development
     needs: [validate, release]
     if: ${{ always() && github.ref == 'refs/heads/main' && needs.validate.result == 'success' && needs.release.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/admin-deploy.yml
+    with:
+      target_environment: development
+      revision: ${{ needs.release.outputs.revision }}
+      release_tag: ${{ needs.release.outputs.tag }}
+    secrets: inherit
+
+  tag:
+    name: Tag development-tested admin release
+    needs: [release, deploy]
+    if: ${{ github.ref == 'refs/heads/main' && needs.release.result == 'success' && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: ${{ inputs.target_environment }}-admin
-    concurrency:
-      group: deploy-admin-${{ inputs.target_environment }}
-      cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: web
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Check out released revision
+      - name: Check out deployed revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release.outputs.revision }}
-          persist-credentials: false
+          fetch-depth: 0
+          persist-credentials: true
 
-      - name: Set up pnpm and Node.js
-        uses: pnpm/setup@5d160c5bc68a09337ad0d5654e237e03253b5879 # v1.0.0
-        with:
-          version: 11.10.0
-          runtime: node@22.22.2
-          cache: true
-          install: false
-          package-json-file: web/package.json
-          cache-dependency-path: web/pnpm-lock.yaml
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate admin deployment configuration
+      - name: Create development-tested release tag
         env:
-          AUTH_BFF_BASE_URL: ${{ vars.AUTH_BFF_BASE_URL }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
-          CF_ADMIN_PROJECT_NAME: ${{ vars.CF_ADMIN_PROJECT_NAME }}
-          ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
         run: |
-          node <<'NODE'
-          const required = [
-            'AUTH_BFF_BASE_URL',
-            'API_BASE_URL',
-            'CF_ADMIN_PROJECT_NAME',
-            'ADMIN_PUBLIC_URL',
-            'CLOUDFLARE_ACCOUNT_ID',
-            'CLOUDFLARE_API_TOKEN',
-          ];
-          const missing = required.filter((name) => !process.env[name]?.trim());
-          if (missing.length) {
-            throw new Error(`Missing admin deployment configuration: ${missing.join(', ')}`);
-          }
-          for (const name of ['AUTH_BFF_BASE_URL', 'API_BASE_URL', 'ADMIN_PUBLIC_URL']) {
-            const url = new URL(process.env[name]);
-            if (url.protocol !== 'https:') throw new Error(`${name} must use HTTPS.`);
-          }
-          NODE
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag --annotate "${RELEASE_TAG}" --message "${RELEASE_TAG}"
+          git push origin "${RELEASE_TAG}"
 
-      - name: Create admin runtime configuration
-        env:
-          AUTH_BFF_BASE_URL: ${{ vars.AUTH_BFF_BASE_URL }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
-        run: |
-          node <<'NODE'
-          const {readFileSync, writeFileSync} = require('node:fs');
-          const templatePath = 'apps/admin/public/config/config.tpl.json';
-          const outputPath = 'apps/admin/public/config/config.json';
-          let rendered = readFileSync(templatePath, 'utf8');
-          for (const name of ['AUTH_BFF_BASE_URL', 'API_BASE_URL']) {
-            const value = process.env[name]?.trim();
-            if (!value) throw new Error(`${name} is not configured.`);
-            rendered = rendered.replaceAll(JSON.stringify(`$${name}`), JSON.stringify(value));
-          }
-          const unresolved = rendered.match(/\$[A-Z][A-Z0-9_]*/g);
-          if (unresolved) throw new Error(`Unresolved template values: ${unresolved.join(', ')}`);
-          writeFileSync(outputPath, `${JSON.stringify(JSON.parse(rendered), null, 2)}\n`);
-          NODE
-
-      - name: Build admin
-        run: pnpm exec nx build admin --configuration production --skip-nx-cache
-
-      - name: Validate admin build output
-        run: test -f dist/apps/admin/browser/index.html
-
-      - name: Deploy admin to Cloudflare Pages
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ADMIN_PROJECT_NAME: ${{ vars.CF_ADMIN_PROJECT_NAME }}
-        run: |
-          pnpm dlx --allow-build=esbuild --allow-build=sharp --allow-build=workerd \
-            wrangler@4.112.0 pages deploy dist/apps/admin/browser \
-            --project-name "${CF_ADMIN_PROJECT_NAME}" \
-            --branch main
-
-      - name: Verify live admin
-        env:
-          ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
-        run: curl --fail --silent --show-error --retry 5 --retry-all-errors "${ADMIN_PUBLIC_URL}/"
-
-      - name: Publish deployment summary
+      - name: Publish release summary
         run: |
           {
-            echo '### ${{ inputs.target_environment }}-admin deployment'
+            echo '### Development-tested Admin release'
             echo
-            echo '- Version: `${{ needs.release.outputs.tag }}`'
+            echo '- Tag: `${{ needs.release.outputs.tag }}`'
             echo '- Revision: `${{ needs.release.outputs.revision }}`'
-            echo '- URL: `${{ vars.ADMIN_PUBLIC_URL }}`'
           } >> "${GITHUB_STEP_SUMMARY}"
