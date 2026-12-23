@@ -6,6 +6,11 @@
       "slug": "daybook",
       "name": "Daybook",
       "description": "Accounting, invoicing, workflow, and business operations for growing teams.",
+      "checkout_branding": {
+        "display_name": "Daybook.Cloud",
+        "logo_url": "https://app.daybook.cloud/assets/logo/daybook-cloud-logo-full.svg",
+        "accent_color": "#3157D5"
+      },
       "entitlement_schema": {
         "fields": [
           {
@@ -292,7 +297,7 @@
       "checkout_configurations": [
         {
           "environment": "production",
-          "base_url": "https://checkout.billme.sh",
+          "base_url": "https://checkout.daybook.cloud",
           "return_urls": [
             "https://app.daybook.cloud/app/management/subscription/payment-success"
           ]
