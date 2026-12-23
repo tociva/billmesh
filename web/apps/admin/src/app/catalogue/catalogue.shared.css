@@ -70,6 +70,88 @@ textarea {
 .product-form-column {
   min-width: 0;
 }
+.product-editor-tabs {
+  display: grid;
+  gap: 1.75rem;
+  min-width: 0;
+}
+.product-editor-tab-list {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  gap: 0.125rem;
+  overflow-x: auto;
+  border: 1px solid var(--tng-semantic-border-subtle);
+  border-radius: var(--tng-radius-panel);
+  background: var(--tng-semantic-background-muted);
+  padding: 0.25rem;
+  scrollbar-width: thin;
+}
+.product-editor-tab {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: var(--tng-radius-control);
+  background: transparent;
+  padding: 0.5rem 0.85rem;
+  color: var(--tng-semantic-foreground-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--tng-text-sm);
+  font-weight: var(--tng-font-weight-semibold);
+  line-height: 1.25;
+  white-space: nowrap;
+  transition:
+    var(--tng-transition-colors),
+    box-shadow var(--tng-duration-fast) var(--tng-easing);
+}
+.product-editor-tab::after {
+  position: absolute;
+  right: 0.85rem;
+  bottom: 0.2rem;
+  left: 0.85rem;
+  height: 2px;
+  border-radius: 999px;
+  background: transparent;
+  content: '';
+}
+.product-editor-tab:hover {
+  background: color-mix(
+    in srgb,
+    var(--tng-semantic-accent-brand) 6%,
+    transparent
+  );
+  color: var(--tng-semantic-foreground-primary);
+}
+.product-editor-tab[data-selected='true'] {
+  background: var(--tng-semantic-background-surface);
+  box-shadow: 0 1px 2px
+    color-mix(
+      in srgb,
+      var(--tng-semantic-foreground-primary) 12%,
+      transparent
+    );
+  color: var(--tng-semantic-foreground-primary);
+}
+.product-editor-tab[data-selected='true']::after {
+  background: var(--tng-semantic-accent-brand);
+}
+.product-editor-tab:focus-visible {
+  border-radius: var(--tng-radius-control);
+  box-shadow: var(--tng-focus-ring);
+  outline: none;
+}
+.product-editor-panel {
+  display: grid;
+  width: 100%;
+  max-width: 72rem;
+  gap: 1rem;
+  min-width: 0;
+}
+.product-editor-panel[hidden] {
+  display: none;
+}
 .product-form-column tng-select,
 .product-form-column tng-textarea {
   width: 100%;
@@ -902,12 +984,7 @@ button:focus-visible {
   color: var(--tng-semantic-content-secondary);
 }
 
-.checkout-brand-preview button {
+.checkout-brand-preview tng-button {
   width: fit-content;
-  padding: 0.6rem 0.9rem;
-  border: 0;
-  border-radius: 0.4rem;
-  color: var(--checkout-preview-foreground, #fff);
-  background: var(--checkout-preview-accent, #3157d5);
   pointer-events: none;
 }

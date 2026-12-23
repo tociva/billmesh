@@ -98,8 +98,16 @@ export class ProductEntitlementsComponent implements OnChanges {
     );
   }
 
+  get dirty(): boolean {
+    return this.fields.dirty;
+  }
+
   markAllAsTouched(): void {
     this.fields.markAllAsTouched();
+  }
+
+  markAsPristine(): void {
+    this.fields.markAsPristine();
   }
 
   value(): EntitlementSchema {
@@ -198,12 +206,14 @@ export class ProductEntitlementsComponent implements OnChanges {
   protected addField(target: UntypedFormArray = this.fields): void {
     const field = this.createField(undefined, false);
     target.push(field);
+    target.markAsDirty();
     if (target === this.fields) this.editingField.set(field);
   }
 
   protected removeField(target: UntypedFormArray, index: number): void {
     const field = target.at(index);
     target.removeAt(index);
+    target.markAsDirty();
     if (target === this.fields && this.editingField() === field) {
       this.editingField.set(null);
     }
@@ -219,14 +229,19 @@ export class ProductEntitlementsComponent implements OnChanges {
     const control = target.at(index);
     target.removeAt(index);
     target.insert(destination, control);
+    target.markAsDirty();
   }
 
   protected addOption(group: UntypedFormGroup): void {
-    this.options(group).push(this.createOption());
+    const options = this.options(group);
+    options.push(this.createOption());
+    options.markAsDirty();
   }
 
   protected removeOption(group: UntypedFormGroup, index: number): void {
-    this.options(group).removeAt(index);
+    const options = this.options(group);
+    options.removeAt(index);
+    options.markAsDirty();
   }
 
   protected options(group: UntypedFormGroup): UntypedFormArray {

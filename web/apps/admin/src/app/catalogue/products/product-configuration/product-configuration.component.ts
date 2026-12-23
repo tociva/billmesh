@@ -19,6 +19,7 @@ import type {
   ProductCheckoutConfiguration,
   ProductDelegationConfiguration,
   ProductDelegationConfigurationInput,
+  ProductUpdate,
 } from '@billmesh/domain';
 import { forkJoin } from 'rxjs';
 import {
@@ -44,12 +45,19 @@ import {
   TngTable,
   TngTableCellTpl,
   TngTagComponent,
+  TngTabsComponent,
   TngTextareaComponent,
+  TngToastComponent,
   TngTooltipComponent,
   type TngTableColumn,
 } from '@tailng-ui/components';
 import { TngIcon } from '@tailng-ui/icons';
-import { TngTagIcon } from '@tailng-ui/primitives';
+import {
+  TngTab,
+  TngTabList,
+  TngTabPanel,
+  TngTagIcon,
+} from '@tailng-ui/primitives';
 import { catalogueMessage, catalogueReturnUrl } from '../../catalogue.helpers';
 import { ProductEntitlementsComponent } from '../product-entitlements/product-entitlements.component';
 
@@ -85,6 +93,11 @@ type CheckoutConfigurationForm = FormGroup<{
   returnUrls: FormControl<string>;
   version: FormControl<number>;
 }>;
+
+type ProductEditorSection =
+  'general' | 'checkout' | 'delegated-access' | 'policy' | 'entitlements';
+
+type ProductSaveSection = Exclude<ProductEditorSection, 'checkout'>;
 
 const checkoutAccentPattern = /^#[0-9A-Fa-f]{6}$/;
 
@@ -385,9 +398,14 @@ const POLICY_PATH_OPTION_COPY: Readonly<
     TngStepperComponent,
     TngTable,
     TngTableCellTpl,
+    TngTab,
+    TngTabList,
+    TngTabPanel,
     TngTagComponent,
     TngTagIcon,
+    TngTabsComponent,
     TngTextareaComponent,
+    TngToastComponent,
     TngTooltipComponent,
     ProductEntitlementsComponent,
   ],
@@ -397,6 +415,8 @@ const POLICY_PATH_OPTION_COPY: Readonly<
 export class ProductConfigurationComponent {
   @ViewChild(ProductEntitlementsComponent)
   private productEntitlements?: ProductEntitlementsComponent;
+  @ViewChild('productToast')
+  private productToast?: TngToastComponent;
   private readonly catalogue = inject(CatalogueAdminService);
   private readonly formBuilder = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
@@ -406,10 +426,15 @@ export class ProductConfigurationComponent {
   protected readonly editMode = this.productId !== null;
   protected readonly loading = signal(this.editMode);
   protected readonly saving = signal(false);
+  protected readonly savingSection = signal<ProductSaveSection | null>(null);
   protected readonly error = signal('');
+  protected readonly sectionError = signal('');
   protected readonly checkoutConfigurationError = signal('');
   protected readonly savedCheckoutEnvironment = signal('');
   protected readonly savingCheckoutEnvironment = signal<string | null>(null);
+  protected readonly creatingCheckoutConfiguration =
+    signal<CheckoutConfigurationForm | null>(null);
+  protected readonly activeSection = signal<ProductEditorSection>('general');
   protected readonly product = signal<Product | null>(null);
   protected readonly policyMetadata = signal<BillingPolicyMetadata | null>(
     null,
@@ -437,6 +462,139 @@ export class ProductConfigurationComponent {
   protected readonly title = computed(() =>
     this.editMode ? 'Edit product' : 'Create product',
   );
+
+  protected selectSection(value: unknown): void {
+    if (
+      value === 'general' ||
+      value === 'checkout' ||
+      value === 'delegated-access' ||
+      value === 'policy' ||
+      value === 'entitlements'
+    ) {
+      this.sectionError.set('');
+      this.activeSection.set(value);
+    }
+  }
+
+  protected sectionDirty(section: ProductSaveSection): boolean {
+    switch (section) {
+      case 'general':
+        return (
+          this.form.controls.name.dirty ||
+          this.form.controls.description.dirty ||
+          this.form.controls.checkoutBranding.dirty
+        );
+      case 'delegated-access':
+        return this.form.controls.delegatedAccess.dirty;
+      case 'policy':
+        return this.form.controls.policy.dirty;
+      case 'entitlements':
+        return Boolean(this.productEntitlements?.dirty);
+    }
+  }
+
+  protected saveSection(section: ProductSaveSection): void {
+    const product = this.product();
+    if (!product || this.savingSection() !== null) return;
+
+    let input: ProductUpdate | null = null;
+    switch (section) {
+      case 'general': {
+        this.form.controls.name.markAsTouched();
+        this.form.controls.description.markAsTouched();
+        this.form.controls.checkoutBranding.markAllAsTouched();
+        if (
+          this.form.controls.name.invalid ||
+          this.form.controls.description.invalid ||
+          this.form.controls.checkoutBranding.invalid
+        ) {
+          this.sectionError.set(
+            'Correct the highlighted product and branding fields before saving.',
+          );
+          return;
+        }
+        const value = this.form.getRawValue();
+        input = {
+          version: product.version,
+          name: value.name.trim(),
+          description: value.description.trim(),
+          checkout_branding: {
+            display_name:
+              value.checkoutBranding.displayName.trim() || value.name.trim(),
+            logo_url: value.checkoutBranding.logoUrl.trim() || null,
+            accent_color: value.checkoutBranding.accentColor
+              .trim()
+              .toUpperCase(),
+          },
+        };
+        break;
+      }
+      case 'delegated-access':
+        this.form.controls.delegatedAccess.markAllAsTouched();
+        if (
+          this.form.controls.delegatedAccess.invalid ||
+          this.delegationValidationError()
+        ) {
+          this.sectionError.set(
+            this.delegationValidationError() ||
+              'Correct the delegated-access configuration before saving.',
+          );
+          return;
+        }
+        input = {
+          version: product.version,
+          delegated_access: this.delegatedAccessInputs(),
+        };
+        break;
+      case 'policy':
+        this.form.controls.policy.markAllAsTouched();
+        if (this.form.controls.policy.invalid || this.policyValidationError()) {
+          this.sectionError.set(
+            this.policyValidationError() ||
+              'Correct the billing policy before saving.',
+          );
+          return;
+        }
+        input = {
+          version: product.version,
+          billing_policy: this.billingPolicy(),
+        };
+        break;
+      case 'entitlements':
+        this.productEntitlements?.markAllAsTouched();
+        if (!this.productEntitlements?.valid) {
+          this.sectionError.set(
+            'Correct the entitlement schema before saving.',
+          );
+          return;
+        }
+        input = {
+          version: product.version,
+          entitlement_schema: this.productEntitlements.value(),
+        };
+        break;
+    }
+
+    if (!input) return;
+
+    this.savingSection.set(section);
+    this.sectionError.set('');
+    this.catalogue.updateProduct(product.id, input).subscribe({
+      next: (saved) => {
+        this.product.set(saved);
+        this.markSectionPristine(section);
+        this.savingSection.set(null);
+        this.productToast?.show('Your changes were saved.', {
+          title: this.sectionLabel(section),
+          tone: 'success',
+        });
+      },
+      error: (error: unknown) => {
+        this.sectionError.set(catalogueMessage(error));
+        this.savingSection.set(null);
+      },
+    });
+  }
   protected readonly checkoutConfigurations =
     this.formBuilder.array<CheckoutConfigurationForm>([]);
   protected readonly form = this.formBuilder.nonNullable.group({
@@ -666,10 +824,85 @@ export class ProductConfigurationComponent {
       });
   }
 
+  protected addCheckoutConfiguration(): void {
+    const configuration = this.createCheckoutConfigurationGroup();
+    const existingEnvironments = new Set(
+      this.checkoutConfigurations.controls.map(
+        (item) => item.controls.environment.value,
+      ),
+    );
+    const suggestedEnvironment = ['development', 'production'].find(
+      (environment) => !existingEnvironments.has(environment),
+    );
+    configuration.controls.environment.setValue(suggestedEnvironment ?? '');
+    this.checkoutConfigurationError.set('');
+    this.creatingCheckoutConfiguration.set(configuration);
+  }
+
+  protected closeCheckoutConfigurationEditor(): void {
+    this.creatingCheckoutConfiguration.set(null);
+  }
+
+  protected onCheckoutConfigurationEditorOpenChange(open: boolean): void {
+    if (!open) this.closeCheckoutConfigurationEditor();
+  }
+
+  protected saveNewCheckoutConfiguration(): void {
+    const productId = this.productId;
+    const configuration = this.creatingCheckoutConfiguration();
+    if (!productId || !configuration) return;
+
+    configuration.markAllAsTouched();
+    const value = configuration.getRawValue();
+    const environment = value.environment.trim();
+    const duplicateEnvironment = this.checkoutConfigurations.controls.some(
+      (item) => item.controls.environment.value === environment,
+    );
+    const validationError = duplicateEnvironment
+      ? `Checkout environment ${environment || 'identifier'} already exists.`
+      : this.checkoutConfigurationValidationError(configuration);
+    if (validationError) {
+      this.checkoutConfigurationError.set(validationError);
+      return;
+    }
+
+    this.savingCheckoutEnvironment.set(environment);
+    this.checkoutConfigurationError.set('');
+    this.catalogue
+      .putProductCheckoutConfiguration(productId, environment, {
+        environment,
+        base_url: value.baseUrl.trim(),
+        return_urls: this.textLines(value.returnUrls),
+        expected_version: 0,
+      })
+      .subscribe({
+        next: (saved) => {
+          this.checkoutConfigurations.push(
+            this.createCheckoutConfigurationGroup(saved),
+          );
+          this.savedCheckoutEnvironment.set(saved.environment);
+          this.savingCheckoutEnvironment.set(null);
+          this.creatingCheckoutConfiguration.set(null);
+          this.productToast?.show('Checkout environment created.', {
+            title: this.delegationLabel(saved.environment),
+            tone: 'success',
+          });
+        },
+        error: (error: unknown) => {
+          this.checkoutConfigurationError.set(catalogueMessage(error));
+          this.savingCheckoutEnvironment.set(null);
+        },
+      });
+  }
+
   protected checkoutConfigurationValidationError(
     configuration: CheckoutConfigurationForm,
   ): string {
     const value = configuration.getRawValue();
+    const environment = value.environment.trim();
+    if (!/^[a-z][a-z0-9-]{0,62}$/.test(environment)) {
+      return 'Environment must use lowercase letters, numbers, and hyphens.';
+    }
     const baseUrl = value.baseUrl.trim();
     try {
       const parsed = new URL(baseUrl);
@@ -1330,22 +1563,57 @@ export class ProductConfigurationComponent {
     );
   }
 
+  private markSectionPristine(section: ProductSaveSection): void {
+    switch (section) {
+      case 'general':
+        this.form.controls.name.markAsPristine();
+        this.form.controls.description.markAsPristine();
+        this.form.controls.checkoutBranding.markAsPristine();
+        break;
+      case 'delegated-access':
+        this.form.controls.delegatedAccess.markAsPristine();
+        break;
+      case 'policy':
+        this.form.controls.policy.markAsPristine();
+        break;
+      case 'entitlements':
+        this.productEntitlements?.markAsPristine();
+        break;
+    }
+  }
+
+  private sectionLabel(section: ProductSaveSection): string {
+    switch (section) {
+      case 'general':
+        return 'Product details saved';
+      case 'delegated-access':
+        return 'Delegated access saved';
+      case 'policy':
+        return 'Billing policy saved';
+      case 'entitlements':
+        return 'Entitlements saved';
+    }
+  }
+
   private createCheckoutConfigurationGroup(
-    configuration: ProductCheckoutConfiguration,
+    configuration?: ProductCheckoutConfiguration,
   ): CheckoutConfigurationForm {
     return this.formBuilder.group({
       environment: this.formBuilder.nonNullable.control(
-        configuration.environment,
+        configuration?.environment ?? '',
+        [Validators.required, Validators.pattern(/^[a-z][a-z0-9-]{0,62}$/)],
       ),
-      baseUrl: this.formBuilder.nonNullable.control(configuration.base_url, [
-        Validators.required,
-        Validators.maxLength(2048),
-      ]),
+      baseUrl: this.formBuilder.nonNullable.control(
+        configuration?.base_url ?? '',
+        [Validators.required, Validators.maxLength(2048)],
+      ),
       returnUrls: this.formBuilder.nonNullable.control(
-        configuration.return_urls.join('\n'),
+        configuration?.return_urls.join('\n') ?? '',
         Validators.required,
       ),
-      version: this.formBuilder.nonNullable.control(configuration.version),
+      version: this.formBuilder.nonNullable.control(
+        configuration?.version ?? 0,
+      ),
     });
   }
 
