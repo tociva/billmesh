@@ -78,8 +78,8 @@ func (m schemaMigrationFS) Open(name string) (fs.File, error) {
 	}, nil
 }
 
-func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	cfg, err := poolConfig(databaseURL)
+func Open(ctx context.Context, databaseURL, schema string) (*pgxpool.Pool, error) {
+	cfg, err := poolConfig(databaseURL, schema)
 	if err != nil {
 		return nil, fmt.Errorf("parse database URL: %w", err)
 	}
@@ -102,9 +102,8 @@ func configurePoolLimits(cfg *pgxpool.Config) {
 	cfg.MaxConnIdleTime = 15 * time.Minute
 }
 
-func poolConfig(databaseURL string) (*pgxpool.Config, error) {
-	schema, err := schemaFromDatabaseURL(databaseURL)
-	if err != nil {
+func poolConfig(databaseURL, schema string) (*pgxpool.Config, error) {
+	if err := validateSchemaName(schema); err != nil {
 		return nil, err
 	}
 	cfg, err := pgxpool.ParseConfig(databaseURL)
@@ -115,9 +114,8 @@ func poolConfig(databaseURL string) (*pgxpool.Config, error) {
 	return cfg, nil
 }
 
-func Migrate(ctx context.Context, databaseURL, command string) error {
-	schema, err := schemaFromDatabaseURL(databaseURL)
-	if err != nil {
+func Migrate(ctx context.Context, databaseURL, schema, command string) error {
+	if err := validateSchemaName(schema); err != nil {
 		return fmt.Errorf("configure database schema: %w", err)
 	}
 	quotedSchema := quoteSchema(schema)
@@ -150,20 +148,11 @@ func Migrate(ctx context.Context, databaseURL, command string) error {
 	}
 }
 
-func schemaFromDatabaseURL(databaseURL string) (string, error) {
-	parsed, err := url.Parse(databaseURL)
-	if err != nil {
-		return "", fmt.Errorf("parse database URL: %w", err)
-	}
-	values, ok := parsed.Query()["search_path"]
-	if !ok || len(values) != 1 || values[0] == "" {
-		return "", errors.New("DATABASE_URL search_path must contain exactly one schema name")
-	}
-	schema := values[0]
+func validateSchemaName(schema string) error {
 	if strings.TrimSpace(schema) != schema || !schemaNamePattern.MatchString(schema) {
-		return "", errors.New("DATABASE_URL search_path must be a valid PostgreSQL schema name")
+		return errors.New("DATABASE_SCHEMA must be a valid PostgreSQL schema name")
 	}
-	return schema, nil
+	return nil
 }
 
 func quoteSchema(schema string) string {

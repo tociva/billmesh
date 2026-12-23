@@ -40,6 +40,7 @@ done
 owner_url='postgres://billmesh:testpassword@postgres:5432/billmesh_e2e?sslmode=disable&search_path=billmesh'
 runtime_env=(
   --env "DATABASE_URL=${owner_url}"
+  --env DATABASE_SCHEMA=billmesh
   --env BILLMESH_ENVIRONMENT=test
   --env RAZORPAY_BASE_URL=https://provider.invalid
   --env RAZORPAY_KEY_ID=rzp_test_billmesh
@@ -68,7 +69,7 @@ runtime_env=(
   --env BFF_SESSION_ENCRYPTION_KEYS=v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 )
 
-docker run --rm "${platform_args[@]}" --network "${project}_default" --env "DATABASE_URL=${owner_url}" "$image_ref" migrate up
+docker run --rm "${platform_args[@]}" --network "${project}_default" --env "DATABASE_URL=${owner_url}" --env DATABASE_SCHEMA=billmesh "$image_ref" migrate up
 docker run -d "${platform_args[@]}" --name "$container" --network "${project}_default" --publish 127.0.0.1::8080 --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop ALL --security-opt no-new-privileges:true --volume "${repo_root}/deploy/test-certs/ca.crt:/certs/ca.crt:ro" "${runtime_env[@]}" "$image_ref" api >/dev/null
 
 if ! port=$(docker port "$container" 8080/tcp | awk -F: 'END {print $NF}'); then

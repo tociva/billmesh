@@ -28,6 +28,9 @@ func Database(t *testing.T) *pgxpool.Pool {
 
 func DatabaseSchema(t *testing.T) string {
 	t.Helper()
+	if schema := strings.TrimSpace(os.Getenv("DATABASE_SCHEMA")); schema != "" {
+		return schema
+	}
 	raw := os.Getenv("DATABASE_URL")
 	if raw == "" {
 		t.Fatal("DATABASE_URL is required")

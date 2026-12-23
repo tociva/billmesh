@@ -71,13 +71,13 @@ started, run PostgreSQL without recreating its data:
 docker compose --env-file .env -f deploy/compose.dev.yml up -d --wait postgres
 ```
 
-Billmesh automatically loads `.env` when it starts. Existing environment variables take precedence, and `.env` is ignored by Git. Copy `.env.example` for local development; production deployments should supply configuration through their environment or secret manager. Local configuration uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_SSLMODE`; the legacy `DATABASE_URL` remains supported and takes precedence when provided.
+Billmesh automatically loads `.env` when it starts. Existing environment variables take precedence, and `.env` is ignored by Git. Copy `.env.example` for local development; production deployments should supply configuration through their environment or secret manager. `DATABASE_SCHEMA` selects the application schema independently from the database connection. Local connectivity uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and `DB_SSLMODE`; `DATABASE_URL` remains supported and takes precedence when provided. A URL `search_path` is accepted temporarily for migration compatibility but is removed from the normalized connection URL.
 
 `make db-bootstrap` starts the local PostgreSQL and mock services, synchronizes the local PostgreSQL role password with `DB_PASSWORD`, terminates connections to the local `billmesh` database, drops and recreates it, and applies every migration. It does not install application-specific IdNest clients: delegated access is configured with the product in the admin UI or API. Local bootstrap deliberately manages only the `billmesh` database configured as `DB_NAME=billmesh`.
 
 Trusted delegation profiles are database records, not environment configuration. The API loads an immutable snapshot at startup and refreshes it periodically, so profile changes do not require a restart. Configure each product's authorizer and variable actor bindings through the Admin product UI/API or the create-only catalogue import; Billmesh derives scopes and materializes the runtime profiles atomically. Bootstrap intentionally creates no product-specific clients. The runtime role cannot mutate the profile tables directly and cannot read their audit history.
 
-Application tables, types, functions, indexes, and sequences live in the dedicated `billmesh` schema. Runtime connections use only that schema; migration connections temporarily retain `public` as a fallback so databases created with older migrations can be upgraded safely.
+Application tables, types, functions, indexes, and sequences live in the schema named by `DATABASE_SCHEMA`. Runtime connections use only that schema; migration connections temporarily retain `public` as a fallback so databases created with older migrations can be upgraded safely.
 
 ### Local HTTPS with Nginx
 

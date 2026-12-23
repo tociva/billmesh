@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ type Config struct {
 	HTTPAddr                         string
 	MetricsAddr                      string
 	DatabaseURL                      string
+	DatabaseSchema                   string
 	DelegationIssuer                 string
 	DelegationAudience               string
 	DelegationDiscoveryURL           string
@@ -29,6 +31,13 @@ type Config struct {
 	Razorpay                         RazorpayConfig
 	BFF                              BrowserAuthConfig
 }
+
+type DatabaseConfig struct {
+	URL    string
+	Schema string
+}
+
+var databaseSchemaPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 
 type BrowserAuthConfig struct {
 	Realms []BFFConfig
@@ -57,20 +66,18 @@ type BFFConfig struct {
 }
 
 func Load() (Config, error) {
-	databaseURL, err := LoadDatabaseURL()
+	databaseConfig, err := LoadDatabaseConfig()
 	if err != nil {
 		return Config{}, err
 	}
 	c := Config{
 		HTTPAddr:               value("HTTP_ADDR", ":8080"),
 		MetricsAddr:            value("METRICS_ADDR", ":9090"),
-		DatabaseURL:            databaseURL,
+		DatabaseURL:            databaseConfig.URL,
+		DatabaseSchema:         databaseConfig.Schema,
 		DelegationIssuer:       strings.TrimSpace(os.Getenv("DELEGATION_ISSUER")),
 		DelegationAudience:     strings.TrimSpace(os.Getenv("DELEGATION_AUDIENCE")),
 		DelegationDiscoveryURL: strings.TrimSpace(os.Getenv("DELEGATION_DISCOVERY_URL")),
-	}
-	if _, err = validateDatabaseURL(databaseURL, "DATABASE_URL"); err != nil {
-		return Config{}, err
 	}
 	if c.WebhookTimeout, err = duration("WEBHOOK_TIMEOUT", 5*time.Second); err != nil {
 		return Config{}, err
@@ -108,8 +115,57 @@ func Load() (Config, error) {
 	return c, nil
 }
 
-// LoadDatabaseURL reads and validates the runtime database connection.
+// LoadDatabaseConfig reads and validates the runtime database connection and
+// application schema. DATABASE_SCHEMA is authoritative; search_path remains a
+// temporary compatibility fallback for existing DATABASE_URL values.
+func LoadDatabaseConfig() (DatabaseConfig, error) {
+	databaseURL, err := loadDatabaseURL()
+	if err != nil {
+		return DatabaseConfig{}, err
+	}
+	parsed, err := url.Parse(databaseURL)
+	if err != nil {
+		return DatabaseConfig{}, fmt.Errorf("parse DATABASE_URL: %w", err)
+	}
+	legacySchemas := parsed.Query()["search_path"]
+	if len(legacySchemas) > 1 || (len(legacySchemas) == 1 && legacySchemas[0] == "") {
+		return DatabaseConfig{}, errors.New("DATABASE_URL search_path must contain exactly one schema name when present")
+	}
+	legacySchema := ""
+	if len(legacySchemas) == 1 {
+		legacySchema = legacySchemas[0]
+		if err := validateDatabaseSchema(legacySchema); err != nil {
+			return DatabaseConfig{}, fmt.Errorf("DATABASE_URL search_path: %w", err)
+		}
+	}
+	schema := os.Getenv("DATABASE_SCHEMA")
+	if schema != "" {
+		if err := validateDatabaseSchema(schema); err != nil {
+			return DatabaseConfig{}, fmt.Errorf("DATABASE_SCHEMA: %w", err)
+		}
+		if legacySchema != "" && legacySchema != schema {
+			return DatabaseConfig{}, errors.New("DATABASE_SCHEMA must match DATABASE_URL search_path during migration")
+		}
+	} else {
+		schema = legacySchema
+	}
+	if schema == "" {
+		return DatabaseConfig{}, errors.New("DATABASE_SCHEMA is required")
+	}
+	query := parsed.Query()
+	query.Del("search_path")
+	parsed.RawQuery = query.Encode()
+	return DatabaseConfig{URL: parsed.String(), Schema: schema}, nil
+}
+
+// LoadDatabaseURL returns the normalized connection URL without schema state.
+// New callers should use LoadDatabaseConfig so they also receive the schema.
 func LoadDatabaseURL() (string, error) {
+	databaseConfig, err := LoadDatabaseConfig()
+	return databaseConfig.URL, err
+}
+
+func loadDatabaseURL() (string, error) {
 	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
 		return validateDatabaseURL(databaseURL, "DATABASE_URL")
 	}
@@ -143,9 +199,15 @@ func LoadDatabaseURL() (string, error) {
 	}
 	query := databaseURL.Query()
 	query.Set("sslmode", sslMode)
-	query.Set("search_path", os.Getenv("DB_NAME"))
 	databaseURL.RawQuery = query.Encode()
 	return validateDatabaseURL(databaseURL.String(), "DATABASE_URL")
+}
+
+func validateDatabaseSchema(schema string) error {
+	if strings.TrimSpace(schema) != schema || !databaseSchemaPattern.MatchString(schema) {
+		return errors.New("must be a valid PostgreSQL schema name")
+	}
+	return nil
 }
 
 func validateDatabaseURL(databaseURL, name string) (string, error) {

@@ -12,6 +12,7 @@ require_text() {
 }
 
 for expected in \
+  '--env DATABASE_SCHEMA=billmesh' \
   '--env BILLMESH_ENVIRONMENT=test' \
   '--env RAZORPAY_BASE_URL=https://provider.invalid' \
   '--env RAZORPAY_KEY_ID=rzp_test_billmesh' \

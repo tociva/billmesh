@@ -11,6 +11,7 @@ import (
 
 func setRequiredProviderEnvironment(t *testing.T) {
 	t.Helper()
+	t.Setenv("DATABASE_SCHEMA", "billmesh")
 	setRazorpayEnvironment(t, "development", "rzp_test_billmesh")
 }
 
@@ -99,7 +100,8 @@ func TestLoadBuildsDatabaseURLFromComponents(t *testing.T) {
 	require.True(t, present)
 	require.Equal(t, "special/@ password", password)
 	require.Equal(t, "disable", parsed.Query().Get("sslmode"))
-	require.Equal(t, "billmesh_e2e", parsed.Query().Get("search_path"))
+	require.Empty(t, parsed.Query().Get("search_path"))
+	require.Equal(t, "billmesh", cfg.DatabaseSchema)
 }
 
 func TestLoadDatabaseURLTakesPrecedenceOverComponents(t *testing.T) {
@@ -110,6 +112,44 @@ func TestLoadDatabaseURLTakesPrecedenceOverComponents(t *testing.T) {
 	cfg, err := Load()
 	require.NoError(t, err)
 	require.Equal(t, "postgres://override.example/billmesh", cfg.DatabaseURL)
+}
+
+func TestLoadDatabaseConfigFallsBackToURLSearchPath(t *testing.T) {
+	t.Setenv("DATABASE_SCHEMA", "")
+	t.Setenv("DATABASE_URL", "postgres://database.example/billmesh?sslmode=require&search_path=billmesh_legacy")
+
+	cfg, err := LoadDatabaseConfig()
+	require.NoError(t, err)
+	require.Equal(t, "billmesh_legacy", cfg.Schema)
+	require.Equal(t, "postgres://database.example/billmesh?sslmode=require", cfg.URL)
+}
+
+func TestLoadDatabaseConfigRejectsSchemaMismatch(t *testing.T) {
+	t.Setenv("DATABASE_SCHEMA", "billmesh_dev")
+	t.Setenv("DATABASE_URL", "postgres://database.example/billmesh?search_path=billmesh_other")
+
+	_, err := LoadDatabaseConfig()
+	require.ErrorContains(t, err, "must match")
+}
+
+func TestLoadDatabaseConfigRequiresSchema(t *testing.T) {
+	t.Setenv("DATABASE_SCHEMA", "")
+	t.Setenv("DATABASE_URL", "postgres://database.example/billmesh")
+
+	_, err := LoadDatabaseConfig()
+	require.ErrorContains(t, err, "DATABASE_SCHEMA is required")
+}
+
+func TestLoadDatabaseConfigRejectsInvalidSchema(t *testing.T) {
+	for _, schema := range []string{"billmesh,public", " billmesh", "billmesh "} {
+		t.Run(schema, func(t *testing.T) {
+			t.Setenv("DATABASE_SCHEMA", schema)
+			t.Setenv("DATABASE_URL", "postgres://database.example/billmesh")
+
+			_, err := LoadDatabaseConfig()
+			require.ErrorContains(t, err, "valid PostgreSQL schema name")
+		})
+	}
 }
 
 func TestLoadRejectsInvalidDatabaseComponents(t *testing.T) {

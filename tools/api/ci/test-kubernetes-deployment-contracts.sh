@@ -67,6 +67,7 @@ grep -Fq 'target_environment: production' "$production_workflow" || fail 'produc
 grep -Fq 'description: Type DEPLOY PRODUCTION' "$production_workflow" || fail 'production deployment must request the production confirmation phrase'
 grep -Fq 'environment: billmesh-${{ inputs.target_environment }}-api' "$workflow" || fail 'deployment workflow must select the protected environment dynamically'
 grep -Fq 'deploy/environments/${TARGET_ENVIRONMENT}/api.values.yaml' "$workflow" || fail 'deployment workflow must select environment Helm values dynamically'
+grep -Fq 'DATABASE_SCHEMA: ${{ vars.DATABASE_SCHEMA }}' "$workflow" || fail 'deployment workflow must pass the application schema independently from DATABASE_URL'
 grep -Fq "expected_confirm='DEPLOY PRODUCTION'" "$workflow" || fail 'reusable deployment workflow must enforce the production confirmation phrase'
 grep -Fq 'environment: billmesh-${{ inputs.target_environment }}-api' "$rollback_workflow" || fail 'rollback workflow must select the protected environment dynamically'
 grep -Fq "expected_confirm='ROLLBACK PRODUCTION'" "$rollback_workflow" || fail 'production rollback requires a distinct confirmation phrase'

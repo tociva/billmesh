@@ -190,6 +190,7 @@ jobs:
       - name: Assemble validated application environment
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SCHEMA: ${{ vars.DATABASE_SCHEMA }}
           DELEGATION_ISSUER: ${{ vars.DELEGATION_ISSUER }}
           DELEGATION_DISCOVERY_URL: ${{ vars.DELEGATION_DISCOVERY_URL }}
           DELEGATION_AUDIENCE: ${{ vars.DELEGATION_AUDIENCE }}

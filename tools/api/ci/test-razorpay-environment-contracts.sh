@@ -14,6 +14,7 @@ write_base_environment() {
   cat >"$output" <<EOF
 BILLMESH_ENVIRONMENT=$environment
 DATABASE_URL=postgres://billmesh:secret@database.example:5432/billmesh
+DATABASE_SCHEMA=billmesh
 DELEGATION_ISSUER=https://auth.example/delegation
 DELEGATION_DISCOVERY_URL=https://auth.example/.well-known/delegation
 DELEGATION_AUDIENCE=https://api.example

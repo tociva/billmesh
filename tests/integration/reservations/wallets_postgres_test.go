@@ -21,7 +21,7 @@ func TestConcurrentReservationsCannotOverspend(t *testing.T) {
 		t.Fatal("DATABASE_URL is required for reservation integration tests")
 	}
 	ctx := context.Background()
-	pool, err := database.Open(ctx, url)
+	pool, err := database.Open(ctx, url, os.Getenv("DATABASE_SCHEMA"))
 	require.NoError(t, err)
 	defer pool.Close()
 	_, _ = pool.Exec(ctx, `TRUNCATE audit_log,invoice_lines,invoices,webhook_deliveries,outbox_events,credit_ledger,reservation_allocations,reservations,credit_grants,wallets,subscriptions,plans,products,account_links,billing_accounts CASCADE`)
@@ -63,7 +63,7 @@ func TestSettlementIsIdempotent(t *testing.T) {
 		t.Fatal("DATABASE_URL is required for reservation integration tests")
 	}
 	ctx := context.Background()
-	pool, err := database.Open(ctx, url)
+	pool, err := database.Open(ctx, url, os.Getenv("DATABASE_SCHEMA"))
 	require.NoError(t, err)
 	defer pool.Close()
 	var accountID, productID uuid.UUID

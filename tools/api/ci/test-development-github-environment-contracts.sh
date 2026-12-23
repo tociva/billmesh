@@ -36,6 +36,7 @@ CLOUDFLARE_ACCESS_CLIENT_ID=test-client.access
 CLOUDFLARE_ACCESS_CLIENT_SECRET=access-secret
 BILLMESH_ENVIRONMENT=development
 DATABASE_URL=postgres://billmesh:secret@database.example:5432/billmesh
+DATABASE_SCHEMA=billmesh_dev
 DELEGATION_ISSUER=https://auth.example/delegation
 DELEGATION_DISCOVERY_URL=https://auth.example/.well-known/delegation
 DELEGATION_AUDIENCE=https://api-dev.billme.sh
@@ -78,6 +79,8 @@ for expected in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
   grep -Eq "^${expected}=" "$output_dir/development-admin.secrets.env" || fail "$expected was not routed to admin secrets"
   ! grep -Eq "^${expected}=" "$output_dir/development-admin.vars.env" || fail "$expected leaked into admin variables"
 done
+grep -Fq 'DATABASE_SCHEMA=billmesh_dev' "$output_dir/billmesh-development-api.runtime.vars.env" || fail 'DATABASE_SCHEMA was not routed to API runtime variables'
+! grep -Fq 'DATABASE_SCHEMA=' "$output_dir/billmesh-development-api.runtime.secrets.env" || fail 'DATABASE_SCHEMA was incorrectly treated as a secret'
 pass 'complete development configuration generates separated admin variables and secrets'
 
 for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do

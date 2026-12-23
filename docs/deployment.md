@@ -648,7 +648,7 @@ in Stages 7 and 9 are present in the matching source:
 Populate every other required value independently in `tmp/development.env`
 and `tmp/production.env`. Remaining environment-specific values include:
 
-- database URLs and optional private CA Secret references;
+- database URLs, application schema names, and optional private CA Secret references;
 - IdNest Console/Admin client IDs and secrets;
 - session-encryption keys;
 - Cloudflare Pages project names and scoped API tokens;
@@ -714,6 +714,10 @@ before uploading the validated set.
 
 `DATABASE_URL` is used by the API, worker, and migration Job. Its role must have
 application data access and permission to apply every bundled migration.
+`DATABASE_SCHEMA` independently selects the application schema and must contain
+one normalized PostgreSQL identifier, such as `billmesh_dev`. Do not add a new
+`search_path` parameter to `DATABASE_URL`; it is accepted only as a temporary
+compatibility fallback and must match `DATABASE_SCHEMA` when both are present.
 
 If PostgreSQL uses a private CA, create the CA Secret in the selected namespace
 and set `POSTGRES_CA_SECRET_NAME` and `POSTGRES_CA_SECRET_KEY`. Add the chart

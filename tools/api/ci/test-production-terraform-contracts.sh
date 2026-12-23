@@ -65,6 +65,7 @@ PATH="$temporary_dir/bin:$PATH" "$bootstrap" "$temporary_dir/production.env" "$t
 require_text "$temporary_dir/production.env" 'AWS_ACCOUNT_ID=123456789012'
 require_text "$temporary_dir/production.env" 'AWS_DEPLOY_ROLE_ARN=arn:aws:iam::123456789012:role/billmesh-api-production-deploy'
 require_text "$temporary_dir/production.env" 'DATABASE_URL=<to-be-filled>'
+require_text "$temporary_dir/production.env" 'DATABASE_SCHEMA=billmesh_prod'
 forbid_text "$temporary_dir/production.env" 'AWS_BUILD_ROLE_ARN='
 
 duplicate_env=$temporary_dir/production-duplicate.env

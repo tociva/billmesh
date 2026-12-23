@@ -43,7 +43,7 @@ func run() error {
 		return err
 	}
 	if os.Args[1] == "migrate" {
-		databaseURL, err := config.LoadDatabaseURL()
+		databaseConfig, err := config.LoadDatabaseConfig()
 		if err != nil {
 			return err
 		}
@@ -53,7 +53,7 @@ func run() error {
 		if len(os.Args) > 2 {
 			command = os.Args[2]
 		}
-		return database.Migrate(ctx, databaseURL, command)
+		return database.Migrate(ctx, databaseConfig.URL, databaseConfig.Schema, command)
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -66,7 +66,7 @@ func run() error {
 			return err
 		}
 	}
-	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	pool, err := database.Open(ctx, cfg.DatabaseURL, cfg.DatabaseSchema)
 	if err != nil {
 		return err
 	}

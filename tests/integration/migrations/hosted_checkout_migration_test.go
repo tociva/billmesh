@@ -41,7 +41,7 @@ func TestBillmeshBaselineFromFreshDatabase(t *testing.T) {
 		}
 	})
 
-	require.NoError(t, database.Migrate(ctx, temporaryURL, "up"))
+	require.NoError(t, database.Migrate(ctx, temporaryURL, schema, "up"))
 
 	pool, err := pgxpool.New(ctx, temporaryURL)
 	require.NoError(t, err)

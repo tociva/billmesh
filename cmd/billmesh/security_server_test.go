@@ -87,6 +87,7 @@ func TestSecurityAPIRequiresBFFCredentials(t *testing.T) {
 
 func setRequiredCheckoutEnvironment(t *testing.T) {
 	t.Helper()
+	t.Setenv("DATABASE_SCHEMA", "billmesh")
 	t.Setenv("BILLMESH_ENVIRONMENT", "development")
 	t.Setenv("RAZORPAY_BASE_URL", "https://api.razorpay.com")
 	t.Setenv("RAZORPAY_KEY_ID", "rzp_test_billmesh")
