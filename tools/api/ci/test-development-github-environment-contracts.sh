@@ -66,7 +66,7 @@ API_BASE_URL=https://api-dev.billme.sh/api/v1
 ADMIN_PUBLIC_URL=https://admin-dev.billme.sh
 CF_WORKER_NAME=admin-billmesh-ui-dev
 CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
-CLOUDFLARE_API_TOKEN=test_cloudflare_api_token_1234567890
+CLOUDFLARE_ADMIN_WORKER_API_TOKEN=test_cloudflare_api_token_1234567890
 EOF
 chmod 600 "$valid_env"
 
@@ -83,7 +83,7 @@ grep -Fq 'DATABASE_SCHEMA=billmesh_dev' "$output_dir/billmesh-development-api.ru
 ! grep -Fq 'DATABASE_SCHEMA=' "$output_dir/billmesh-development-api.runtime.secrets.env" || fail 'DATABASE_SCHEMA was incorrectly treated as a secret'
 pass 'complete development configuration generates separated admin variables and secrets'
 
-for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_WORKER_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_WORKER_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_ADMIN_WORKER_API_TOKEN; do
   incomplete=$temporary_dir/missing-$missing.env
   awk -v key="$missing" 'index($0, key "=") != 1' "$valid_env" >"$incomplete"
   chmod 600 "$incomplete"
