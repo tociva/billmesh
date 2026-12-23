@@ -5,14 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
     <meta name="color-scheme" content="light">
     <meta name="billmesh-release" content="{{.ReleaseID}}">
-    <title>{{.ResultTitle}} · Billmesh</title>
+    <title>{{.ResultTitle}} · {{.BrandName}}</title>
     <link rel="stylesheet" href="/assets/checkout.css">
     <script type="module" src="/assets/checkout-result.js"></script>
   </head>
   <body>
-    <main id="checkout-result" class="checkout-shell" data-auto-return="true">
+    <main id="checkout-result" class="checkout-shell" data-auto-return="true" data-accent="{{.AccentColor}}">
       <section class="checkout-card" aria-labelledby="checkout-title">
-        <p class="eyebrow">Billmesh secure checkout</p>
+        {{if .LogoURL}}<img id="merchant-logo" class="merchant-logo" src="{{.LogoURL}}" alt="">{{end}}
+        <p class="merchant-name">{{.BrandName}}</p>
+        <p class="eyebrow">Secure payment</p>
         <h1 id="checkout-title">{{.ResultTitle}}</h1>
         <p class="status status-success">{{.ResultMessage}}</p>
         <p id="return-countdown" class="description" aria-live="polite">Returning in 3 seconds…</p>

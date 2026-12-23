@@ -40,6 +40,110 @@
                 (valueChange)="updateText(form.controls.description, $event)"
               />
             </label>
+            <fieldset class="policy-group" formGroupName="checkoutBranding">
+              <legend>Checkout branding</legend>
+              <p class="field-help">
+                These details identify the application on hosted checkout and
+                supported payment-provider screens.
+              </p>
+              <label>
+                <span>Application display name</span>
+                <tng-input
+                  tngAngularForms
+                  formControlName="displayName"
+                  ariaLabel="Checkout application display name"
+                  autocomplete="organization"
+                  fullWidth
+                />
+                <small class="field-help"
+                  >Leave empty to use the product name.</small
+                >
+              </label>
+              <label>
+                <span>Logo URL</span>
+                <tng-input
+                  tngAngularForms
+                  formControlName="logoUrl"
+                  ariaLabel="Checkout logo URL"
+                  autocomplete="url"
+                  placeholder="https://assets.example.com/logo.svg"
+                  fullWidth
+                />
+                @if (
+                  form.controls.checkoutBranding.controls.logoUrl.invalid &&
+                  form.controls.checkoutBranding.controls.logoUrl.touched
+                ) {
+                  <small class="field-error"
+                    >Use an absolute HTTPS logo URL.</small
+                  >
+                }
+              </label>
+              <label>
+                <span>Accent colour</span>
+                <tng-input
+                  tngAngularForms
+                  formControlName="accentColor"
+                  ariaLabel="Checkout accent colour"
+                  autocomplete="off"
+                  placeholder="#3157D5"
+                  fullWidth
+                />
+                @if (
+                  form.controls.checkoutBranding.controls.accentColor.invalid &&
+                  form.controls.checkoutBranding.controls.accentColor.touched
+                ) {
+                  @if (
+                    form.controls.checkoutBranding.controls.accentColor
+                      .errors?.['checkoutAccentContrast']
+                  ) {
+                    <small class="field-error"
+                      >Choose a colour with at least 3:1 contrast against
+                      white.</small
+                    >
+                  } @else {
+                    <small class="field-error"
+                      >Use a six-digit hexadecimal colour.</small
+                    >
+                  }
+                }
+              </label>
+              <div
+                class="checkout-brand-preview"
+                [style.--checkout-preview-accent]="
+                  form.controls.checkoutBranding.controls.accentColor.valid
+                    ? form.controls.checkoutBranding.controls.accentColor.value
+                    : '#3157D5'
+                "
+                [style.--checkout-preview-foreground]="
+                  checkoutAccentForeground(
+                    form.controls.checkoutBranding.controls.accentColor.valid
+                      ? form.controls.checkoutBranding.controls.accentColor
+                          .value
+                      : '#3157D5'
+                  )
+                "
+                aria-label="Checkout branding preview"
+              >
+                @if (
+                  form.controls.checkoutBranding.controls.logoUrl.valid &&
+                  form.controls.checkoutBranding.controls.logoUrl.value
+                ) {
+                  <img
+                    [src]="
+                      form.controls.checkoutBranding.controls.logoUrl.value
+                    "
+                    alt=""
+                  />
+                }
+                <strong>{{
+                  form.controls.checkoutBranding.controls.displayName.value ||
+                    form.controls.name.value ||
+                    'Application'
+                }}</strong>
+                <span>Secure checkout</span>
+                <button type="button" tabindex="-1">Continue to payment</button>
+              </div>
+            </fieldset>
             <fieldset class="policy-group" formGroupName="delegatedAccess">
               <legend>Delegated access</legend>
               <div class="delegation-section-heading">

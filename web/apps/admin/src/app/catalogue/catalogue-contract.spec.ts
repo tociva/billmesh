@@ -195,13 +195,18 @@ describe('CatalogueAdminService', () => {
 
   it('exports, validates, and atomically imports catalogue transfers', () => {
     const transfer: CatalogueTransfer = {
-      schema_version: 4,
+      schema_version: 5,
       exported_at: '2026-10-09T00:00:00.000Z',
       products: [
         {
           slug: 'daybook',
           name: 'Daybook',
           description: 'Daybook catalogue',
+          checkout_branding: {
+            display_name: 'Daybook',
+            logo_url: null,
+            accent_color: '#3157D5',
+          },
           entitlement_schema: { fields: [] },
           billing_policy: DEFAULT_BILLING_POLICY,
           active: true,
@@ -239,7 +244,7 @@ describe('CatalogueAdminService', () => {
     );
     validateRequest.flush({
       valid: true,
-      schema_version: 4,
+      schema_version: 5,
       products: 1,
       plans: 0,
       credit_packs: 0,
@@ -258,7 +263,7 @@ describe('CatalogueAdminService', () => {
       'admin-csrf',
     );
     importRequest.flush({
-      schema_version: 4,
+      schema_version: 5,
       products: 1,
       plans: 0,
       credit_packs: 0,

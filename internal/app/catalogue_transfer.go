@@ -17,7 +17,7 @@ import (
 	"github.com/tociva/billmesh/internal/products"
 )
 
-const catalogueTransferSchemaVersion = 4
+const catalogueTransferSchemaVersion = 5
 
 type catalogueTransfer struct {
 	SchemaVersion int                        `json:"schema_version"`
@@ -29,6 +29,7 @@ type catalogueTransferProduct struct {
 	Slug                   string                                     `json:"slug"`
 	Name                   string                                     `json:"name"`
 	Description            string                                     `json:"description"`
+	CheckoutBranding       products.CheckoutBranding                  `json:"checkout_branding"`
 	EntitlementSchema      products.EntitlementSchema                 `json:"entitlement_schema"`
 	BillingPolicy          products.BillingPolicy                     `json:"billing_policy"`
 	Active                 *bool                                      `json:"active"`
@@ -117,7 +118,7 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 
 	transfer := catalogueTransfer{SchemaVersion: catalogueTransferSchemaVersion, ExportedAt: time.Now().UTC(), Products: []catalogueTransferProduct{}}
-	rows, err := tx.Query(r.Context(), `SELECT id,slug,name,description,entitlement_schema,billing_policy,active FROM products ORDER BY slug,id`)
+	rows, err := tx.Query(r.Context(), `SELECT id,slug,name,description,checkout_branding,entitlement_schema,billing_policy,active FROM products ORDER BY slug,id`)
 	if err != nil {
 		writeDBError(w, err)
 		return
@@ -130,11 +131,12 @@ func (a *API) exportCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item exportedProduct
 		var active bool
-		if err := rows.Scan(&item.id, &item.value.Slug, &item.value.Name, &item.value.Description, &item.value.EntitlementSchema, &item.value.BillingPolicy, &active); err != nil {
+		if err := rows.Scan(&item.id, &item.value.Slug, &item.value.Name, &item.value.Description, &item.value.CheckoutBranding, &item.value.EntitlementSchema, &item.value.BillingPolicy, &active); err != nil {
 			rows.Close()
 			writeDBError(w, err)
 			return
 		}
+		item.value.CheckoutBranding = products.NormalizeCheckoutBranding(item.value.Name, item.value.CheckoutBranding)
 		item.value.Active = boolValue(active)
 		item.value.Plans = []catalogueTransferPlan{}
 		item.value.CreditPacks = []catalogueTransferCreditPack{}
@@ -295,9 +297,10 @@ func (a *API) importCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			var productID uuid.UUID
-			if err := tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,description,entitlement_schema,billing_policy,active)
-				VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, strings.TrimSpace(product.Slug), strings.TrimSpace(product.Name), strings.TrimSpace(product.Description),
-				product.EntitlementSchema, product.BillingPolicy, *product.Active).Scan(&productID); err != nil {
+			branding := products.NormalizeCheckoutBranding(product.Name, product.CheckoutBranding)
+			if err := tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,description,checkout_branding,entitlement_schema,billing_policy,active)
+				VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, strings.TrimSpace(product.Slug), strings.TrimSpace(product.Name), strings.TrimSpace(product.Description),
+				branding, product.EntitlementSchema, product.BillingPolicy, *product.Active).Scan(&productID); err != nil {
 				if isUniqueViolation(err) {
 					validation.Issues = []catalogueTransferIssue{transferIssue(productPath+"/slug", "product_slug_conflict", fmt.Sprintf("Product slug %q already exists.", product.Slug))}
 					validation.Valid = false
@@ -307,7 +310,7 @@ func (a *API) importCatalogueTransfer(w http.ResponseWriter, r *http.Request) {
 			}
 			result.Products++
 			if err := a.writeCatalogueAudit(r.Context(), tx, "product.import", "product", productID, nil, map[string]any{
-				"id": productID, "slug": product.Slug, "name": product.Name, "description": product.Description, "active": *product.Active,
+				"id": productID, "slug": product.Slug, "name": product.Name, "description": product.Description, "checkout_branding": branding, "active": *product.Active,
 				"entitlement_schema": product.EntitlementSchema, "billing_policy": product.BillingPolicy,
 			}); err != nil {
 				return err
@@ -470,8 +473,8 @@ func catalogueTransferConflictsWithQuery(ctx context.Context, q catalogueTransfe
 
 func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffectiveFrom time.Time) catalogueTransferValidation {
 	result := catalogueTransferValidation{SchemaVersion: transfer.SchemaVersion, Products: len(transfer.Products), Issues: []catalogueTransferIssue{}}
-	if transfer.SchemaVersion != 1 && transfer.SchemaVersion != 2 && transfer.SchemaVersion != 3 && transfer.SchemaVersion != catalogueTransferSchemaVersion {
-		result.Issues = append(result.Issues, transferIssue("/schema_version", "unsupported_schema_version", "Catalogue schema_version must be 1, 2, 3, or 4."))
+	if transfer.SchemaVersion != 1 && transfer.SchemaVersion != 2 && transfer.SchemaVersion != 3 && transfer.SchemaVersion != 4 && transfer.SchemaVersion != catalogueTransferSchemaVersion {
+		result.Issues = append(result.Issues, transferIssue("/schema_version", "unsupported_schema_version", "Catalogue schema_version must be 1, 2, 3, 4, or 5."))
 	}
 	if len(transfer.Products) == 0 {
 		result.Issues = append(result.Issues, transferIssue("/products", "empty_catalogue", "products must contain at least one product."))
@@ -480,7 +483,7 @@ func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffect
 	seenDelegationClients := map[string]string{}
 	for productIndex, product := range transfer.Products {
 		path := fmt.Sprintf("/products/%d", productIndex)
-		if transfer.SchemaVersion == catalogueTransferSchemaVersion {
+		if transfer.SchemaVersion >= 3 {
 			if product.Plans == nil {
 				result.Issues = append(result.Issues, transferIssue(path+"/plans", "required_array", "plans must be an array."))
 			}
@@ -490,13 +493,20 @@ func validateCatalogueTransferDocument(transfer catalogueTransfer, defaultEffect
 			if product.DelegatedAccess == nil {
 				result.Issues = append(result.Issues, transferIssue(path+"/delegated_access", "required_array", "delegated_access must be an array."))
 			}
-			if product.CheckoutConfigurations == nil {
-				result.Issues = append(result.Issues, transferIssue(path+"/checkout_configurations", "required_array", "checkout_configurations must be an array."))
-			}
+		}
+		if transfer.SchemaVersion >= 4 && product.CheckoutConfigurations == nil {
+			result.Issues = append(result.Issues, transferIssue(path+"/checkout_configurations", "required_array", "checkout_configurations must be an array."))
 		}
 		slug := strings.TrimSpace(product.Slug)
 		if err := products.ValidateProduct(slug, product.Name, product.Description); err != nil {
 			result.Issues = append(result.Issues, transferIssue(path, "invalid_product", err.Error()))
+		}
+		if err := products.ValidateCheckoutBranding(product.Name, product.CheckoutBranding); err != nil {
+			result.Issues = append(result.Issues, transferIssue(path+"/checkout_branding", "invalid_checkout_branding", err.Error()))
+		}
+		if transfer.SchemaVersion == catalogueTransferSchemaVersion &&
+			(strings.TrimSpace(product.CheckoutBranding.DisplayName) == "" || strings.TrimSpace(product.CheckoutBranding.AccentColor) == "") {
+			result.Issues = append(result.Issues, transferIssue(path+"/checkout_branding", "required_checkout_branding", "schema version 5 requires display_name and accent_color."))
 		}
 		if seenProducts[slug] {
 			result.Issues = append(result.Issues, transferIssue(path+"/slug", "duplicate_product_slug", fmt.Sprintf("Product slug %q is duplicated.", slug)))

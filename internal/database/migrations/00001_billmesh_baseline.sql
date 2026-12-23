@@ -1218,10 +1218,12 @@ CREATE TABLE {{schema}}.products (
     entitlement_schema_version bigint DEFAULT 1 NOT NULL,
     billing_policy jsonb DEFAULT '{"checkout": {"confirmation": "webhook", "presentation": "modal", "recurring_mandate": false, "allowed_redirect_origins": []}, "customer": {"scope": "identity", "free_allowance": 1, "ownership_change": "retain", "ownership_transfer": "unsupported", "ineligible_owner_action": "require_paid_checkout"}, "catalogue": {"access": "application_token", "trial_days": 0, "trial_enabled": false, "trial_conversion": "expire", "presentation_fields": ["description", "price", "entitlements", "availability"], "required_before_account": false}, "lifecycle": {"dunning": "grace_period", "renewal": "manual", "downgrade": "period_end", "expiration": "cancel", "over_limit": "block_new", "free_to_paid": "immediate_after_capture", "paid_to_paid": "checkout", "reactivation": "new_transition", "grace_period_days": 3, "refund_entitlements": "revoke", "cancellation_default": "period_end", "allow_immediate_cancel": true, "chargeback_entitlements": "revoke", "immediate_cancel_refund": "none", "allow_cancellation_withdraw": false}, "onboarding": {"initial_plan": "explicit_transition", "ineligible_action": "require_paid_checkout", "deletion_retention": "retain", "allow_without_subscription": true}, "projection": {"fresh_seconds": 300, "refresh_seconds": 60, "degraded_seconds": 0, "fail_closed_operations": ["subscription_change", "credit_purchase", "limit_increase"], "reconciliation_seconds": 300}, "schema_version": 1}'::jsonb NOT NULL,
     billing_policy_version bigint DEFAULT 1 NOT NULL,
+    checkout_branding jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT products_billing_policy_object CHECK ((jsonb_typeof(billing_policy) = 'object'::text)),
     CONSTRAINT products_billing_policy_version_check CHECK ((billing_policy_version > 0)),
     CONSTRAINT products_entitlement_schema_object CHECK ((jsonb_typeof(entitlement_schema) = 'object'::text)),
     CONSTRAINT products_entitlement_schema_version_check CHECK ((entitlement_schema_version > 0)),
+    CONSTRAINT products_checkout_branding_object CHECK ((jsonb_typeof(checkout_branding) = 'object'::text)),
     CONSTRAINT products_version_check CHECK ((version > 0))
 );
 

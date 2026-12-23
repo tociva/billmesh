@@ -15,6 +15,11 @@ const product: Product = {
   slug: 'invoice-api',
   name: 'Invoice API',
   description: 'Invoice automation',
+  checkout_branding: {
+    display_name: 'Invoice API',
+    logo_url: null,
+    accent_color: '#3157D5',
+  },
   entitlement_schema: { fields: [] },
   entitlement_schema_version: 1,
   billing_policy: DEFAULT_BILLING_POLICY,
@@ -71,7 +76,7 @@ describe('catalogue JSON transfer', () => {
       new Date('2026-10-06T00:00:00Z'),
     );
 
-    expect(transfer.schema_version).toBe(4);
+    expect(transfer.schema_version).toBe(5);
     expect(transfer.exported_at).toBe('2026-10-06T00:00:00.000Z');
     expect(catalogueTransferPlanCount(transfer)).toBe(1);
     expect(catalogueTransferCheckoutConfigurationCount(transfer)).toBe(1);
@@ -118,7 +123,8 @@ describe('catalogue JSON transfer', () => {
             ([key]) =>
               key !== 'credit_packs' &&
               key !== 'delegated_access' &&
-              key !== 'checkout_configurations',
+              key !== 'checkout_configurations' &&
+              key !== 'checkout_branding',
           ),
         ),
       ),
@@ -130,6 +136,11 @@ describe('catalogue JSON transfer', () => {
     expect(parsed.products[0]?.credit_packs).toEqual([]);
     expect(parsed.products[0]?.delegated_access).toEqual([]);
     expect(parsed.products[0]?.checkout_configurations).toEqual([]);
+    expect(parsed.products[0]?.checkout_branding).toEqual({
+      display_name: product.name,
+      logo_url: null,
+      accent_color: '#3157D5',
+    });
   });
 
   it('accepts schema v3 without checkout configurations', () => {
@@ -156,6 +167,7 @@ describe('catalogue JSON transfer', () => {
     const exported = buildCatalogueTransfer([{ product, plans: [plan] }]);
     const invalid = {
       ...exported,
+      schema_version: 4,
       products: exported.products.map((item) =>
         Object.fromEntries(
           Object.entries(item).filter(

@@ -18,15 +18,16 @@ import (
 )
 
 type creditPackCheckoutSpec struct {
-	ID           uuid.UUID
-	ProductID    uuid.UUID
-	ProductName  string
-	Name         string
-	Credits      int64
-	AmountMinor  int64
-	Currency     string
-	ValidityDays *int
-	Policy       products.BillingPolicy
+	ID               uuid.UUID
+	ProductID        uuid.UUID
+	ProductName      string
+	CheckoutBranding products.CheckoutBranding
+	Name             string
+	Credits          int64
+	AmountMinor      int64
+	Currency         string
+	ValidityDays     *int
+	Policy           products.BillingPolicy
 }
 
 func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
@@ -67,10 +68,10 @@ func (a *API) createCreditPackPurchase(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var pack creditPackCheckoutSpec
-	err = a.pool.QueryRow(r.Context(), `SELECT cp.id,cp.product_id,p.name,cp.name,cp.credits,cp.price_minor,cp.currency,cp.validity_days,p.billing_policy
+	err = a.pool.QueryRow(r.Context(), `SELECT cp.id,cp.product_id,p.name,p.checkout_branding,cp.name,cp.credits,cp.price_minor,cp.currency,cp.validity_days,p.billing_policy
 		FROM credit_packs cp JOIN products p ON p.id=cp.product_id
 		WHERE cp.id=$1 AND cp.active AND p.active`, in.CreditPackID).Scan(
-		&pack.ID, &pack.ProductID, &pack.ProductName, &pack.Name, &pack.Credits, &pack.AmountMinor,
+		&pack.ID, &pack.ProductID, &pack.ProductName, &pack.CheckoutBranding, &pack.Name, &pack.Credits, &pack.AmountMinor,
 		&pack.Currency, &pack.ValidityDays, &pack.Policy)
 	if err != nil {
 		writeCodedError(w, http.StatusBadRequest, "credit_pack_unavailable", "credit pack is not available")

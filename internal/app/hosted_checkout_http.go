@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/tociva/billmesh/internal/checkout"
+	"github.com/tociva/billmesh/internal/products"
 )
 
 type hostedCheckoutSessionRow struct {
@@ -33,12 +34,12 @@ type hostedCheckoutSessionRow struct {
 }
 
 type hostedCheckoutSessionView struct {
-	State       checkout.Status `json:"state"`
-	ExpiresAt   time.Time       `json:"expires_at"`
-	SuccessURL  string          `json:"success_url"`
-	CancelURL   string          `json:"cancel_url"`
-	FailureCode *string         `json:"failure_code"`
-	Display     map[string]any  `json:"display"`
+	State       checkout.Status       `json:"state"`
+	ExpiresAt   time.Time             `json:"expires_at"`
+	SuccessURL  string                `json:"success_url"`
+	CancelURL   string                `json:"cancel_url"`
+	FailureCode *string               `json:"failure_code"`
+	Display     hostedCheckoutDisplay `json:"display"`
 }
 
 func (a *API) hostedCheckoutHTTP(next http.Handler) http.Handler {
@@ -129,8 +130,12 @@ func checkoutRequestMatchesBaseURL(r *http.Request, baseURL string) bool {
 }
 
 func (row hostedCheckoutSessionRow) view() (hostedCheckoutSessionView, error) {
-	display := map[string]any{}
+	display := hostedCheckoutDisplay{}
 	if err := json.Unmarshal(row.branding, &display); err != nil {
+		return hostedCheckoutSessionView{}, err
+	}
+	display.Merchant = products.NormalizeCheckoutBranding(display.ProductName, display.Merchant)
+	if err := products.ValidateCheckoutBranding(display.ProductName, display.Merchant); err != nil {
 		return hostedCheckoutSessionView{}, err
 	}
 	state := checkout.Status(row.state)
@@ -215,7 +220,24 @@ func (a *API) launchHostedCheckoutSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	launch, err := a.hostedCheckout.provider.PrepareLaunch(r.Context(), checkout.LaunchRequest{SessionID: row.id, ObjectReference: object.ObjectReference})
+	view, err := row.view()
+	if err != nil {
+		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "secure checkout is unavailable")
+		return
+	}
+	logoURL := ""
+	if view.Display.Merchant.LogoURL != nil {
+		logoURL = *view.Display.Merchant.LogoURL
+	}
+	launch, err := a.hostedCheckout.provider.PrepareLaunch(r.Context(), checkout.LaunchRequest{
+		SessionID: row.id, ObjectReference: object.ObjectReference,
+		Presentation: checkout.LaunchPresentation{
+			DisplayName: view.Display.Merchant.DisplayName,
+			LogoURL:     logoURL,
+			AccentColor: view.Display.Merchant.AccentColor,
+			Description: view.Display.ItemName,
+		},
+	})
 	if err != nil {
 		a.metrics.checkoutSession(row.purpose, "failed")
 		writeCodedError(w, http.StatusServiceUnavailable, "checkout_unavailable", "payment provider is unavailable")

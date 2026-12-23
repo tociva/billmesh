@@ -10,6 +10,11 @@ const product: Product = {
   slug: 'invoice-api',
   name: '<script>Invoice API</script>',
   description: '<img src=x onerror=alert(1)>',
+  checkout_branding: {
+    display_name: 'Invoice API',
+    logo_url: null,
+    accent_color: '#3157D5',
+  },
   entitlement_schema: { fields: [] },
   entitlement_schema_version: 1,
   billing_policy: DEFAULT_BILLING_POLICY,

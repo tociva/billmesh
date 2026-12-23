@@ -37,7 +37,7 @@ func TestCheckoutWebHostRoutingAndRuntimeConfiguration(t *testing.T) {
 	_, handler, _ := configuredCheckoutWebAPI(t)
 
 	page := checkoutRequest(handler, http.MethodGet, "checkout.billme.sh", "/return-unavailable")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Billmesh secure checkout") ||
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Secure checkout") ||
 		!strings.Contains(page.Body.String(), "/assets/checkout.css") {
 		t.Fatalf("checkout page status=%d body=%s", page.Code, page.Body.String())
 	}
@@ -108,6 +108,7 @@ func TestCheckoutWebConfigurationDoesNotRequireOneGlobalCheckoutHost(t *testing.
 
 func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
 	scripts := map[string][]string{
+		"checkout-brand.js":      {"--checkout-accent", "--checkout-accent-foreground", "merchant-logo"},
 		"checkout-common.js":     {"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`", "requires_payment", "completed", "failed", "cancelled", "expired", "watchTerminalState"},
 		"checkout-launch.js":     {"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "dataset.autoLaunch", "showFallback", "watchForServerCompletion"},
 		"checkout-processing.js": {"Waiting for secure server confirmation", "watchTerminalState", "terminal.page", "return-link", "returnLink.hidden = busy"},

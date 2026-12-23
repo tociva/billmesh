@@ -22,6 +22,7 @@ type productRecord struct {
 	Slug                     string                     `json:"slug"`
 	Name                     string                     `json:"name"`
 	Description              string                     `json:"description"`
+	CheckoutBranding         products.CheckoutBranding  `json:"checkout_branding"`
 	EntitlementSchema        products.EntitlementSchema `json:"entitlement_schema"`
 	EntitlementSchemaVersion int64                      `json:"entitlement_schema_version"`
 	BillingPolicy            products.BillingPolicy     `json:"billing_policy"`
@@ -79,7 +80,7 @@ func (a *API) requireCatalogueAdmin(action, resourceType string, next http.Handl
 func productState(value productRecord) map[string]any {
 	return map[string]any{
 		"id": value.ID, "slug": value.Slug, "name": value.Name,
-		"description": value.Description, "entitlement_schema": value.EntitlementSchema,
+		"description": value.Description, "checkout_branding": value.CheckoutBranding, "entitlement_schema": value.EntitlementSchema,
 		"entitlement_schema_version": value.EntitlementSchemaVersion,
 		"billing_policy":             value.BillingPolicy, "billing_policy_version": value.BillingPolicyVersion,
 		"active": value.Active, "version": value.Version,
@@ -169,6 +170,7 @@ func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 		Slug              string                                `json:"slug"`
 		Name              string                                `json:"name"`
 		Description       string                                `json:"description"`
+		CheckoutBranding  products.CheckoutBranding             `json:"checkout_branding"`
 		EntitlementSchema products.EntitlementSchema            `json:"entitlement_schema"`
 		BillingPolicy     *products.BillingPolicy               `json:"billing_policy"`
 		DelegatedAccess   []productDelegationConfigurationInput `json:"delegated_access"`
@@ -179,10 +181,15 @@ func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 	in.Slug = strings.TrimSpace(in.Slug)
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
+	in.CheckoutBranding = products.NormalizeCheckoutBranding(in.Name, in.CheckoutBranding)
 	if in.EntitlementSchema.Fields == nil {
 		in.EntitlementSchema.Fields = []products.EntitlementField{}
 	}
 	if err := products.ValidateProduct(in.Slug, in.Name, in.Description); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := products.ValidateCheckoutBranding(in.Name, in.CheckoutBranding); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -206,9 +213,9 @@ func (a *API) createProduct(w http.ResponseWriter, r *http.Request) {
 	in.DelegatedAccess = normalizedDelegatedAccess
 	var created productRecord
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,description,entitlement_schema,billing_policy)
-			VALUES($1,$2,$3,$4,$5) RETURNING id,slug,name,description,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at`,
-			in.Slug, in.Name, in.Description, in.EntitlementSchema, billingPolicy).Scan(&created.ID, &created.Slug, &created.Name, &created.Description,
+		if err := tx.QueryRow(r.Context(), `INSERT INTO products(slug,name,description,checkout_branding,entitlement_schema,billing_policy)
+			VALUES($1,$2,$3,$4,$5,$6) RETURNING id,slug,name,description,checkout_branding,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at`,
+			in.Slug, in.Name, in.Description, in.CheckoutBranding, in.EntitlementSchema, billingPolicy).Scan(&created.ID, &created.Slug, &created.Name, &created.Description, &created.CheckoutBranding,
 			&created.EntitlementSchema, &created.EntitlementSchemaVersion, &created.BillingPolicy, &created.BillingPolicyVersion,
 			&created.Active, &created.Version, &created.CreatedAt, &created.UpdatedAt); err != nil {
 			return err
@@ -257,7 +264,7 @@ func (a *API) listAdminProducts(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT id,slug,name,description,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at
+	rows, err := a.pool.Query(r.Context(), `SELECT id,slug,name,description,checkout_branding,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at
 		FROM products
 		WHERE ($1='' OR slug ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%' OR description ILIKE '%' || $1 || '%')
 		AND ($2='all' OR ($2='active' AND active) OR ($2 IN ('archived','inactive') AND NOT active))
@@ -270,11 +277,12 @@ func (a *API) listAdminProducts(w http.ResponseWriter, r *http.Request) {
 	items := []productRecord{}
 	for rows.Next() {
 		var item productRecord
-		if err := rows.Scan(&item.ID, &item.Slug, &item.Name, &item.Description, &item.EntitlementSchema, &item.EntitlementSchemaVersion,
+		if err := rows.Scan(&item.ID, &item.Slug, &item.Name, &item.Description, &item.CheckoutBranding, &item.EntitlementSchema, &item.EntitlementSchemaVersion,
 			&item.BillingPolicy, &item.BillingPolicyVersion, &item.Active, &item.Version, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			writeDBError(w, err)
 			return
 		}
+		item.CheckoutBranding = products.NormalizeCheckoutBranding(item.Name, item.CheckoutBranding)
 		items = append(items, item)
 	}
 	writeJSON(w, http.StatusOK, cataloguePageResponse[productRecord]{
@@ -289,13 +297,14 @@ func (a *API) getAdminProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var item productRecord
-	err = a.pool.QueryRow(r.Context(), `SELECT id,slug,name,description,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at FROM products WHERE id=$1`, id).
-		Scan(&item.ID, &item.Slug, &item.Name, &item.Description, &item.EntitlementSchema, &item.EntitlementSchemaVersion,
+	err = a.pool.QueryRow(r.Context(), `SELECT id,slug,name,description,checkout_branding,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at FROM products WHERE id=$1`, id).
+		Scan(&item.ID, &item.Slug, &item.Name, &item.Description, &item.CheckoutBranding, &item.EntitlementSchema, &item.EntitlementSchemaVersion,
 			&item.BillingPolicy, &item.BillingPolicyVersion, &item.Active, &item.Version, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		writeDBError(w, err)
 		return
 	}
+	item.CheckoutBranding = products.NormalizeCheckoutBranding(item.Name, item.CheckoutBranding)
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -308,6 +317,7 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name              *string                                `json:"name"`
 		Description       *string                                `json:"description"`
+		CheckoutBranding  *products.CheckoutBranding             `json:"checkout_branding"`
 		EntitlementSchema *products.EntitlementSchema            `json:"entitlement_schema"`
 		BillingPolicy     *products.BillingPolicy                `json:"billing_policy"`
 		Active            *bool                                  `json:"active"`
@@ -338,8 +348,8 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 	var updated productRecord
 	err = pgx.BeginFunc(r.Context(), a.pool, func(tx pgx.Tx) error {
 		var before productRecord
-		if err := tx.QueryRow(r.Context(), `SELECT id,slug,name,description,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at FROM products WHERE id=$1 FOR UPDATE`, id).
-			Scan(&before.ID, &before.Slug, &before.Name, &before.Description, &before.EntitlementSchema, &before.EntitlementSchemaVersion,
+		if err := tx.QueryRow(r.Context(), `SELECT id,slug,name,description,checkout_branding,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at FROM products WHERE id=$1 FOR UPDATE`, id).
+			Scan(&before.ID, &before.Slug, &before.Name, &before.Description, &before.CheckoutBranding, &before.EntitlementSchema, &before.EntitlementSchemaVersion,
 				&before.BillingPolicy, &before.BillingPolicyVersion, &before.Active, &before.Version, &before.CreatedAt, &before.UpdatedAt); err != nil {
 			return err
 		}
@@ -351,6 +361,7 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 		active := before.Active
 		entitlementSchema := before.EntitlementSchema
 		billingPolicy := before.BillingPolicy
+		checkoutBranding := before.CheckoutBranding
 		if in.Name != nil {
 			name = strings.TrimSpace(*in.Name)
 		}
@@ -369,6 +380,10 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 		if in.BillingPolicy != nil {
 			billingPolicy = *in.BillingPolicy
 		}
+		if in.CheckoutBranding != nil {
+			checkoutBranding = *in.CheckoutBranding
+		}
+		checkoutBranding = products.NormalizeCheckoutBranding(name, checkoutBranding)
 		if err := products.ValidateProduct(before.Slug, name, description); err != nil {
 			return catalogueValidationError{err.Error()}
 		}
@@ -376,6 +391,9 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 			return catalogueValidationError{err.Error()}
 		}
 		if err := products.ValidateBillingPolicy(billingPolicy); err != nil {
+			return catalogueValidationError{err.Error()}
+		}
+		if err := products.ValidateCheckoutBranding(name, checkoutBranding); err != nil {
 			return catalogueValidationError{err.Error()}
 		}
 		schemaChanged := !reflect.DeepEqual(entitlementSchema, before.EntitlementSchema)
@@ -399,7 +417,8 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		productChanged := name != before.Name || description != before.Description || active != before.Active || schemaChanged || policyChanged
+		brandingChanged := !reflect.DeepEqual(checkoutBranding, before.CheckoutBranding)
+		productChanged := name != before.Name || description != before.Description || active != before.Active || schemaChanged || policyChanged || brandingChanged
 		if !active && in.DelegatedAccess != nil {
 			for _, configuration := range *in.DelegatedAccess {
 				if configuration.Enabled {
@@ -411,10 +430,10 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 			updated = before
 		} else if err := tx.QueryRow(r.Context(), `UPDATE products SET name=$2,description=$3,active=$4,entitlement_schema=$5,
 			entitlement_schema_version=entitlement_schema_version+CASE WHEN $6 THEN 1 ELSE 0 END,billing_policy=$7,
-			billing_policy_version=billing_policy_version+CASE WHEN $8 THEN 1 ELSE 0 END,version=version+1,updated_at=now()
-			WHERE id=$1 RETURNING id,slug,name,description,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at`,
-			id, name, description, active, entitlementSchema, schemaChanged, billingPolicy, policyChanged).
-			Scan(&updated.ID, &updated.Slug, &updated.Name, &updated.Description, &updated.EntitlementSchema, &updated.EntitlementSchemaVersion,
+			billing_policy_version=billing_policy_version+CASE WHEN $8 THEN 1 ELSE 0 END,checkout_branding=$9,version=version+1,updated_at=now()
+			WHERE id=$1 RETURNING id,slug,name,description,checkout_branding,entitlement_schema,entitlement_schema_version,billing_policy,billing_policy_version,active,version,created_at,updated_at`,
+			id, name, description, active, entitlementSchema, schemaChanged, billingPolicy, policyChanged, checkoutBranding).
+			Scan(&updated.ID, &updated.Slug, &updated.Name, &updated.Description, &updated.CheckoutBranding, &updated.EntitlementSchema, &updated.EntitlementSchemaVersion,
 				&updated.BillingPolicy, &updated.BillingPolicyVersion, &updated.Active, &updated.Version, &updated.CreatedAt, &updated.UpdatedAt); err != nil {
 			return err
 		}
@@ -453,6 +472,7 @@ func (a *API) updateAdminProduct(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, err)
 		return
 	}
+	updated.CheckoutBranding = products.NormalizeCheckoutBranding(updated.Name, updated.CheckoutBranding)
 	writeJSON(w, http.StatusOK, updated)
 }
 

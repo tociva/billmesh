@@ -71,6 +71,45 @@
           </dl>
         </div>
 
+        <section
+          class="plans-section"
+          aria-labelledby="checkout-branding-heading"
+        >
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Customer presentation</p>
+              <h3 id="checkout-branding-heading">Checkout branding</h3>
+            </div>
+          </div>
+          <div
+            class="checkout-brand-preview"
+            [style.--checkout-preview-accent]="
+              item.checkout_branding.accent_color
+            "
+          >
+            @if (item.checkout_branding.logo_url) {
+              <img [src]="item.checkout_branding.logo_url" alt="" />
+            }
+            <strong>{{ item.checkout_branding.display_name }}</strong>
+            <span>Secure checkout</span>
+            <button type="button" tabindex="-1">Continue to payment</button>
+          </div>
+          <div class="detail-grid">
+            <dl>
+              <dt>Display name</dt>
+              <dd>{{ item.checkout_branding.display_name }}</dd>
+            </dl>
+            <dl>
+              <dt>Accent colour</dt>
+              <dd>{{ item.checkout_branding.accent_color }}</dd>
+            </dl>
+            <dl>
+              <dt>Logo</dt>
+              <dd>{{ item.checkout_branding.logo_url || 'Not configured' }}</dd>
+            </dl>
+          </div>
+        </section>
+
         <section class="plans-section" aria-labelledby="billing-policy-heading">
           <div class="section-heading">
             <div>

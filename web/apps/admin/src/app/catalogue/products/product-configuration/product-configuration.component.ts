@@ -3,9 +3,11 @@ import {
   FormBuilder,
   ReactiveFormsModule,
   Validators,
+  type AbstractControl,
   type FormArray,
   type FormControl,
   type FormGroup,
+  type ValidationErrors,
 } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CatalogueAdminService } from '@billmesh/api-client';
@@ -83,6 +85,29 @@ type CheckoutConfigurationForm = FormGroup<{
   returnUrls: FormControl<string>;
   version: FormControl<number>;
 }>;
+
+const checkoutAccentPattern = /^#[0-9A-Fa-f]{6}$/;
+
+function checkoutAccentLuminance(value: string): number | null {
+  if (!checkoutAccentPattern.test(value)) return null;
+  const linear = [1, 3, 5].map((offset) => {
+    const channel = Number.parseInt(value.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.03928
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function checkoutAccentContrastValidator(
+  control: AbstractControl,
+): ValidationErrors | null {
+  const luminance = checkoutAccentLuminance(String(control.value).trim());
+  if (luminance === null) return null;
+  return 1.05 / (luminance + 0.05) >= 3
+    ? null
+    : { checkoutAccentContrast: true };
+}
 
 type DelegationActorEditor = Readonly<{
   configuration: DelegationConfigurationForm;
@@ -426,6 +451,21 @@ export class ProductConfigurationComponent {
     ],
     name: ['', [Validators.required, Validators.maxLength(120)]],
     description: ['', [Validators.maxLength(2000)]],
+    checkoutBranding: this.formBuilder.nonNullable.group({
+      displayName: ['', [Validators.maxLength(80)]],
+      logoUrl: [
+        '',
+        [Validators.maxLength(2048), Validators.pattern(/^https:\/\/[^\s]+$/)],
+      ],
+      accentColor: [
+        '#3157D5',
+        [
+          Validators.required,
+          Validators.pattern(checkoutAccentPattern),
+          checkoutAccentContrastValidator,
+        ],
+      ],
+    }),
     delegatedAccess: this.formBuilder.nonNullable.group({
       configurations: this.formBuilder.array<DelegationConfigurationForm>([]),
     }),
@@ -523,6 +563,12 @@ export class ProductConfigurationComponent {
     this.saving.set(true);
     this.error.set('');
     const value = this.form.getRawValue();
+    const checkoutBranding = {
+      display_name:
+        value.checkoutBranding.displayName.trim() || value.name.trim(),
+      logo_url: value.checkoutBranding.logoUrl.trim() || null,
+      accent_color: value.checkoutBranding.accentColor.trim().toUpperCase(),
+    };
     const delegationConfigurations =
       this.form.controls.delegatedAccess.controls.configurations;
     const delegatedAccess =
@@ -535,6 +581,7 @@ export class ProductConfigurationComponent {
           version: this.product()!.version,
           name: value.name.trim(),
           description: value.description.trim(),
+          checkout_branding: checkoutBranding,
           entitlement_schema: this.productEntitlements.value(),
           billing_policy: this.billingPolicy(),
           ...(delegatedAccess ? { delegated_access: delegatedAccess } : {}),
@@ -543,6 +590,7 @@ export class ProductConfigurationComponent {
           slug: value.slug.trim(),
           name: value.name.trim(),
           description: value.description.trim(),
+          checkout_branding: checkoutBranding,
           entitlement_schema: this.productEntitlements.value(),
           billing_policy: this.billingPolicy(),
           ...(delegatedAccess ? { delegated_access: delegatedAccess } : {}),
@@ -569,6 +617,11 @@ export class ProductConfigurationComponent {
       !this.policyValidationError() &&
       !this.delegationValidationError()
     );
+  }
+
+  protected checkoutAccentForeground(value: string): string {
+    const luminance = checkoutAccentLuminance(value);
+    return luminance !== null && luminance > 0.179 ? '#111827' : '#FFFFFF';
   }
 
   protected saveCheckoutConfiguration(
@@ -662,7 +715,8 @@ export class ProductConfigurationComponent {
         completed:
           this.form.controls.slug.valid &&
           this.form.controls.name.valid &&
-          this.form.controls.description.valid,
+          this.form.controls.description.valid &&
+          this.form.controls.checkoutBranding.valid,
       },
       {
         value: 'policy',
@@ -739,6 +793,11 @@ export class ProductConfigurationComponent {
           slug: product.slug,
           name: product.name,
           description: product.description,
+          checkoutBranding: {
+            displayName: product.checkout_branding.display_name,
+            logoUrl: product.checkout_branding.logo_url ?? '',
+            accentColor: product.checkout_branding.accent_color,
+          },
         });
         this.setPolicy(product.billing_policy);
         this.form.controls.slug.disable();

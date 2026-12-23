@@ -1,5 +1,7 @@
 "use strict";
 
+import "./checkout-brand.js";
+
 const result = document.getElementById("checkout-result");
 const link = document.getElementById("return-link");
 const countdown = document.getElementById("return-countdown");

@@ -14,6 +14,7 @@ import (
 
 	"github.com/tociva/billmesh/internal/checkout"
 	"github.com/tociva/billmesh/internal/config"
+	"github.com/tociva/billmesh/internal/products"
 )
 
 func TestHostedCheckoutConfigurationRequiresProvider(t *testing.T) {
@@ -45,7 +46,7 @@ func TestHostedCheckoutViewUsesOnlyServerOwnedSnapshot(t *testing.T) {
 	row := hostedCheckoutSessionRow{
 		state: "open", expiresAt: expiresAt,
 		successURL: "https://app.example/success", cancelURL: "https://app.example/cancel",
-		branding:       []byte(`{"product_name":"Daybook","item_name":"Pro","item_description":"Authoritative plan","amount_minor":129900,"currency":"INR","merchant_name":"Tociva"}`),
+		branding:       []byte(`{"merchant":{"display_name":"Tociva","logo_url":null,"accent_color":"#3157D5"},"product_name":"Daybook","item_name":"Pro","item_description":"Authoritative plan","amount_minor":"129900","currency":"INR"}`),
 		providerObject: &providerObject,
 	}
 
@@ -56,9 +57,10 @@ func TestHostedCheckoutViewUsesOnlyServerOwnedSnapshot(t *testing.T) {
 	if view.ExpiresAt != expiresAt || view.State != checkout.StatusRequiresPayment {
 		t.Fatalf("view lifecycle = %+v", view)
 	}
-	want := map[string]any{
-		"product_name": "Daybook", "item_name": "Pro", "item_description": "Authoritative plan",
-		"amount_minor": float64(129900), "currency": "INR", "merchant_name": "Tociva",
+	want := hostedCheckoutDisplay{
+		Merchant:    products.CheckoutBranding{DisplayName: "Tociva", AccentColor: "#3157D5"},
+		ProductName: "Daybook", ItemName: "Pro", ItemDescription: "Authoritative plan",
+		AmountMinor: "129900", Currency: "INR",
 	}
 	if !reflect.DeepEqual(view.Display, want) {
 		t.Fatalf("display = %#v, want persisted snapshot %#v", view.Display, want)
@@ -82,7 +84,7 @@ func TestHostedCheckoutPublicResponsesExcludeSensitiveProviderMaterial(t *testin
 		state: "failed", expiresAt: time.Now().UTC().Add(time.Minute),
 		successURL: "https://app.example/success", cancelURL: "https://app.example/cancel",
 		failureCode:    pointerTo(string(checkout.FailureProviderUnavailable)),
-		branding:       []byte(`{"product_name":"Daybook","item_name":"Pro","amount_minor":129900,"currency":"INR"}`),
+		branding:       []byte(`{"merchant":{"display_name":"Daybook","logo_url":null,"accent_color":"#3157D5"},"product_name":"Daybook","item_name":"Pro","item_description":"","amount_minor":"129900","currency":"INR"}`),
 		providerObject: &providerObject,
 	}
 	view, err := row.view()
@@ -136,7 +138,9 @@ func TestSharedHostedSessionPersistenceAcceptsBothPaidPurposes(t *testing.T) {
 	transitionID, purchaseID := uuid.New(), uuid.New()
 	base := hostedSessionPersistence{
 		accountID: accountID, productID: productID, paymentID: paymentID,
-		amountMinor: 500, currency: "INR", branding: map[string]any{},
+		amountMinor: 500, currency: "INR", branding: hostedCheckoutDisplay{
+			Merchant: products.CheckoutBranding{DisplayName: "Daybook", AccentColor: "#3157D5"}, ProductName: "Daybook",
+		},
 		idempotencyKey: "idempotency-key", requestHash: strings.Repeat("a", 64),
 	}
 	transition := base

@@ -1644,6 +1644,7 @@ components:
               slug: { type: string, minLength: 2, maxLength: 63, pattern: "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" }
               name: { type: string, minLength: 1, maxLength: 120 }
               description: { type: string, maxLength: 2000 }
+              checkout_branding: { $ref: "#/components/schemas/CheckoutBranding" }
               entitlement_schema: { $ref: "#/components/schemas/EntitlementSchema" }
               billing_policy: { $ref: "#/components/schemas/BillingPolicy" }
               delegated_access:
@@ -1660,6 +1661,7 @@ components:
             properties:
               name: { type: string, minLength: 1, maxLength: 120 }
               description: { type: string, maxLength: 2000 }
+              checkout_branding: { $ref: "#/components/schemas/CheckoutBranding" }
               entitlement_schema: { $ref: "#/components/schemas/EntitlementSchema" }
               billing_policy: { $ref: "#/components/schemas/BillingPolicy" }
               active: { type: boolean }
@@ -1982,14 +1984,7 @@ components:
           additionalProperties: false
           required: [merchant, product_name, item_name, item_description, amount_minor, currency]
           properties:
-            merchant:
-              type: object
-              additionalProperties: false
-              required: [display_name, logo_url, accent_color]
-              properties:
-                display_name: { type: string }
-                logo_url: { type: [string, "null"], format: uri }
-                accent_color: { type: string }
+            merchant: { $ref: "#/components/schemas/CheckoutBranding" }
             product_name: { type: string }
             item_name: { type: string }
             item_description: { type: [string, "null"] }
@@ -2211,14 +2206,23 @@ components:
             type: array
             items: { type: string }
         constraints: { type: object, additionalProperties: true }
+    CheckoutBranding:
+      type: object
+      additionalProperties: false
+      required: [display_name, accent_color]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        logo_url: { type: [string, "null"], format: uri, pattern: "^https://" }
+        accent_color: { type: string, pattern: "^#[0-9A-F]{6}$" }
     Product:
       type: object
-      required: [id, slug, name, description, entitlement_schema, entitlement_schema_version, billing_policy, billing_policy_version, active, version, created_at, updated_at]
+      required: [id, slug, name, description, checkout_branding, entitlement_schema, entitlement_schema_version, billing_policy, billing_policy_version, active, version, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
         slug: { type: string }
         name: { type: string }
         description: { type: string }
+        checkout_branding: { $ref: "#/components/schemas/CheckoutBranding" }
         entitlement_schema: { $ref: "#/components/schemas/EntitlementSchema" }
         entitlement_schema_version: { type: integer, format: int64, minimum: 1 }
         billing_policy: { $ref: "#/components/schemas/BillingPolicy" }
@@ -2397,6 +2401,9 @@ components:
         slug: { type: string, minLength: 2, maxLength: 63, pattern: "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" }
         name: { type: string, minLength: 1, maxLength: 120 }
         description: { type: string, maxLength: 2000 }
+        checkout_branding:
+          allOf: [{ $ref: "#/components/schemas/CheckoutBranding" }]
+          description: Required in schema version 5; legacy documents default to the product name and the standard accent colour.
         entitlement_schema: { $ref: "#/components/schemas/EntitlementSchema" }
         billing_policy: { $ref: "#/components/schemas/BillingPolicy" }
         active: { type: boolean }
@@ -2446,7 +2453,7 @@ components:
       additionalProperties: false
       required: [schema_version, products]
       properties:
-        schema_version: { type: integer, enum: [1, 2, 3, 4] }
+        schema_version: { type: integer, enum: [1, 2, 3, 4, 5] }
         exported_at: { type: string, format: date-time }
         products:
           type: array
@@ -2479,7 +2486,7 @@ components:
       additionalProperties: false
       required: [schema_version, products, plans, credit_packs, delegated_access, checkout_configurations]
       properties:
-        schema_version: { type: integer, const: 4 }
+        schema_version: { type: integer, const: 5 }
         products: { type: integer, minimum: 0 }
         plans: { type: integer, minimum: 0 }
         credit_packs: { type: integer, minimum: 0 }

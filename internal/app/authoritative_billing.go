@@ -48,6 +48,7 @@ type transitionPlan struct {
 	Version                  int64
 	Name                     string
 	Description              string
+	CheckoutBranding         products.CheckoutBranding
 	BillingModel             string
 	PriceMinor               int64
 	Currency                 string
@@ -496,11 +497,11 @@ func (a *API) createSubscriptionTransition(w http.ResponseWriter, r *http.Reques
 
 func (a *API) transitionPlan(ctx context.Context, planID uuid.UUID) (transitionPlan, error) {
 	var plan transitionPlan
-	err := a.pool.QueryRow(ctx, `SELECT p.id,p.product_id,pr.slug,p.plan_family_id,p.version,p.name,p.description,p.billing_model,p.price_minor,p.currency,
+	err := a.pool.QueryRow(ctx, `SELECT p.id,p.product_id,pr.name,pr.checkout_branding,p.plan_family_id,p.version,p.name,p.description,p.billing_model,p.price_minor,p.currency,
 		p.billing_interval,p.included_credits,p.entitlements,pr.entitlement_schema_version,pr.entitlement_schema,p.checkout_enabled,pr.billing_policy,pr.billing_policy_version
 		FROM plans p JOIN products pr ON pr.id=p.product_id
 		WHERE p.id=$1 AND p.active AND p.selectable AND pr.active AND p.effective_from<=now() AND (p.effective_to IS NULL OR p.effective_to>now())`, planID).
-		Scan(&plan.ID, &plan.ProductID, &plan.Product, &plan.PlanFamilyID, &plan.Version, &plan.Name, &plan.Description, &plan.BillingModel, &plan.PriceMinor,
+		Scan(&plan.ID, &plan.ProductID, &plan.Product, &plan.CheckoutBranding, &plan.PlanFamilyID, &plan.Version, &plan.Name, &plan.Description, &plan.BillingModel, &plan.PriceMinor,
 			&plan.Currency, &plan.BillingInterval, &plan.IncludedCredits, &plan.Entitlements, &plan.EntitlementSchemaVersion, &plan.EntitlementSchema, &plan.CheckoutEnabled, &plan.BillingPolicy, &plan.PolicyVersion)
 	return plan, err
 }

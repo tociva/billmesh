@@ -12,6 +12,7 @@ import (
 
 	"github.com/tociva/billmesh/internal/auth"
 	"github.com/tociva/billmesh/internal/checkout"
+	"github.com/tociva/billmesh/internal/products"
 )
 
 type hostedCheckoutRuntime struct {
@@ -44,9 +45,18 @@ type hostedSessionPersistence struct {
 	paymentID                uuid.UUID
 	amountMinor              int64
 	currency                 string
-	branding                 map[string]any
+	branding                 hostedCheckoutDisplay
 	idempotencyKey           string
 	requestHash              string
+}
+
+type hostedCheckoutDisplay struct {
+	Merchant        products.CheckoutBranding `json:"merchant"`
+	ProductName     string                    `json:"product_name"`
+	ItemName        string                    `json:"item_name"`
+	ItemDescription string                    `json:"item_description"`
+	AmountMinor     string                    `json:"amount_minor"`
+	Currency        string                    `json:"currency"`
 }
 
 func (spec hostedSessionPersistence) validate() error {
@@ -59,6 +69,9 @@ func (spec hostedSessionPersistence) validate() error {
 	}
 	if spec.purpose == checkout.PurposeCreditPackPurchase && (spec.purchaseID == nil || spec.transitionID != nil) {
 		return errors.New("credit-pack checkout requires only a purchase subject")
+	}
+	if err := products.ValidateCheckoutBranding(spec.branding.ProductName, spec.branding.Merchant); err != nil {
+		return fmt.Errorf("hosted checkout branding is invalid: %w", err)
 	}
 	return nil
 }
@@ -161,10 +174,10 @@ func (a *API) insertHostedTransitionPayment(ctx context.Context, tx pgx.Tx, clai
 		session.checkout.ExpiresAt, identity.Environment, identity.MerchantAccount, requestID); err != nil {
 		return err
 	}
-	branding := map[string]any{
-		"merchant":     map[string]any{"display_name": "Billmesh", "logo_url": nil, "accent_color": "#2563EB"},
-		"product_name": plan.Product, "item_name": plan.Name, "item_description": plan.Description,
-		"amount_minor": fmt.Sprint(plan.PriceMinor), "currency": plan.Currency,
+	branding := hostedCheckoutDisplay{
+		Merchant:    products.NormalizeCheckoutBranding(plan.Product, plan.CheckoutBranding),
+		ProductName: plan.Product, ItemName: plan.Name, ItemDescription: plan.Description,
+		AmountMinor: fmt.Sprint(plan.PriceMinor), Currency: plan.Currency,
 	}
 	return a.insertHostedCheckoutSession(ctx, tx, claims, identity, session, hostedSessionPersistence{
 		purpose: checkout.PurposeSubscriptionTransition, transitionID: &transitionID,
@@ -188,10 +201,10 @@ func (a *API) insertHostedCreditPackPayment(ctx context.Context, tx pgx.Tx, clai
 		session.checkout.ExpiresAt, identity.Environment, identity.MerchantAccount, requestID); err != nil {
 		return err
 	}
-	branding := map[string]any{
-		"merchant":     map[string]any{"display_name": "Billmesh", "logo_url": nil, "accent_color": "#2563EB"},
-		"product_name": pack.ProductName, "item_name": pack.Name, "item_description": "Credit pack",
-		"amount_minor": fmt.Sprint(pack.AmountMinor), "currency": pack.Currency,
+	branding := hostedCheckoutDisplay{
+		Merchant:    products.NormalizeCheckoutBranding(pack.ProductName, pack.CheckoutBranding),
+		ProductName: pack.ProductName, ItemName: pack.Name, ItemDescription: "Credit pack",
+		AmountMinor: fmt.Sprint(pack.AmountMinor), Currency: pack.Currency,
 	}
 	return a.insertHostedCheckoutSession(ctx, tx, claims, identity, session, hostedSessionPersistence{
 		purpose: checkout.PurposeCreditPackPurchase, purchaseID: &purchaseID,

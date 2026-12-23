@@ -221,6 +221,30 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		view, err := a.hostedCheckoutSessionView(r.Context(), row)
+		if err != nil {
+			http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		templateData.BrandName = view.Display.Merchant.DisplayName
+		templateData.AccentColor = view.Display.Merchant.AccentColor
+		if view.Display.Merchant.LogoURL != nil {
+			templateData.LogoURL = *view.Display.Merchant.LogoURL
+			if parsedLogo, parseErr := url.Parse(templateData.LogoURL); parseErr == nil {
+				logoOrigin := parsedLogo.Scheme + "://" + parsedLogo.Host
+				found := false
+				for _, imageOrigin := range policy.ImageOrigins {
+					found = found || imageOrigin == logoOrigin
+				}
+				if !found {
+					policy.ImageOrigins = append(policy.ImageOrigins, logoOrigin)
+				}
+			}
+		}
+		if err := checkout.ApplyHostedSecurityHeaders(w.Header(), policy); err != nil {
+			http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		canonical := canonicalCheckoutPage(row.state, requested)
 		if canonical != requested {
 			http.Redirect(w, r, checkoutPageURL(token, canonical), http.StatusSeeOther)
@@ -231,19 +255,9 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		case "launch":
 			templateName = "checkout-launch.html"
 		case "processing":
-			view, err := a.hostedCheckoutSessionView(r.Context(), row)
-			if err != nil {
-				http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
-				return
-			}
 			templateName = "checkout-processing.html"
 			templateData.ReturnURL = view.SuccessURL
 		case "success", "failure":
-			view, err := a.hostedCheckoutSessionView(r.Context(), row)
-			if err != nil {
-				http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
-				return
-			}
 			checkout.ApplyTerminalStorageClear(w.Header())
 			if requested == "success" {
 				if r.Method == http.MethodGet && row.completedAt != nil {

@@ -32,6 +32,7 @@ func validCatalogueTransferForTest(version int) catalogueTransfer {
 		SchemaVersion: version,
 		Products: []catalogueTransferProduct{{
 			Slug: "daybook", Name: "Daybook", Description: "Daybook billing catalogue",
+			CheckoutBranding:  products.CheckoutBranding{DisplayName: "Daybook", AccentColor: products.DefaultCheckoutAccentColor},
 			EntitlementSchema: products.EntitlementSchema{Fields: []products.EntitlementField{}},
 			BillingPolicy:     products.DefaultBillingPolicy(), Active: &active,
 			CreditPacks:            []catalogueTransferCreditPack{},
@@ -46,8 +47,8 @@ func validCatalogueTransferForTest(version int) catalogueTransfer {
 	}
 }
 
-func TestCatalogueTransferAcceptsV1AndV2(t *testing.T) {
-	for _, version := range []int{1, 2, 3, 4} {
+func TestCatalogueTransferAcceptsSupportedVersions(t *testing.T) {
+	for _, version := range []int{1, 2, 3, 4, 5} {
 		result := validateCatalogueTransferDocument(validCatalogueTransferForTest(version), time.Now().UTC())
 		require.True(t, result.Valid, "version %d issues: %#v", version, result.Issues)
 		require.Equal(t, 1, result.Products)

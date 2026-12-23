@@ -18,6 +18,9 @@ type checkoutWebTemplateData struct {
 	ReleaseID     string
 	AutoLaunch    bool
 	ReturnURL     string
+	BrandName     string
+	LogoURL       string
+	AccentColor   string
 	ResultTitle   string
 	ResultMessage string
 }

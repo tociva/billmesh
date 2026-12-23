@@ -19,6 +19,11 @@ const product: Product = {
   slug: 'daybook',
   name: 'Daybook',
   description: '',
+  checkout_branding: {
+    display_name: 'Daybook',
+    logo_url: null,
+    accent_color: '#3157D5',
+  },
   entitlement_schema: { fields: [] },
   entitlement_schema_version: 1,
   billing_policy: DEFAULT_BILLING_POLICY,

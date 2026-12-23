@@ -20,7 +20,7 @@ export type {
   CatalogueTransferProduct,
 } from '@billmesh/domain';
 
-export const CATALOGUE_TRANSFER_SCHEMA_VERSION = 4 as const;
+export const CATALOGUE_TRANSFER_SCHEMA_VERSION = 5 as const;
 
 export interface CatalogueProductWithPlans {
   readonly product: Product;
@@ -48,6 +48,7 @@ export function buildCatalogueTransfer(
         slug: product.slug,
         name: product.name,
         description: product.description,
+        checkout_branding: product.checkout_branding,
         entitlement_schema: product.entitlement_schema,
         billing_policy: product.billing_policy,
         active: product.active,
@@ -99,27 +100,61 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
     root['schema_version'] !== 1 &&
     root['schema_version'] !== 2 &&
     root['schema_version'] !== 3 &&
+    root['schema_version'] !== 4 &&
     root['schema_version'] !== CATALOGUE_TRANSFER_SCHEMA_VERSION
   ) {
     throw new Error(
-      `Unsupported catalogue schema version. Expected 1, 2, 3, or ${CATALOGUE_TRANSFER_SCHEMA_VERSION}.`,
+      `Unsupported catalogue schema version. Expected 1, 2, 3, 4, or ${CATALOGUE_TRANSFER_SCHEMA_VERSION}.`,
     );
   }
   if (!Array.isArray(root['products'])) {
     throw new Error('The catalogue file must contain a products array.');
   }
+  const schemaVersion = root['schema_version'] as 1 | 2 | 3 | 4 | 5;
 
   const productSlugs = new Set<string>();
   const products = root['products'].map((item, index) => {
     const path = `products[${index}]`;
     const product = record(item, path);
     const slug = requiredString(product, 'slug', path);
+    const name = requiredString(product, 'name', path);
     if (productSlugs.has(slug)) {
       throw new Error(
         `Duplicate product slug "${slug}" in the catalogue file.`,
       );
     }
     productSlugs.add(slug);
+
+    const brandingValue = product['checkout_branding'];
+    if (
+      schemaVersion === CATALOGUE_TRANSFER_SCHEMA_VERSION &&
+      brandingValue === undefined
+    ) {
+      throw new Error(`${path}.checkout_branding is required.`);
+    }
+    const branding =
+      brandingValue === undefined
+        ? { display_name: name, logo_url: null, accent_color: '#3157D5' }
+        : record(brandingValue, `${path}.checkout_branding`);
+    const logoUrl = branding['logo_url'] ?? null;
+    if (logoUrl !== null && typeof logoUrl !== 'string') {
+      throw new Error(
+        `${path}.checkout_branding.logo_url must be a string or null.`,
+      );
+    }
+    const checkoutBranding = {
+      display_name: requiredString(
+        branding,
+        'display_name',
+        `${path}.checkout_branding`,
+      ),
+      logo_url: logoUrl as string | null,
+      accent_color: requiredString(
+        branding,
+        'accent_color',
+        `${path}.checkout_branding`,
+      ),
+    };
 
     const entitlementSchema = record(
       product['entitlement_schema'],
@@ -135,10 +170,7 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
     if (!Array.isArray(product['plans'])) {
       throw new Error(`${path}.plans must be an array.`);
     }
-    if (
-      root['schema_version'] === CATALOGUE_TRANSFER_SCHEMA_VERSION &&
-      !Array.isArray(product['credit_packs'])
-    ) {
+    if (schemaVersion >= 3 && !Array.isArray(product['credit_packs'])) {
       throw new Error(`${path}.credit_packs must be an array.`);
     }
     if (
@@ -147,10 +179,7 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
     ) {
       throw new Error(`${path}.credit_packs must be an array.`);
     }
-    if (
-      root['schema_version'] === CATALOGUE_TRANSFER_SCHEMA_VERSION &&
-      !Array.isArray(product['delegated_access'])
-    ) {
+    if (schemaVersion >= 3 && !Array.isArray(product['delegated_access'])) {
       throw new Error(`${path}.delegated_access must be an array.`);
     }
     if (
@@ -160,7 +189,7 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
       throw new Error(`${path}.delegated_access must be an array.`);
     }
     if (
-      root['schema_version'] === CATALOGUE_TRANSFER_SCHEMA_VERSION &&
+      schemaVersion >= 4 &&
       !Array.isArray(product['checkout_configurations'])
     ) {
       throw new Error(`${path}.checkout_configurations must be an array.`);
@@ -439,8 +468,9 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
 
     return {
       slug,
-      name: requiredString(product, 'name', path),
+      name,
       description: optionalString(product, 'description', path) ?? '',
+      checkout_branding: checkoutBranding,
       entitlement_schema: entitlementSchema as unknown as EntitlementSchema,
       billing_policy: billingPolicy as unknown as BillingPolicy,
       active,
@@ -452,7 +482,7 @@ export function parseCatalogueTransfer(text: string): CatalogueTransfer {
   });
 
   return {
-    schema_version: root['schema_version'] as 1 | 2 | 3 | 4,
+    schema_version: schemaVersion,
     exported_at:
       optionalString(root, 'exported_at', 'The catalogue file') ??
       new Date(0).toISOString(),

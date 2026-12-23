@@ -377,9 +377,22 @@ func (a *Adapter) PrepareLaunch(_ context.Context, request checkout.LaunchReques
 	if request.SessionID == uuid.Nil || !strings.HasPrefix(request.ObjectReference, "order_") {
 		return checkout.HostedLaunchData{}, checkout.NewAdapterError("launch", checkout.ProviderFailureConflict, false, nil)
 	}
-	return checkout.HostedLaunchData{Mode: "razorpay_sdk", Payload: map[string]any{
+	payload := map[string]any{
 		"key": a.config.KeyID, "order_id": request.ObjectReference,
-	}}, nil
+	}
+	if request.Presentation.DisplayName != "" {
+		payload["name"] = request.Presentation.DisplayName
+	}
+	if request.Presentation.Description != "" {
+		payload["description"] = request.Presentation.Description
+	}
+	if request.Presentation.AccentColor != "" {
+		payload["theme"] = map[string]any{"color": request.Presentation.AccentColor}
+	}
+	if request.Presentation.LogoURL != "" {
+		payload["image"] = request.Presentation.LogoURL
+	}
+	return checkout.HostedLaunchData{Mode: "razorpay_sdk", Payload: payload}, nil
 }
 
 type providerPayment struct {

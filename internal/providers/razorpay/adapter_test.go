@@ -67,9 +67,19 @@ func TestOrderCreationUsesApprovedContractAndHostedLaunchStaysInternal(t *testin
 		}
 	}
 
-	launch, err := adapter.PrepareLaunch(context.Background(), checkout.LaunchRequest{SessionID: request.SessionID, ObjectReference: created.ObjectReference})
+	launch, err := adapter.PrepareLaunch(context.Background(), checkout.LaunchRequest{
+		SessionID: request.SessionID, ObjectReference: created.ObjectReference,
+		Presentation: checkout.LaunchPresentation{
+			DisplayName: "Daybook", LogoURL: "https://assets.example/daybook.svg",
+			AccentColor: "#3157D5", Description: "Professional plan",
+		},
+	})
 	if err != nil || launch.Mode != "razorpay_sdk" || launch.Payload["key"] != "rzp_test_billmesh" || launch.Payload["order_id"] != "order_billmesh" {
 		t.Fatalf("launch = %+v err=%v", launch, err)
+	}
+	if launch.Payload["name"] != "Daybook" || launch.Payload["image"] != "https://assets.example/daybook.svg" ||
+		launch.Payload["description"] != "Professional plan" || launch.Payload["theme"].(map[string]any)["color"] != "#3157D5" {
+		t.Fatalf("launch presentation = %+v", launch.Payload)
 	}
 	consumer, err := json.Marshal(checkout.NewHostedCheckout(
 		"https://checkout.billme.sh/session/opaque", adapterTestTime.Add(time.Hour),

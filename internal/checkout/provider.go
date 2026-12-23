@@ -306,6 +306,16 @@ type ProviderObject struct {
 type LaunchRequest struct {
 	SessionID       uuid.UUID
 	ObjectReference string
+	Presentation    LaunchPresentation
+}
+
+// LaunchPresentation is trusted, snapshotted product presentation that an
+// adapter may map into its provider-owned checkout UI.
+type LaunchPresentation struct {
+	DisplayName string
+	LogoURL     string
+	AccentColor string
+	Description string
 }
 
 // HostedLaunchData is consumed only by the Billmesh-hosted checkout backend

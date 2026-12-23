@@ -880,3 +880,34 @@ button:focus-visible {
     max-width: 16ch;
   }
 }
+.checkout-brand-preview {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 26rem;
+  padding: 1rem;
+  border: 1px solid var(--tng-semantic-border-default);
+  border-top: 0.3rem solid var(--checkout-preview-accent, #3157d5);
+  border-radius: 0.75rem;
+  background: var(--tng-semantic-surface-primary);
+}
+
+.checkout-brand-preview img {
+  max-width: 9rem;
+  height: 2.5rem;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.checkout-brand-preview span {
+  color: var(--tng-semantic-content-secondary);
+}
+
+.checkout-brand-preview button {
+  width: fit-content;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  border-radius: 0.4rem;
+  color: var(--checkout-preview-foreground, #fff);
+  background: var(--checkout-preview-accent, #3157d5);
+  pointer-events: none;
+}

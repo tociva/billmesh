@@ -163,6 +163,7 @@ export interface Product {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
+  readonly checkout_branding: CheckoutBranding;
   readonly entitlement_schema: EntitlementSchema;
   readonly entitlement_schema_version: number;
   readonly billing_policy: BillingPolicy;
@@ -171,6 +172,12 @@ export interface Product {
   readonly version: number;
   readonly created_at: string;
   readonly updated_at: string;
+}
+
+export interface CheckoutBranding {
+  readonly display_name: string;
+  readonly logo_url: string | null;
+  readonly accent_color: string;
 }
 
 export interface Plan {
@@ -202,6 +209,7 @@ export interface ProductCreate {
   readonly slug: string;
   readonly name: string;
   readonly description?: string;
+  readonly checkout_branding?: CheckoutBranding;
   readonly entitlement_schema?: EntitlementSchema;
   readonly billing_policy?: BillingPolicy;
   readonly delegated_access?: readonly ProductDelegationConfigurationInput[];
@@ -211,6 +219,7 @@ export interface ProductUpdate {
   readonly version: number;
   readonly name?: string;
   readonly description?: string;
+  readonly checkout_branding?: CheckoutBranding;
   readonly entitlement_schema?: EntitlementSchema;
   readonly billing_policy?: BillingPolicy;
   readonly active?: boolean;
@@ -325,6 +334,7 @@ export interface CatalogueTransferProduct {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
+  readonly checkout_branding: CheckoutBranding;
   readonly entitlement_schema: EntitlementSchema;
   readonly billing_policy: BillingPolicy;
   readonly active: boolean;
@@ -348,7 +358,7 @@ export interface CatalogueTransferDelegationConfiguration {
 }
 
 export interface CatalogueTransfer {
-  readonly schema_version: 1 | 2 | 3 | 4;
+  readonly schema_version: 1 | 2 | 3 | 4 | 5;
   readonly exported_at: string;
   readonly products: readonly CatalogueTransferProduct[];
 }
@@ -371,7 +381,7 @@ export interface CatalogueTransferValidation {
 }
 
 export interface CatalogueTransferImportResult {
-  readonly schema_version: 4;
+  readonly schema_version: 5;
   readonly products: number;
   readonly plans: number;
   readonly credit_packs: number;
