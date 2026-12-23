@@ -112,7 +112,30 @@ jobs:
           chmod 600 "${kubeconfig}"
           export KUBECONFIG="${kubeconfig}"
           echo "KUBECONFIG=${kubeconfig}" >>"${GITHUB_ENV}"
-          kubectl version --request-timeout=20s >/dev/null
+          wait_for_kubernetes_api() {
+            local attempt
+            local max_attempts=5
+            local pid_file="${RUNNER_TEMP}/cloudflared-access.pid"
+            local log_file="${RUNNER_TEMP}/cloudflared-access.log"
+            for attempt in $(seq 1 "${max_attempts}"); do
+              if kubectl version --request-timeout=20s >/dev/null; then
+                return 0
+              fi
+              if [[ -s "${pid_file}" ]] && ! kill -0 "$(<"${pid_file}")" 2>/dev/null; then
+                echo '::error::The authenticated Kubernetes tunnel exited before the API became ready.'
+                [[ ! -f "${log_file}" ]] || tail -n 100 "${log_file}" >&2
+                return 1
+              fi
+              if [[ "${attempt}" -eq "${max_attempts}" ]]; then
+                echo "::error::Kubernetes API did not become ready after ${max_attempts} attempts."
+                [[ ! -f "${log_file}" ]] || tail -n 100 "${log_file}" >&2
+                return 1
+              fi
+              echo "::warning::Kubernetes API readiness attempt ${attempt}/${max_attempts} failed; retrying."
+              sleep $((attempt * 5))
+            done
+          }
+          wait_for_kubernetes_api
           helm history billmesh-api --namespace "${KUBE_NAMESPACE}"
       - name: Configure short-lived AWS deployment credentials
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
