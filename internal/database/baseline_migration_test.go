@@ -17,6 +17,7 @@ func TestBaselineMigrationDefinesFinalDatabaseContract(t *testing.T) {
 	}
 	baseline := string(raw)
 	for _, required := range []string{
+		`DROP SCHEMA IF EXISTS "configured_test_schema";`,
 		`CREATE SCHEMA "configured_test_schema"`,
 		`CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA "configured_test_schema"`,
 		"CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public",
@@ -50,6 +51,13 @@ func TestBaselineMigrationDefinesFinalDatabaseContract(t *testing.T) {
 	}
 	if strings.Contains(baseline, schemaPlaceholder) {
 		t.Error("baseline migration contains an unresolved schema placeholder")
+	}
+	up, _, found := strings.Cut(baseline, "-- +goose Down")
+	if !found {
+		t.Fatal("baseline migration is missing the goose Down section")
+	}
+	if strings.Contains(up, `DROP SCHEMA IF EXISTS "configured_test_schema" CASCADE`) {
+		t.Error("baseline migration must not destructively replace a non-empty application schema")
 	}
 }
 

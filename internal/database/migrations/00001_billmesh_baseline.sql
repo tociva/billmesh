@@ -23,6 +23,11 @@ SET row_security = off;
 -- Name: billmesh; Type: SCHEMA; Schema: -; Owner: -
 --
 
+-- Fresh deployments may provision the application schema before migrations
+-- run. Drop it only when it is empty: omitting CASCADE makes PostgreSQL refuse
+-- to destroy a schema that already contains objects or data.
+DROP SCHEMA IF EXISTS {{schema}};
+
 CREATE SCHEMA {{schema}};
 
 
