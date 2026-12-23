@@ -110,7 +110,7 @@ func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
 	scripts := map[string][]string{
 		"checkout-common.js":     {"/v1/hosted-checkout/session/launch", "Authorization: `Checkout ${token}`", "requires_payment", "completed", "failed", "cancelled", "expired", "watchTerminalState"},
 		"checkout-launch.js":     {"https://checkout.razorpay.com/v1/checkout.js", "payment.failed", "dataset.autoLaunch", "showFallback", "watchForServerCompletion"},
-		"checkout-processing.js": {"Waiting for secure server confirmation", "watchTerminalState", "terminal.page"},
+		"checkout-processing.js": {"Waiting for secure server confirmation", "watchTerminalState", "terminal.page", "return-link", "returnLink.hidden = busy"},
 		"checkout-result.js":     {"dataset.autoReturn", "window.location.replace", "Returning in"},
 	}
 	for filename, requiredValues := range scripts {
@@ -139,6 +139,29 @@ func TestEmbeddedCheckoutAssetsPreserveMinimalBrowserContract(t *testing.T) {
 	for _, required := range []string{"@media (max-width: 30rem)", "prefers-reduced-motion", "forced-colors", ":focus-visible", "overflow-wrap: anywhere"} {
 		if !strings.Contains(css, required) {
 			t.Fatalf("embedded checkout CSS omitted %q", required)
+		}
+	}
+}
+
+func TestCheckoutProcessingTemplateProvidesReturnAction(t *testing.T) {
+	var rendered bytes.Buffer
+	returnURL := "https://app.example/billing/return?checkout_result=success&amp;resource=resource-1"
+	if err := checkoutWebTemplates.ExecuteTemplate(&rendered, "checkout-processing.html", checkoutWebTemplateData{
+		ReleaseID: "revision-1",
+		ReturnURL: "https://app.example/billing/return?checkout_result=success&resource=resource-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := rendered.String()
+	for _, required := range []string{
+		`id="retry-button" class="primary"`,
+		`id="return-link" class="button-link secondary"`,
+		`href="` + returnURL + `"`,
+		`hidden>Return to application</a>`,
+		"You can safely return to the application if confirmation takes longer than expected.",
+	} {
+		if !strings.Contains(body, required) {
+			t.Errorf("processing checkout omitted %q: %s", required, body)
 		}
 	}
 }

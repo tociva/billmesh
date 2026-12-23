@@ -22,6 +22,7 @@
         {{template "checkout-summary" .}}
         <div class="actions">
           <button id="retry-button" class="primary" type="button" hidden>Check again</button>
+          <a id="return-link" class="button-link secondary" href="{{.ReturnURL}}" hidden>Return to application</a>
         </div>
         <p class="safety">You can safely return to the application if confirmation takes longer than expected.</p>
         <noscript><p class="status status-error">JavaScript is required to confirm checkout status.</p></noscript>

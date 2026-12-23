@@ -231,7 +231,13 @@ func (a *API) serveCheckoutWeb(w http.ResponseWriter, r *http.Request) {
 		case "launch":
 			templateName = "checkout-launch.html"
 		case "processing":
+			view, err := a.hostedCheckoutSessionView(r.Context(), row)
+			if err != nil {
+				http.Error(w, "secure checkout unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			templateName = "checkout-processing.html"
+			templateData.ReturnURL = view.SuccessURL
 		case "success", "failure":
 			view, err := a.hostedCheckoutSessionView(r.Context(), row)
 			if err != nil {

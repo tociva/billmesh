@@ -5,12 +5,14 @@ import { applySummary, sessionPage, watchTerminalState } from "./checkout-common
 const status = document.getElementById("checkout-status");
 const statusText = document.getElementById("status-text");
 const retry = document.getElementById("retry-button");
+const returnLink = document.getElementById("return-link");
 let polling = false;
 
 function setMessage(message, busy) {
   status.setAttribute("aria-busy", String(busy));
   statusText.textContent = message;
   retry.hidden = busy;
+  returnLink.hidden = busy;
 }
 
 async function poll() {
