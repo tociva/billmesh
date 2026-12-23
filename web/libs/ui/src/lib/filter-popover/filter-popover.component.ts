@@ -10,6 +10,7 @@ import {
   TngButtonComponent,
   TngInputComponent,
   TngPopoverComponent,
+  TngPopoverTriggerFor,
   TngSelectComponent,
 } from '@tailng-ui/components';
 
@@ -34,6 +35,7 @@ export type FilterPopoverValue = Readonly<Record<string, string>>;
     TngButtonComponent,
     TngInputComponent,
     TngPopoverComponent,
+    TngPopoverTriggerFor,
     TngSelectComponent,
   ],
   templateUrl: './filter-popover.component.html',

@@ -1,9 +1,17 @@
+<tng-button
+  type="button"
+  appearance="outline"
+  [tngPopoverTriggerFor]="filterPopover"
+>
+  {{ triggerLabel() }}
+</tng-button>
+
 <tng-popover
+  #filterPopover="tngPopoverComponent"
   align="end"
   side="bottom"
-  [ariaLabel]="ariaLabel()"
   [open]="open()"
-  [triggerLabel]="triggerLabel()"
+  [panelAriaLabel]="title()"
   (openChange)="open.set($event)"
 >
   <form (submit)="apply($event)">
