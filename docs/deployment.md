@@ -59,7 +59,7 @@ Prepare the following external infrastructure for each environment:
 - a PostgreSQL database and role with runtime and migration permissions;
 - a Cloudflare Tunnel connector and Access policy;
 - IdNest Console and Admin clients;
-- Cloudflare Pages projects for Admin and Console;
+- a Cloudflare Worker with Static Assets for Admin and a Pages project for Console;
 - Razorpay Test credentials for development and Live credentials for
   production.
 
@@ -631,8 +631,9 @@ The public edge must:
 - route API and checkout hosts to port 80 of the ClusterIP Service;
 - route neither API nor checkout traffic to the worker metrics Service.
 
-Admin and Console are Cloudflare Pages applications and are not routed to the
-Billmesh ClusterIP Service.
+Admin is a Cloudflare Worker Static Assets application and Console is a
+Cloudflare Pages application. Neither is routed to the Billmesh ClusterIP
+Service.
 
 ## 11. Complete and validate environment sources
 
@@ -651,7 +652,7 @@ and `tmp/production.env`. Remaining environment-specific values include:
 - database URLs, application schema names, and optional private CA Secret references;
 - IdNest Console/Admin client IDs and secrets;
 - session-encryption keys;
-- Cloudflare Pages project names and scoped API tokens;
+- Cloudflare Worker/Pages names and scoped API tokens;
 - Razorpay Test or Live credentials and webhook secrets.
 
 Checkout base URLs and success/cancellation URLs are catalogue data. Configure
@@ -801,26 +802,25 @@ workflow summary as deployment evidence.
 
 ## 16. Deploy Admin and Console
 
-Run **Deploy admin to development** from `main` to create an Admin release. Pick
+Run **Release admin UI to Workers** from `main` to create an Admin release. Pick
 the semantic-version increment for `web/apps/admin/package.json`; `patch` is the
-default. The workflow validates the source, commits the version change, deploys
-that immutable revision with the `development-admin` configuration, and creates
-an annotated `web-admin-<version>` tag only after the live development smoke
-test succeeds. A failed development deployment therefore cannot produce a tag
-that is eligible for production.
+default. The workflow validates the source, commits and tags the version, builds
+one environment-neutral static artifact, deploys a configured copy to the
+`development-admin` Worker, and publishes the checksummed base artifact on the
+`web-admin-<version>` GitHub Release. Supply an existing version to resume a
+failed release without creating another version commit or tag.
 
-Run **Deploy admin to production** from `main` to promote an existing Admin
+Run **Promote admin UI to production** from `main` to promote an existing Admin
 release. Enter the complete `web-admin-<version>` tag and the confirmation
-phrase `DEPLOY PRODUCTION`. The workflow rejects malformed, lightweight, or
-non-`main` tags and verifies that the tag version matches the Admin package
-version before rebuilding the tagged revision with the `production-admin`
-configuration. The production workflow never changes the version or Git
-history.
+phrase `DEPLOY PRODUCTION`. The workflow verifies the annotated tag and package
+version, restores the immutable GitHub Release artifact, applies the
+`production-admin` runtime configuration, and promotes the resulting Cloudflare
+Worker version. It does not rebuild the UI or change Git history.
 
-The reusable Admin deployment workflow renders `/config/config.json` from the
-selected GitHub Environment before building, so the development and production
-deployments use their own Auth, API, public URL, Cloudflare project, account,
-and token values.
+The workflows render `/config/config.json`, `/release.json`, and `_headers`
+after restoring the neutral artifact. Development and production therefore use
+their own Auth, API, public URL, Worker, account, and token values while sharing
+the exact same compiled application files.
 
 The Console workflow continues to use its `target_environment` choice. Frontend
 releases remain independent of the API image. Verify their public URLs after

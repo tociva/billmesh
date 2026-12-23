@@ -49,7 +49,8 @@
     "nx": "23.0.1",
     "prettier": "3.9.4",
     "typescript": "5.9.3",
-    "vitest": "4.1.5"
+    "vitest": "4.1.5",
+    "wrangler": "4.112.0"
   },
   "packageManager": "pnpm@11.10.0"
 }

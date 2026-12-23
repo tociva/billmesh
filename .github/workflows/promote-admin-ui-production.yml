@@ -1,0 +1,145 @@
+name: Promote admin UI to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Released admin tag (for example, web-admin-0.7.0)
+        required: true
+        type: string
+      confirm:
+        description: Type DEPLOY PRODUCTION
+        required: true
+        type: string
+      reason:
+        description: Promotion or rollback reason
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-admin-production
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: production-admin
+    outputs:
+      release_tag: ${{ steps.release.outputs.tag }}
+      revision: ${{ steps.release.outputs.revision }}
+      base_artifact_sha256: ${{ steps.assets.outputs.base_artifact_sha256 }}
+      artifact_sha256: ${{ steps.configured.outputs.artifact_sha256 }}
+      worker_name: ${{ steps.version.outputs.worker_name }}
+      version_id: ${{ steps.version.outputs.cloudflare_version_id }}
+      deployment_id: ${{ steps.deployment.outputs.cloudflare_deployment_id }}
+      verified_url: ${{ steps.deployment.outputs.verified_url }}
+    env:
+      CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      ADMIN_PUBLIC_URL: ${{ vars.ADMIN_PUBLIC_URL }}
+      AUTH_BFF_BASE_URL: ${{ vars.AUTH_BFF_BASE_URL }}
+      API_BASE_URL: ${{ vars.API_BASE_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate request
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          CONFIRM: ${{ inputs.confirm }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          [[ "${RELEASE_TAG}" =~ ^web-admin-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "${CONFIRM}" == 'DEPLOY PRODUCTION' ]]
+          [[ -n "${REASON//[[:space:]]/}" && "${REASON}" != *$'\n'* && "${REASON}" != *$'\r'* && ${#REASON} -le 200 ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve release identity
+        id: release
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "refs/tags/${RELEASE_TAG}^{tag}"
+          revision="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          git merge-base --is-ancestor "${revision}" origin/main
+          version="${RELEASE_TAG#web-admin-}"
+          tagged_version="$(git show "${revision}:web/apps/admin/package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          [[ "${tagged_version}" == "${version}" ]]
+          gh release view "${RELEASE_TAG}" >/dev/null
+          echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "revision=${revision}" >> "${GITHUB_OUTPUT}"
+          echo "cloudflare_tag=${RELEASE_TAG}-$(git rev-parse --short=7 "${revision}")" >> "${GITHUB_OUTPUT}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.revision }}
+          persist-credentials: false
+      - uses: pnpm/setup@5d160c5bc68a09337ad0d5654e237e03253b5879 # v1.0.0
+        with:
+          version: 11.10.0
+          runtime: node@22.22.2
+          cache: true
+          install: false
+          package-json-file: web/package.json
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: node tools/admin/cloudflare/validate-ui-worker-environment.mjs prod
+      - name: Resolve immutable release artifact
+        id: assets
+        run: tools/admin/cloudflare/resolve-ui-release-assets.sh '${{ steps.release.outputs.tag }}' '${{ steps.release.outputs.revision }}' "${RUNNER_TEMP}/release-assets"
+      - name: Restore and configure production artifact
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_REVISION: ${{ steps.release.outputs.revision }}
+        run: |
+          set -euo pipefail
+          dist=web/dist/apps/admin/browser
+          tools/admin/cloudflare/restore-ui-release-artifact.sh "${RELEASE_TAG}" "${RELEASE_REVISION}" \
+            '${{ steps.assets.outputs.archive }}' '${{ steps.assets.outputs.manifest }}' \
+            '${{ steps.assets.outputs.checksum }}' "${dist}"
+          node tools/admin/cloudflare/prepare-ui-build.mjs prod "${dist}" "${RELEASE_TAG}" "${RELEASE_REVISION}"
+          node tools/admin/cloudflare/verify-ui-release.mjs local prod "${dist}" "${RELEASE_TAG}" "${RELEASE_REVISION}"
+      - id: configured
+        run: echo "artifact_sha256=$(node tools/admin/cloudflare/hash-ui-artifact.mjs web/dist/apps/admin/browser)" >> "${GITHUB_OUTPUT}"
+      - name: Upload production artifact
+        id: version
+        run: tools/admin/cloudflare/upload-ui-worker-version.sh prod '${{ steps.release.outputs.cloudflare_tag }}' '${{ steps.release.outputs.revision }}'
+      - name: Promote and verify
+        id: deployment
+        run: tools/admin/cloudflare/promote-ui-worker-version.sh prod '${{ steps.release.outputs.cloudflare_tag }}' '${{ steps.release.outputs.revision }}'
+
+  publish:
+    needs: promote
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.promote.outputs.release_tag }}
+      RELEASE_REASON: ${{ inputs.reason }}
+      RELEASE_ACTOR: ${{ github.actor }}
+      BASE_ARTIFACT_SHA256: ${{ needs.promote.outputs.base_artifact_sha256 }}
+      PROD_ARTIFACT_SHA256: ${{ needs.promote.outputs.artifact_sha256 }}
+      PROD_WORKER_NAME: ${{ needs.promote.outputs.worker_name }}
+      PROD_VERSION_ID: ${{ needs.promote.outputs.version_id }}
+      PROD_DEPLOYMENT_ID: ${{ needs.promote.outputs.deployment_id }}
+      PROD_VERIFIED_URL: ${{ needs.promote.outputs.verified_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.promote.outputs.revision }}
+          persist-credentials: false
+      - name: Update GitHub Release
+        run: |
+          set -euo pipefail
+          gh release view "${RELEASE_TAG}" --json body --jq .body > "${RUNNER_TEMP}/existing-notes.md"
+          node tools/admin/cloudflare/render-ui-release-notes.mjs production "${RUNNER_TEMP}/existing-notes.md" > "${RUNNER_TEMP}/release-notes.md"
+          gh release edit "${RELEASE_TAG}" --notes-file "${RUNNER_TEMP}/release-notes.md"

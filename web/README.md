@@ -120,7 +120,7 @@ GitHub Environments:
 ```bash
 cd ..
 chmod 600 tmp/development.env
-# Fill in the Cloudflare Pages project, account, and token placeholders.
+# Fill in the Cloudflare Worker name, account, and token placeholders.
 ./tools/api/ci/upload-development-github-environment.sh \
   --check tmp/development.env
 ./tools/api/ci/upload-development-github-environment.sh tmp/development.env

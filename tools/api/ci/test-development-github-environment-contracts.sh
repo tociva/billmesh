@@ -64,7 +64,7 @@ RAZORPAY_WEBHOOK_SECRET=webhook-secret
 AUTH_BFF_BASE_URL=https://api-dev.billme.sh/api/v1/auth/admin
 API_BASE_URL=https://api-dev.billme.sh/api/v1
 ADMIN_PUBLIC_URL=https://admin-dev.billme.sh
-CF_ADMIN_PROJECT_NAME=billmesh-admin-development
+CF_WORKER_NAME=admin-billmesh-ui-dev
 CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef
 CLOUDFLARE_API_TOKEN=test_cloudflare_api_token_1234567890
 EOF
@@ -72,10 +72,10 @@ chmod 600 "$valid_env"
 
 output_dir=$temporary_dir/generated
 "$uploader" --check "$valid_env" "$output_dir" >"$temporary_dir/valid.log"
-for expected in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME; do
+for expected in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_WORKER_NAME CLOUDFLARE_ACCOUNT_ID; do
   grep -Eq "^${expected}=" "$output_dir/development-admin.vars.env" || fail "$expected was not routed to admin variables"
 done
-for expected in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+for expected in CLOUDFLARE_API_TOKEN; do
   grep -Eq "^${expected}=" "$output_dir/development-admin.secrets.env" || fail "$expected was not routed to admin secrets"
   ! grep -Eq "^${expected}=" "$output_dir/development-admin.vars.env" || fail "$expected leaked into admin variables"
 done
@@ -83,7 +83,7 @@ grep -Fq 'DATABASE_SCHEMA=billmesh_dev' "$output_dir/billmesh-development-api.ru
 ! grep -Fq 'DATABASE_SCHEMA=' "$output_dir/billmesh-development-api.runtime.secrets.env" || fail 'DATABASE_SCHEMA was incorrectly treated as a secret'
 pass 'complete development configuration generates separated admin variables and secrets'
 
-for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_ADMIN_PROJECT_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
+for missing in AUTH_BFF_BASE_URL API_BASE_URL ADMIN_PUBLIC_URL CF_WORKER_NAME CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN; do
   incomplete=$temporary_dir/missing-$missing.env
   awk -v key="$missing" 'index($0, key "=") != 1' "$valid_env" >"$incomplete"
   chmod 600 "$incomplete"
@@ -95,12 +95,12 @@ done
 pass 'every admin deployment entry is required'
 
 placeholder=$temporary_dir/placeholder.env
-sed 's/^CF_ADMIN_PROJECT_NAME=.*/CF_ADMIN_PROJECT_NAME=<to-be-filled>/' "$valid_env" >"$placeholder"
+sed 's/^CF_WORKER_NAME=.*/CF_WORKER_NAME=<to-be-filled>/' "$valid_env" >"$placeholder"
 chmod 600 "$placeholder"
 if "$uploader" --check "$placeholder" "$temporary_dir/placeholder-output" >"$temporary_dir/placeholder.log" 2>&1; then
   fail 'Cloudflare project placeholder unexpectedly passed'
 fi
-grep -Fq 'CF_ADMIN_PROJECT_NAME still contains a placeholder' "$temporary_dir/placeholder.log" || fail 'placeholder did not produce a targeted error'
+grep -Fq 'CF_WORKER_NAME still contains a placeholder' "$temporary_dir/placeholder.log" || fail 'placeholder did not produce a targeted error'
 pass 'admin deployment placeholders are rejected'
 
 mismatch=$temporary_dir/mismatch.env
@@ -121,6 +121,7 @@ sed \
   -e 's/checkout-dev\.billme\.sh/checkout.billme.sh/g' \
   -e 's/console-dev\.billme\.sh/console.billme.sh/g' \
   -e 's/admin-dev\.billme\.sh/admin.billme.sh/g' \
+  -e 's/CF_WORKER_NAME=admin-billmesh-ui-dev/CF_WORKER_NAME=admin-billmesh-ui-prod/' \
   -e 's/RAZORPAY_KEY_ID=rzp_test_billmesh/RAZORPAY_KEY_ID=rzp_live_billmesh/' \
   "$valid_env" >"$production_env"
 printf '%s\n' 'RAZORPAY_ACCOUNT_ID=acc_billmesh' >>"$production_env"

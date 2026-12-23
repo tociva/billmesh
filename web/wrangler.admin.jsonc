@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "billmesh-admin-ui-worker-deploy",
+  "compatibility_date": "2026-12-23",
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist/apps/admin/browser",
+    "not_found_handling": "single-page-application",
+  },
+  "env": {
+    "dev": {
+      "name": "admin-billmesh-ui-dev",
+    },
+    "prod": {
+      "name": "admin-billmesh-ui-prod",
+    },
+  },
+}

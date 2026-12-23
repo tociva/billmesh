@@ -11,6 +11,8 @@ allowBuilds:
   lmdb: true
   msgpackr-extract: true
   nx: true
+  sharp: true
+  workerd: true
 
 autoInstallPeers: true
 verifyDepsBeforeRun: false

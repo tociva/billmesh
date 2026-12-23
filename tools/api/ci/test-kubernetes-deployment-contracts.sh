@@ -10,9 +10,8 @@ workflow=$root/.github/workflows/api-deploy.yml
 development_workflow=$root/.github/workflows/api-development-deploy.yml
 production_workflow=$root/.github/workflows/api-production-deploy.yml
 rollback_workflow=$root/.github/workflows/api-development-rollback.yml
-admin_deploy_workflow=$root/.github/workflows/admin-deploy.yml
-admin_development_workflow=$root/.github/workflows/deploy-admin-development.yml
-admin_production_workflow=$root/.github/workflows/deploy-admin-production.yml
+admin_development_workflow=$root/.github/workflows/release-admin-ui.yml
+admin_production_workflow=$root/.github/workflows/promote-admin-ui-production.yml
 console_workflow=$root/.github/workflows/deploy-console-development.yml
 repository=123456789012.dkr.ecr.ap-south-1.amazonaws.com/billmesh/api
 digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -71,15 +70,12 @@ grep -Fq 'DATABASE_SCHEMA: ${{ vars.DATABASE_SCHEMA }}' "$workflow" || fail 'dep
 grep -Fq "expected_confirm='DEPLOY PRODUCTION'" "$workflow" || fail 'reusable deployment workflow must enforce the production confirmation phrase'
 grep -Fq 'environment: billmesh-${{ inputs.target_environment }}-api' "$rollback_workflow" || fail 'rollback workflow must select the protected environment dynamically'
 grep -Fq "expected_confirm='ROLLBACK PRODUCTION'" "$rollback_workflow" || fail 'production rollback requires a distinct confirmation phrase'
-grep -Fq 'uses: ./.github/workflows/admin-deploy.yml' "$admin_development_workflow" || fail 'admin development deployment must call the reusable deployment workflow'
-grep -Fq 'target_environment: development' "$admin_development_workflow" || fail 'admin development deployment must hard-code its target environment'
-grep -Fq 'tag=web-admin-${manifest.version}' "$admin_development_workflow" || fail 'admin development releases must use web-admin version tags'
-grep -Fq 'needs: [release, deploy]' "$admin_development_workflow" || fail 'admin release tags must wait for a successful development deployment'
-grep -Fq 'uses: ./.github/workflows/admin-deploy.yml' "$admin_production_workflow" || fail 'admin production deployment must call the reusable deployment workflow'
-grep -Fq 'target_environment: production' "$admin_production_workflow" || fail 'admin production deployment must hard-code its target environment'
+grep -Fq 'environment: development-admin' "$admin_development_workflow" || fail 'admin development deployment must use the protected development environment'
+grep -Fq 'release_tag="web-admin-${VERSION}"' "$admin_development_workflow" || fail 'admin development releases must use web-admin version tags'
+grep -Fq 'publish-ui-release-assets.sh' "$admin_development_workflow" || fail 'admin releases must publish immutable build assets'
+grep -Fq 'environment: production-admin' "$admin_production_workflow" || fail 'admin production deployment must use the protected production environment'
 grep -Fq 'description: Type DEPLOY PRODUCTION' "$admin_production_workflow" || fail 'admin production deployment must request the production confirmation phrase'
-grep -Fq 'Release tag must match web-admin-X.Y.Z.' "$admin_production_workflow" || fail 'admin production deployment must validate the selected release tag'
+grep -Fq 'resolve-ui-release-assets.sh' "$admin_production_workflow" || fail 'admin production must deploy an immutable release artifact'
 ! grep -Fq 'git push' "$admin_production_workflow" || fail 'admin production deployment must not mutate Git history'
-grep -Fq 'environment: ${{ inputs.target_environment }}-admin' "$admin_deploy_workflow" || fail 'reusable admin deployment must select the protected environment dynamically'
 grep -Fq 'environment: ${{ inputs.target_environment }}-console' "$console_workflow" || fail 'console workflow must select the protected environment dynamically'
 echo 'Kubernetes deployment contracts passed.'
